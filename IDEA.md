@@ -1,1 +1,1 @@
-This is a Specialzed Field Sales management mobile app, where primarily the business admins can track and verify that the sales agent visited the intended shops, see business analytics, route directions for agents, see order details etc.
+This is a specialized field-operations and Order-capture app. Business Admins can verify Shop Visits, review field evidence, manage Shops and Orders, view relevant analytics, and support Salesmen with route directions and Order status; inventory and production management are deliberately outside the initial scope.

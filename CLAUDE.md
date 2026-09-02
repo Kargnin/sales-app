@@ -41,9 +41,11 @@ Stitch project ID: 2048573934882273867
 
 ## Tests & Database
 
-- Server integration tests need MySQL. The project's DB container is `mysql-local` — start it (do NOT create a new one) before running server tests:
-  `docker start mysql-local`
-- When MySQL is unreachable the DB integration suites skip cleanly and the run prints the start command (see `server/src/__tests__/helpers/dbAvailable.ts`). CI always starts its own MySQL service, so nothing is skipped there.
+- Server integration tests require PostgreSQL 17. Configure `DATABASE_URL` from `server/.env.example`; deployed runtimes should use the Neon pooled URL. Production migrations require `MIGRATION_DATABASE_URL` set to Neon's direct/unpooled URL and must use a distinct migration/admin role.
+- Use the reusable local container `postgres-local`. Start it with `docker start postgres-local`. If it has not been created yet, create it once with `docker run --name postgres-local -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=sales_app_dev -p 5432:5432 -d postgres:17-alpine`.
+- Apply the committed migration chain before server tests: `npm run db:migrate --workspace=server`. Built deployment/migration images can use `npm run db:migrate:compiled --workspace=server`. Never use `drizzle-kit push`; generate, review, and commit migrations, then apply them with `db:migrate` locally and in CI.
+- When PostgreSQL is unreachable, the DB integration suites skip cleanly and print recovery commands (see `server/src/__tests__/helpers/dbAvailable.ts`). CI starts a disposable PostgreSQL 17 service, applies committed migrations, and must not skip these suites.
+- `npm run db:seed --workspace=server` deletes all rows. It requires `ALLOW_DESTRUCTIVE_SEED=true` and is hard-blocked for production, remote hosts, and database names that are not explicitly marked local/dev/test. Never run it against Neon.
 
 ## Branch Policy (main)
 

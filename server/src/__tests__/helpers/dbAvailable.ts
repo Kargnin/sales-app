@@ -1,45 +1,54 @@
-import { createConnection } from 'mysql2/promise';
+import { Client } from 'pg';
 import { describe } from 'vitest';
 import { config } from '../../config.js';
 
 /**
- * Probes for a reachable MySQL database at module load.
+ * Probes for a reachable PostgreSQL database at module load.
  *
  * Integration tests are wrapped in `describeIfDb` so the suite still passes
  * (with a clear skip message) when no database server is running. The warning
- * tells the user exactly how to start MySQL and re-run. CI always starts a
- * MySQL service container, so nothing is skipped there — this only affects
+ * tells the user how to prepare PostgreSQL and re-run. CI always starts a
+ * PostgreSQL service container, so nothing is skipped there — this only affects
  * local dev machines without a DB up.
  */
 async function probeDb(): Promise<boolean> {
-  let conn;
+  const client = new Client({
+    connectionString: config.DATABASE_URL,
+    connectionTimeoutMillis: 1_500,
+  });
+
   try {
-    conn = await createConnection({
-      host: config.DB_HOST,
-      port: config.DB_PORT,
-      user: config.DB_USER,
-      password: config.DB_PASSWORD,
-      database: config.DB_NAME,
-      connectTimeout: 1500,
-    });
-    await conn.query('SELECT 1');
+    await client.connect();
+    await client.query('SELECT 1');
     return true;
   } catch {
     return false;
   } finally {
-    await conn?.end().catch(() => undefined);
+    await client.end().catch(() => undefined);
   }
+}
+
+function describeDatabaseTarget(): string {
+  const target = new URL(config.DATABASE_URL);
+  const databaseName = decodeURIComponent(target.pathname.replace(/^\//, ''));
+  return `${target.hostname}:${target.port || '5432'}/${databaseName}`;
 }
 
 export const dbAvailable = await probeDb();
 
 if (!dbAvailable) {
+  if (process.env.CI) {
+    throw new Error(
+      `PostgreSQL is required in CI but is not reachable at ${describeDatabaseTarget()}.`,
+    );
+  }
+
   console.warn(
-    `\n⚠️  MySQL server is NOT running (tried ${config.DB_HOST}:${config.DB_PORT}).\n` +
+    `\n⚠️  PostgreSQL is NOT reachable (tried ${describeDatabaseTarget()}).\n` +
       `    DB integration test suites were SKIPPED.\n` +
-      `    Start the project's MySQL container and re-run:\n` +
-      `      docker start mysql-local\n` +
-      '    then re-run: npm run test:server\n',
+      `    Start the configured PostgreSQL service, apply migrations, and re-run:\n` +
+      `      npm run db:migrate\n` +
+      '      npm test\n',
   );
 }
 

@@ -66,24 +66,22 @@ jobs:
       run:
         working-directory: server
     services:
-      mysql:
-        image: mysql:8.4
+      postgres:
+        image: postgres:17-alpine
         env:
-          MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: sales_app_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sales_app_test
         ports:
-          - 3306:3306
+          - 5432:5432
         options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -proot --silent"
+          --health-cmd "pg_isready -U postgres -d sales_app_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
     env:
-      DB_HOST: 127.0.0.1
-      DB_PORT: '3306'
-      DB_USER: root
-      DB_PASSWORD: root
-      DB_NAME: sales_app_test
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/sales_app_test
+      MIGRATION_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/sales_app_test
       JWT_SECRET: ci-jwt-secret
       JWT_REFRESH_SECRET: ci-jwt-refresh-secret
     steps:
@@ -98,7 +96,9 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
-      - name: Sync database schema to test DB (drizzle-kit push)
-        run: npx drizzle-kit push --force
+      - name: Validate committed migration history
+        run: npm run db:check
+      - name: Apply committed database migrations
+        run: npm run db:migrate:compiled
       - name: Integration tests
         run: npm test

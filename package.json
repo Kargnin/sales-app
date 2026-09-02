@@ -18,7 +18,11 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "db:push": "npm run db:push --workspace=server",
+    "db:generate": "npm run db:generate --workspace=server",
+    "db:check": "npm run db:check --workspace=server",
+    "db:migrate": "npm run db:migrate --workspace=server",
+    "db:migrate:compiled": "npm run db:migrate:compiled --workspace=server",
+    "db:studio": "npm run db:studio --workspace=server",
     "db:seed": "npm run db:seed --workspace=server",
     "lint": "npm run lint --workspaces --if-present",
     "prepare": "husky"

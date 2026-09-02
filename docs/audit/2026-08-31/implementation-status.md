@@ -1,0 +1,264 @@
+# Implementation status
+
+Audit date: 31 August 2026
+
+> **Implementation update — 3 September 2026:** The PostgreSQL engine port is implemented. Runtime uses `pg` with `drizzle-orm/node-postgres`; `DATABASE_URL` is the pooled deployed-runtime URL; production migrations require a direct, non-pooler `MIGRATION_DATABASE_URL`; and PostgreSQL 17 CI validates and applies the committed migration chain through the compiled runner. `server/drizzle/0000_postgresql_baseline.sql` and its snapshot/journal are tracked; Drizzle check, fresh migration, clean reapplication, 151/151 PostgreSQL integration tests, and the guarded seed on a disposable local database passed. The original 31 August findings remain dated evidence, not current datastore status. `FND-02` remains partial because Neon deployment/smoke and retained-data handling, accepted lifecycle/retention metadata, archive endpoints, centralized SQLSTATE mapping, transaction/concurrency hardening, deterministic local test setup/app-listener separation, and graceful shutdown are not complete.
+
+## How status was assessed
+
+A screen, route, schema, or table existing is not enough to call a feature complete. A feature is marked implemented only when its primary user workflow connects the client, authorization, API, persistence, and outcome. A server feature without a corresponding client workflow is marked backend-only; a UI that ends in a TODO, inert control, mock response, or missing route is marked partial or stubbed.
+
+## System inventory
+
+| Area                            | Current implementation                                                                                   |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Client                          | Expo SDK 56, React Native 0.85, Expo Router, NativeWind 5, Zustand, TanStack Query, React Hook Form, Zod |
+| Server                          | Express 5, Drizzle ORM 0.44 with `pg`/`node-postgres`, PostgreSQL persistence, JWT authentication        |
+| Accepted v1 datastore           | PostgreSQL hosted on Neon through Drizzle (`DEC-035`; `ADR 0003`); engine port complete, deployment open |
+| Shared package                  | Domain/request schemas, types, constants, and utilities shared by client and server                      |
+| Defined actors                  | Admin, Salesman, and Retailer                                                                            |
+| Accepted Tenant authority       | Exactly one protected Admin created at signup; every additional User is a Salesman (`DEC-031`)           |
+| Accepted retention boundary     | Fixed governed policy (`DEC-036`; `ADR 0004`); no implementation exists yet                              |
+| Core persisted entities found   | Tenant, User, Shop, Product, Visit, Order, Order Item, Payment, Notification, Audit Log; no Refund       |
+| Client route groups found       | `(auth)` and `(admin)` only                                                                              |
+| Intended Salesman landing route | `/(salesman)/visits`, which does not exist                                                               |
+
+`DEC-035` and [`ADR 0003`](../../adr/0003-postgresql-on-neon.md) are now reflected in the runtime, schema dialect, migration chain, CI service, and integration suite. This proves the engine port, not production readiness: `FND-02` still owns the Neon smoke/deployment and retained-data decision plus lifecycle metadata and persistence hardening.
+
+## Overall delivery status
+
+| Capability              | Admin          | Salesman                   | Retailer/public | Assessment                                                                                                                                   |
+| ----------------------- | -------------- | -------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authentication          | Partial        | Partial                    | Not applicable  | Login/signup work; sole-Admin recovery is a mock; invitation/session issues remain                                                           |
+| Role-safe navigation    | Partial        | Missing                    | Not applicable  | Admin routes lack a render-gating guard; Salesman shell is absent                                                                            |
+| Dashboard               | Partial        | Missing                    | Not applicable  | Admin UI consumes real data but presents several metrics inaccurately                                                                        |
+| Shops                   | Partial        | Backend only/partial reuse | Not applicable  | Admin CRUD and native maps are substantial; approval/lifecycle and the required non-map web path are incomplete                              |
+| Embedded Admin web map  | Deferred       | Not applicable             | Not applicable  | Explicitly outside v1/E2E by `DEC-034`; broader responsive Admin web workflows remain required                                               |
+| Products                | Partial        | Backend only/partial reuse | Not applicable  | Admin catalog CRUD exists; implementation diverges from the accepted minimal v1 contract                                                     |
+| Inventory management    | Deferred       | Deferred                   | Not applicable  | Explicitly outside the initial scope by `DEC-021`; legacy Product stock UI is misleading                                                     |
+| Visits                  | Backend only   | Backend only               | Not applicable  | Server can record/list visits; no client workflow and weak evidence policy                                                                   |
+| Orders                  | Stub/prototype | Missing                    | Backend only    | Server is substantial; Admin selector does not submit; no Salesman flow or public UI                                                         |
+| Payments/refunds        | Backend only   | Missing                    | Missing         | Admin-only Payment endpoints exist; accepted shared-role Refund ledger/API/UI is absent                                                      |
+| Team management         | Partial        | Not applicable             | Not applicable  | List/invite exists; the accepted one-Admin invariant and safe Salesman management do not                                                     |
+| Notifications           | Backend only   | Backend only               | Deferred        | Authenticated-user database inbox exists but the client bell is inert; automatic Retailer delivery is deferred to `FUT-11`                   |
+| Profile/settings        | Backend only   | Backend only               | Not applicable  | `/me` read/update exists; no usable client settings workflow                                                                                 |
+| Retention/erasure       | Missing        | Missing                    | Not applicable  | No evidence purge, permanent offboarding/pseudonymization, Tenant closure, legal sealing, worker, or backup replay path                      |
+| Offline field operation | Not applicable | Deferred                   | Not applicable  | Initial release is online-only by `DEC-010`; revisit after connected Salesman acceptance                                                     |
+| Order Summary/link      | Missing        | Missing                    | Backend only    | Public JSON exists but leaks raw tokens; authorized manual Share/Copy and public UI are missing; automatic delivery is deferred by `DEC-033` |
+| Connectors/import       | Deferred       | Deferred                   | Deferred        | Phase 5 WhatsApp/Meesho ingestion remains explicitly deferred                                                                                |
+
+No major user-facing area currently meets the strict end-to-end definition of “Implemented.” This does not mean nothing works: it means the remaining integration and invariant gaps are large enough that completion should not yet be claimed.
+
+## Admin feature inventory
+
+For a file-by-file map of all 17 Admin route modules, their APIs/data, and direct test coverage, see [Admin route traceability](./admin-route-traceability.md).
+
+### Authentication and entry
+
+| Feature           | Status  | What exists                                                           | What remains                                                                                        |
+| ----------------- | ------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Admin signup      | Partial | Registration API and signup UI atomically create an Admin/Tenant      | Enforce exactly-one Admin, require/verify its recovery email, harden sessions, and add route gating |
+| Login             | Partial | Login API/UI, token storage, refresh attempt, and role-based redirect | Salesman redirect is broken; refresh revocation and client/store synchronization need fixes         |
+| Password reset    | Stub    | Screen and endpoint shape exist                                       | Build secure reset-token/delivery/session recovery; this blocks the sole-Admin model in production  |
+| Invite acceptance | Partial | Token verification and Salesman registration route/UI exist           | Invitations are reusable stateless JWTs; generated URL is localhost; post-login target is missing   |
+| Logout            | Partial | Local logout behavior exists                                          | Add server-side refresh-session revocation and guaranteed user-scoped cache/data wipe               |
+
+### Admin shell and navigation
+
+The Admin route group, tab shell, drawer, and six top-level destinations exist. The shell does not enforce the Admin role before rendering, and the root stack can briefly render protected content while identity hydration is pending. A Salesman can also reach Admin paths through incorrect side-menu mappings. Server checks protect many mutations, but client hiding is only a usability layer and cannot replace server authorization.
+
+| Feature                     | Status  | Gap                                                                              |
+| --------------------------- | ------- | -------------------------------------------------------------------------------- |
+| Admin tab/drawer shell      | Partial | No permission-aware render gate; desktop/adaptive layout is not implemented      |
+| Notification entry          | Stub    | Bell has no inbox action or unread state                                         |
+| More menu                   | Stub    | Multiple items converge on a placeholder screen                                  |
+| Unauthorized/loading states | Missing | Protected content can mount before redirect; no explicit unauthorized experience |
+
+`DEC-034` keeps responsive desktop/web Admin work in v1 but excludes embedded interactive web maps from the release and end-to-end acceptance boundary. Web Admins must still be able to search, list, inspect, create, edit, approve, and review Shops and location evidence through non-map UI, including address, coordinates, source/trust/evidence, and an external Open in Maps action. Native embedded maps remain in scope. The current web Map controls and coordinate placeholder are therefore cleanup defects; the absence of a real web-map renderer is an intentional `FUT-12` deferral.
+
+### Dashboard
+
+The dashboard retrieves tenant metrics and recent visits. However, its labels and trends do not match the data: active accounts are shown as “Online now,” all-time visits are described as “This week,” trend values are constants, and revenue includes all non-cancelled orders. The client expects a `totalOrders` field that the server response omits. “New Order” and “View All” actions are inert, and a recent-orders component contains mock data rather than being integrated.
+
+**Status: Partial.** The data pipeline exists, but the UI must be made truthful and actionable before completion.
+
+### Shops
+
+Implemented pieces include list/grid views, functional native maps, create and edit forms, detail view, delete confirmation, and server CRUD with tenant checks. A Salesman-created shop receives `pending_approval` status from the server, and dedicated Admin approve/reject endpoints exist. On web, the same routes expose Map/full-map controls but resolve to a coordinate-only placeholder rather than an interactive map.
+
+Remaining gaps:
+
+- There is no Admin approval queue or approve/reject UI. “Review Approval” currently invokes an order action and points at the nonexistent `/orders/new` route.
+- Generic Shop update accepts `status`, bypassing the effects in dedicated approve/reject routes.
+- Hard deletion cascades through Visits and Orders and can erase business history, bypassing both the archive model and `DEC-036`'s governed erasure path.
+- Editing a shop with missing coordinates silently writes Mumbai coordinates.
+- The create wizard requires structured street/PIN/city/state data, then flattens it into one address string that edit cannot round-trip. The accepted v1 contract instead has one optional address line kept separate from mandatory location evidence.
+- Shop capture requests Expo `Balanced` (approximately 100 m), location denial/errors silently fall back to Mumbai, and the returned source/accuracy is ignored. The schema stores only latitude/longitude, so no location is currently a Trusted Shop Location under `DEC-011`; geocoded/manual/legacy coordinates remain untrusted until separately validated.
+- Web Shop list, create, edit, and detail advertise Map view, full-map picking, or expanded-map behavior that the platform implementation cannot provide. Under `DEC-034`, remove or hide those web-only controls and the misleading coordinate placeholder; complete the non-map list/search/detail, reference-location proposal/evidence, and external Open in Maps paths instead. A real embedded web map is deferred to `FUT-12`, so its absence is not a v1 gap.
+- Shop profile photos are local device URIs and are excluded by the accepted v1 contract; remove or hide their input and projection rather than completing profile-media storage.
+- The success screen tells a Salesman the pending Shop is ready for visits, while the server blocks visits until approval.
+- Owner-name and additional-owner/contact inputs are excluded by the accepted v1 contract; remove or hide them and keep richer contact structures in `FUT-06`.
+
+**Status: Partial and high priority.** This is the strongest Admin feature area, but lifecycle, data integrity, mandatory location Revisions/trust, the truthful non-map web workflow, and alignment with the accepted contract remain blocking. Embedded map parity on web is intentionally not blocking.
+
+### Products
+
+The catalog has list, create, detail, edit, and delete UI backed by Admin-authorized server CRUD. Search/filter interactions and a multi-step form exist.
+
+Remaining gaps:
+
+- Tax is collected and sent by the client and accepted by shared validation/tests, but is not persisted or used by the server/database. `DEC-032` now requires its removal from the Product form, contracts, fixtures, and tests; v1 must not add tax persistence or calculation.
+- Product persistence, edit/detail UI, and derived badges expose a legacy `stockQuantity`, while the normal create flow defaults it to zero and labels new Products “Out of Stock.” Under `DEC-021`, this is misleading scope residue to remove or hide—not an inventory feature to complete.
+- Client fields such as weight, dimensions, and material have no matching server model and no accepted v1 purpose.
+- Categories are partly hardcoded while creation suggests a dynamic model; neither a category system nor SKU is currently accepted as required v1 data.
+- Images remain local URIs but are excluded by the accepted v1 contract and should be removed or hidden.
+- Several detail-page actions are inert.
+- This feature area lacks direct client screen/workflow tests.
+
+**Status: Partial.** CRUD is real, but it must be reconciled to the accepted name-plus-decimal-safe-INR-price contract, archive model, and immutable Order Item snapshots before Order completion. Existing extra columns and inputs are scope drift, not requirements.
+
+### Orders, payments, and refunds
+
+The Admin Orders index is a placeholder. A product selector can collect quantities but finishes with a TODO/back navigation instead of creating an Order, and existing calls link to the missing `/orders/new` page.
+
+The server is significantly further along: it supports authenticated list/filter/detail/create, public token lookup/cancel, Admin-only Payment recording/mark-paid, and Admin status updates. Important invariants are not centralized or consistently enforced:
+
+- Shared input requires client `unitPrice`, the selector does not produce it, and the server correctly reloads catalog prices anyway.
+- Order placement does not read, reserve, decrement, or restore the legacy Product stock field. This is intentional for the initial release under `DEC-021`; the defect is that other interfaces still imply authoritative availability.
+- The request can influence `source`; the field mixes actor and channel, has no in-person/phone distinction, and creation always writes the signed-in User into `salesmanId`, even for Admin-created Orders. This contradicts `DEC-020`'s factual Creator model and can corrupt Salesman reporting.
+- The overloaded `confirmed` state is used around both ordinary creation and Admin approval even though Retailer acceptance is now explicitly presumed at submission.
+- The single status mixes review, cancellation outcome, and fulfilment; it lacks Preparing and Ready for Dispatch. Any enum status can transition to any other enum status, with no Hold check or transition history. There is no distinct, reasoned Fulfilment Correction command, so factual corrections are indistinguishable from arbitrary backward changes.
+- The absence of a submitted-line edit endpoint aligns with `DEC-025`; amendments and partial cancellation are not missing v1 features. The immutability boundary is not yet explicit in executable contracts or regression tests, and the client lacks the deliberate final review plus whole-Order cancellation/re-entry UX needed to make that constraint usable.
+- Payment totals can race because existing totals are read outside the transaction and money uses JavaScript number arithmetic. Payments store no recording User, and the Admin-only authorization contradicts `DEC-022`'s Admin/Salesman entry model. There is no Payment UI or Order-list filtering by the accepted Paid/Partially Paid/Unpaid/Pending Collection projections.
+- There is no Refund ledger, Refund Status/refundable-balance projection, post-cancellation Payment lock, pre-Refund Payment Correction command/history, first-Refund correction lock, or repayment UI. A paid Order can therefore be marked cancelled without implementing `DEC-027`–`DEC-030`'s financial record and visibility rules.
+- Cancellation windows conflict: shared code says two hours while server behavior uses 24 hours and older notes mention other values. The accepted policy is not implemented: the API has no fulfilment-start boundary, Admin-reviewed Cancellation Request, independent Cancellation Hold, preserved pre-hold state, or late Admin decision path. Admin cancellation is only an arbitrary generic status assignment; it lacks the accepted reason-required pre-dispatch boundary, distinct provenance/history, dispatch race protection, preserved related records, and integration with the independent Refund model.
+- Public lookup exposes the stored Order shape, including internal identifiers and token fields; authenticated generic Order lists and the creation response also expose the raw cancellation capability. There is no environment-derived `shareUrl` restricted to authorized create/detail projections, no `orders:share` policy for Admin-any-same-Tenant versus Salesman-Creator-only access, and no Admin or Salesman Share/Copy action after acknowledged submission. Under `DEC-033`, adding that manual action must not change Order state or move, pause, or restart the 24-hour cancellation clock. Automatic outbound delivery, provider integration, share/delivery tracking, retries, and reminders belong to deferred `FUT-11`, not the v1 gap list.
+- Orders are not linked to a Visit and cannot implement `DEC-016`–`DEC-017`: there is no Visit Review Hold, rejected-Visit Order Review Hold, composable hold reason, exception-only path, automatic release on Visit acceptance, or explicit release/cancel decision after Visit rejection. Instead, Order `pending_approval` is derived from Shop approval status.
+
+**Client status: Stub/prototype. Server status: Partial.** Order lifecycle work is the largest dependency for both roles.
+
+### Team
+
+The Admin can view team members and generate/copy a Salesman invitation link. Tenant signup already creates an active Admin, and invitation tokens already fix the invited role to Salesman. Direct user creation and some update routes also exist on the server.
+
+The accepted v1 model is not enforced. `createEmployeeSchema` accepts `admin`, the direct create route persists it, the database has no one-Admin cardinality invariant, and the update route prevents only self-deactivation—so one Admin can deactivate another and a Tenant can reach zero active Admins. Existing data needs an explicit zero/multiple-Admin migration preflight. The Team UI must show the sole Administrator separately as read-only identity information, manage Salesmen only, and never rely on hidden controls for security.
+
+Other gaps include Salesman edit/status actions, member detail, plan enforcement, error feedback, invitation revocation/expiry/single-use semantics, and the accepted distinction between reversible deactivation and irreversible permanent offboarding/pseudonymization. The current “Active Members” section renders the entire `/api/users` response, including Admin and inactive accounts, without filtering or accurate grouping. It generates a `localhost` link and calls it single-use even though the same token can be used repeatedly until expiry. Secure password/session recovery is also a production blocker because v1 deliberately has no replacement Admin or ownership-transfer path.
+
+**Status: Partial.**
+
+### Visits, notifications, profile, settings, and audit
+
+| Feature          | Status            | Current state                                                                                                 |
+| ---------------- | ----------------- | ------------------------------------------------------------------------------------------------------------- |
+| Visit history    | Backend only      | Server list exists; no Admin screen/detail/filter/export                                                      |
+| Notifications    | Backend only      | List/read/read-all endpoints exist; no inbox/badge/deep-link UI                                               |
+| Profile          | Backend only      | `/api/users/me` read/update exists; no finished UI                                                            |
+| Settings/support | Missing           | More area is a placeholder                                                                                    |
+| Tenant closure   | Missing           | No restricted 30-day grace/cancel path, final erasure, or legal sealing                                       |
+| Audit history    | Backend/data only | PostgreSQL table exists, but no coherent population path, actor/tenant-aware interface, retention rule, or UI |
+
+## Salesman feature inventory
+
+### Current usability
+
+A Salesman cannot currently enter a working application experience. Login redirects to `/(salesman)/visits`, but no `(salesman)` route group exists and the root stack does not register one. Salesman drawer definitions point at Admin paths. This is the first visible blocker, but building the shell before completing the shared foundations and implementing the accepted shared Order contracts and lifecycle policies would create rework.
+
+### Capability matrix
+
+| Feature                        | Status                        | Existing foundation                                             | Missing work                                                                                                                                                                         |
+| ------------------------------ | ----------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Salesman shell                 | Missing                       | Role is recognized by auth code                                 | Route group, tabs/drawer, guard, unauthorized/loading/connectivity-required states                                                                                                   |
+| Available Shops/My Submissions | Partial backend               | Authenticated Shop reads and reusable Shop cards/maps           | Role/status projections, Salesman routes, pagination, and status-correct actions; current list exposes every tenant Shop status                                                      |
+| Register Shop                  | Partial reusable UI/backend   | Admin-routed multi-step form; Salesman creation becomes pending | Salesman-owned route, accepted minimal Shop inputs, truthful pending UX, `High`/`Highest` capture with source/accuracy/trust, no fabricated fallback, acknowledged online submission |
+| Shop approval feedback         | Backend only                  | Approval/rejection creates notification records                 | Client inbox, push/deep link, correction/resubmit flow                                                                                                                               |
+| Visit check-in                 | Backend only                  | Salesman-only create/list API and distance calculation          | Accepted Session/review states, live-camera evidence, Admin review, accuracy/age checks, idempotent online transitions                                                               |
+| Place Order                    | Missing client/partial server | Product reads and Order creation API                            | Visit linkage, catalog/order UI, lifecycle and price-authority correctness, review/submit/receipt/share                                                                              |
+| Record Payment/Refund          | Missing client/partial server | Admin-only Payment/mark-paid endpoints and three Payment states | Shared entry, actor provenance, safe totals, Refund ledger/UI, pre-Refund Admin Correction, first-Refund lock, and internal/public projections remain missing                        |
+| Visit/Order history            | Missing                       | Server lists can self-scope Salesman                            | Paginated screens, detail/timelines, retry/correction and sync state                                                                                                                 |
+| Dashboard                      | Missing                       | Server response is role-aware                                   | Salesman metrics/actions UI with truthful definitions                                                                                                                                |
+| Notifications                  | Backend only                  | Database inbox routes                                           | Inbox/badge/push registration/deep links                                                                                                                                             |
+| Profile/settings/support       | Backend only/missing          | `/me` exists                                                    | Client workflows and safe network/session failure handling                                                                                                                           |
+| Offline support                | Deferred                      | None beyond token storage                                       | Explicitly excluded from initial release; future `FUT-01` must design it deliberately                                                                                                |
+
+### Visit behavior found on the server
+
+The API accepts one client coordinate, calculates distance against a fixed 50 m tolerance, and stores visits outside it with `gpsVerified=false` while returning success. Photo evidence is optional. It does not implement the accepted Start/Complete Visit Session, one-active-Session rule, trusted Shop location, two-reading/3-second sampling/50-metre consistency policy, reported accuracy, 60-second capture-age rule, permission/mocked-location evidence, or review lifecycle. A Salesman can visit any approved Shop in the tenant, which matches the accepted open-service model. The visit notification also stores the Salesman ID as the related entity instead of the newly created Visit ID.
+
+The accepted policy now automatically verifies only against a trusted Shop coordinate when two precise current readings taken at least 3 seconds apart are each within 50 m, report accuracy of 30 m or better, are no more than 60 seconds old at evidence capture, have centres no more than 50 m apart, and live-camera evidence is present. All failed or insufficient evidence is retained as a review-required Visit Attempt. The Admin may accept or reject it, and manual acceptance remains distinguishable from automatic GPS verification. Under `DEC-036`, the raw photo and precise GPS evidence then become purge-eligible one year after final automatic/Admin resolution unless an open review, dispute, or legal hold blocks deletion; a non-reconstructive outcome/review summary remains. The current API implements neither the review lifecycle nor any evidence-retention eligibility or purge behavior.
+
+### Network failure and deferred offline behavior
+
+On startup, auth hydration calls `/api/users/me`. Any failure—including an ordinary network outage—deletes stored credentials. This remains a session-handling bug even for an online-only release: the app should retain valid credentials and show “connection required,” not claim the credentials are invalid.
+
+Persisted offline screens, drafts, and mutation replay are not implemented and are now intentionally deferred rather than required for initial Salesman acceptance.
+
+## Retailer/public experience
+
+The server exposes public token-based JSON endpoints to look up and cancel an Order. Conditional cancellation protects against some double actions, and rate limiting exists. There is no public mobile/web page, minimal redacted response contract, printable non-statutory Order Summary, accepted four-field Refund summary, environment-derived `shareUrl`, or manual Share/Copy flow after acknowledged submission. The raw cancellation token is currently exposed in public storage-shaped responses and authenticated generic Order lists instead of being confined behind an authorized create/detail projection. `DEC-033` permits an Admin to share any same-Tenant Order and a Salesman to share only an Order they created; the server must enforce this resource policy, while client button visibility is only presentation. Manual sharing is repeatable and is not proof that a message was sent, delivered, or read, so v1 adds no provider, delivery/share-attempt state, retries, or reminders. Sharing never changes Order validity or moves, pauses, or restarts the cancellation clock. If nobody shares the link, the Order remains valid but the Retailer has no public self-service access. Automatic SMS/WhatsApp delivery is intentionally deferred to `FUT-11`, not missing v1 functionality. No confirmation endpoint is needed under `DEC-012`: submission already presumes Retailer acceptance. Recording a Refund intentionally adds no event-specific notification in v1. The schema also has no separate intake method. Active logs/tests/copy still call this response an invoice, while the Product client/shared contract contains an ignored `taxRate`; both now contradict `DEC-032` and must be removed rather than completed. Signature capture is intentionally deferred by `DEC-013` rather than a missing initial-release feature.
+
+**Status: Backend only.** Complete this after the Admin and core Salesman Order lifecycle is stable.
+
+## Shared/backend foundations
+
+### Retention and erasure
+
+`DEC-036` and [`ADR 0004`](../../adr/0004-governed-retention-and-erasure.md) now settle the v1 policy, but no corresponding implementation exists. The current schema has broad cascades and timestamps but no final-review resolution, `purgeAfter`, dispute/legal hold, permanent-offboarding, Tenant-closing/grace, legal-seal, worker-claim/result, or purge-receipt state. Shop and Product routes perform hard deletes, Visit evidence is only a photo URL with no object-deletion coordination, and there is no Tenant closure or User pseudonymization path. Notification rows are not distinguished from minimal audit history, sessions cannot be comprehensively revoked, and no bounded backup/PITR age-out or restore-time purge replay is documented.
+
+**Status: Missing and P0 before production.** Implement the explicit server-derived eligibility plus idempotent application worker in `FND-08`; update the PostgreSQL baseline, sessions/offboarding, durable media, Admin Team/settings surfaces, and release runbooks through their linked tasks. Do not substitute direct client deletes, foreign-key cascades, or a database TTL.
+
+### Meaningfully built
+
+- Active-user and token-version checks run on authenticated requests.
+- Most protected handlers manually scope tenant reads and writes.
+- Salesman Order list/detail and Visit list behavior self-scope to the signed-in user; this blocks `DEC-028`'s same-Tenant Refund by another Salesman, and no Visit-detail endpoint exists yet.
+- Product write and Order payment/status routes enforce Admin role on the server.
+- Order creation reloads product prices instead of trusting client totals.
+- Shop creation derives tenant, creator, and initial status server-side.
+- Public Order cancellation uses token, status, and time checks with a conditional update, which is a useful concurrency seam but only partially matches `DEC-014`.
+- Notification list/read operations scope both tenant and user.
+- The former MySQL-bound server integration corpus has been ported and passes 151/151 against PostgreSQL 17. This validates the current local/CI engine path, but not Neon-specific connection/TLS behavior or the still-missing transaction/concurrency cases.
+
+### Partial or unsafe foundations
+
+| Foundation          | Status                 | Main issue                                                                                                                          |
+| ------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Authorization       | Partial                | Static roles/manual filters; shallow `tenantScope`; no centralized lifecycle/provenance policy Module; no client render gate        |
+| Sessions            | Partial                | Refresh token version is not checked in refresh flow; no rotation/reuse detection/server logout; client state can desynchronize     |
+| Invitations         | Partial                | Reusable signed token, no record/revocation, hardcoded link, no shared runtime validation at registration boundary                  |
+| Admin cardinality   | Unsafe/missing         | Direct create accepts Admin; no schema invariant; peer deactivation can produce zero Admins; secure sole-Admin recovery is absent   |
+| API contracts       | Partial                | Client generics are not runtime validation; client/server types disagree on dates, decimals, errors, and fields                     |
+| Pagination/search   | Partial                | Several unbounded lists; page/limit are not consistently bounded/validated; client filters whole arrays                             |
+| Media               | Missing infrastructure | Pickers return local URIs; there is no validated durable upload/storage flow                                                        |
+| Retention/erasure   | Missing                | No explicit eligibility/holds, purge worker, pseudonymization, closure grace/sealing, or backup replay                              |
+| Database platform   | Partial                | Runtime, schema, config, tests, and CI use PostgreSQL 17; protected Neon deployment/smoke and connection-behavior validation remain |
+| Database migrations | Implemented foundation | A tracked PostgreSQL baseline, snapshot, and journal apply cleanly and reapply as a no-op; lifecycle/retention additions remain     |
+| Audit log           | Partial                | The PostgreSQL table is migrated, but recording, actor/tenant context, retention semantics, and access interface are incomplete     |
+| Server testability  | Partial                | Server starts listening on import, complicating isolated app tests                                                                  |
+| Tier enforcement    | Missing                | Free-tier constants exist but are not enforced consistently                                                                         |
+
+## Test and validation baseline
+
+### Original audit snapshot — 31 August 2026
+
+| Check                       | Result       | Qualification                                                                                            |
+| --------------------------- | ------------ | -------------------------------------------------------------------------------------------------------- |
+| Root typecheck              | Passed       | Shared, server, and client all passed                                                                    |
+| Server build                | Passed       | Production TypeScript build completed                                                                    |
+| Shared unit tests           | 25/25 passed | Current environment                                                                                      |
+| Client tests                | 86/86 passed | 11 suites; strongest coverage is primitives, maps, and Shop components                                   |
+| Server non-DB tests         | 27 passed    | Middleware/GPS plus health rerun outside the listener-restricted sandbox                                 |
+| Server DB integration tests | 124 skipped  | Local MySQL/Docker was unavailable in the audited snapshot; this is retained only as historical evidence |
+
+### PostgreSQL implementation validation — 3 September 2026
+
+| Check                             | Result         | Qualification                                                                                           |
+| --------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------- |
+| Drizzle committed-migration check | Passed         | Tracked PostgreSQL baseline, snapshot, and journal are internally consistent                            |
+| Fresh migration                   | Passed         | Clean PostgreSQL database reached the tracked baseline through `db:migrate`                             |
+| Migration reapplication           | Passed         | Reapplying the committed chain completed as a no-op                                                     |
+| Server DB integration tests       | 151/151 passed | PostgreSQL 17 local/CI engine path; missing domain concurrency cases remain                             |
+| Guarded seed                      | Passed         | Explicitly acknowledged run against an identified disposable local PostgreSQL database                  |
+| Neon compatibility smoke          | Not run        | Connection/TLS/migration compatibility against the deployed provider remains an `FND-02` acceptance gap |
+
+The PostgreSQL suite is now a valuable foundation. It should not be used to infer end-to-end readiness: transaction/concurrency coverage remains incomplete, and the most important Admin Orders, Products, Team, approval, role navigation, and Salesman workflows are absent or lightly covered.

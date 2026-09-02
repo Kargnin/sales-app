@@ -43,7 +43,7 @@ describeIfDb(
         businessName: 'SoapFactory Inc',
         username: adminUsername,
         password: 'password123',
-        email: 'admin@soapfactory.com',
+        email: 'orders-admin@soapfactory.com',
         phone: '9876543210',
       });
 

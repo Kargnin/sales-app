@@ -20,8 +20,7 @@ build/
 .DS_Store
 Thumbs.db
 
-# Drizzle
-drizzle/
+# Drizzle migration history is source-controlled.
 
 # Test coverage
 coverage/
