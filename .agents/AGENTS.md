@@ -12,12 +12,12 @@ Always think about the structure/low level design of a compoenent first, extract
 
 We should be able to change UI compoenents easliy without affecting the application.
 
-Strictly use ionic, we use react router v7 with ionic for rendering native components.
+Target React Native + Expo with Expo Router. Android is the primary native platform; responsive Admin web support follows the current product boundary.
 
-Use ionic related skills whenever possible.
+Use Expo and React Native related skills whenever possible.
 
 For UI design use stitch MCP to fetch app page design
 
 stitch project id -> 2048573934882273867
 
-DO NOT create custom style sheets, we are using NatievWind V5 + React Native Reusables to create custom brand ui components and Ui them in app, we have already defined a stylesheet here just use NativeWind class names for styling no custom styles sheet(client/tailwind.config.ts), no hex codes everywhere.
+Do not introduce an Ionic/React Router implementation. Use the existing NativeWind v5 setup, current shared-component patterns, and design tokens; avoid scattered hard-coded colours or a second styling system.

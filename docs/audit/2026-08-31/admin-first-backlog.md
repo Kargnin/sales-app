@@ -2,7 +2,7 @@
 
 Audit date: 31 August 2026
 
-This is the proposed execution order. Completed decision checkboxes record accepted product policy; implementation tasks remain unchecked. Existing implementation is described in [implementation-status.md](./implementation-status.md). Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
+This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. Completed decision checkboxes record accepted policy, `FND-02` is in progress, and all other unchecked active tasks are pending. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
 
 ## Working rules
 
@@ -12,6 +12,7 @@ This is the proposed execution order. Completed decision checkboxes record accep
 - Make request/response contracts executable shared schemas rather than parallel TypeScript assumptions.
 - Record domain decisions before encoding them in routes or screens.
 - Resolve non-major v1 details through the smallest safe workflow; place richer state, permissions, integrations, or exception handling in `docs/future-enhancements.md` unless it changes the core product or release boundary.
+- Escalate only decisions that change v1 scope, actor/Tenant authority, core lifecycle or money/retention semantics, an irreversible operation, or a material external commitment. Routine edge cases are implementation work, not product questions.
 - Keep the existing database integration tests and add focused regression tests for every P0/P1 correction.
 
 ## Definition of done for every task
@@ -36,7 +37,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** None
 
-**Status:** Decision-complete through `DEC-036`; the separately inventoried contributor-instruction/archive cleanup does not block `FND-02`.
+**Status:** Complete through `DEC-037`, including contributor-instruction correction and tracked stale-document cleanup.
 
 - [x] Make each User belong to exactly one Tenant and require email identity to be globally unique.
 - [x] Define rejected Shop correction: rejection requires a reason, retains the same Shop, and only explicit resubmission changes rejected to pending approval.
@@ -65,6 +66,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Exclude embedded interactive Admin web maps from v1 and its end-to-end acceptance while retaining native maps and the broader responsive Admin web workflows. Web Shops use list/search/detail, address and coordinate/trust/evidence presentation, an external Open in Maps action, and a non-map reference-location proposal path; remove every misleading web Map toggle, picker, and placeholder, and reconsider embedded maps only through [`FUT-12`](../../future-enhancements.md#fut-12--interactive-admin-web-map-discovery).
 - [x] Use PostgreSQL hosted on Neon as the v1 primary datastore, retain Drizzle ORM, exclude Firebase/Firestore as a primary or dual-write domain authority, and require a transaction-capable PostgreSQL connection for atomic domain commands (`DEC-035`; [`ADR 0003`](../../adr/0003-postgresql-on-neon.md)).
 - [x] Adopt `DEC-036` and [`ADR 0004`](../../adr/0004-governed-retention-and-erasure.md): retain active-Tenant Order/Payment/Refund/minimal audit history; make raw Visit photo/precise GPS evidence purge-eligible one year after final resolution unless held; immediately revoke and then pseudonymize permanently offboarded Users; and erase eligible Tenant data after a 30-day closure grace while sealing only explicitly legally required records.
+- [x] Start v1 from one clean accepted-schema PostgreSQL baseline without importing prototype datasets; keep old databases isolated and untouched unless separately authorized for cleanup, and make migrations append-only after the first durable deployment (`DEC-037`; [`ADR 0005`](../../adr/0005-clean-v1-migration-baseline.md)).
 - [x] Retain failed verification as a review-required Visit Attempt; let Admin accept/reject it, distinguish manual acceptance from automatic GPS verification, retain failures/evidence, and keep associated Orders independent.
 - [x] Require live-camera photo for automatic verification, prohibit gallery/file evidence, and send missing/failed camera capture to Admin review without blocking the Visit Attempt.
 - [x] Model a Visit as an explicit Start/Complete Session and permit at most one active Session per Shop, completed with an Order or “Finish without Order.”
@@ -74,39 +76,42 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Defer offline operation from the initial release; require acknowledged connectivity for Shop registration, Visit start/completion, and Order submission.
 - [x] Capture a trusted Shop coordinate with `High`/`Highest` at 30 m reported accuracy or better and take two precise current Visit readings at least 3 seconds apart. Automatically verify only when each reading is within 50 m, reports 30 m accuracy or better, is no more than 60 seconds old at evidence capture, and their centres are no more than 50 m apart. Send mocked, approximate, stale, inconsistent, missing, untrusted, or otherwise failed evidence to review.
 - [x] Do not assign Shops to Salesmen: retain the registering User as provenance only and let any active Salesman service any approved, non-archived Shop in the same Tenant.
-- [x] Inventory the conflicting project agent instruction and stale historical plans in [documentation staleness](./documentation-staleness.md); their explicit correction/archive work remains tracked there as implementation housekeeping rather than an unresolved product choice.
+- [x] Correct the conflicting project agent instruction; inventory and remove tracked stale/superseded documents as recorded in [documentation staleness](./documentation-staleness.md). Retain only the ignored, unrecoverable Hermes record with an explicit superseded banner and the Antigravity workflow metadata.
 
-**Acceptance:** all main product/architecture choices identified by the audit are resolved through `DEC-036`; accepted decisions and deliberately deferred capabilities live in the decision log, focused ADRs, current product documents, and `docs/future-enhancements.md`. Known contributor-instruction and historical-file cleanup remains explicitly identified rather than being mistaken for a pending decision.
+**Acceptance:** all main product/architecture choices identified by the audit are resolved through `DEC-037`; accepted decisions and deliberately deferred capabilities live in the decision log, focused ADRs, current product documents, and `docs/future-enhancements.md`. Contributor instructions are aligned and tracked stale-document cleanup is complete.
 
 ## FND-02 — Finish the PostgreSQL persistence foundation
 
 **Priority:** P0
 
-**Dependencies:** completed `FND-01`; `DEC-035`, `DEC-036`, [`ADR 0003`](../../adr/0003-postgresql-on-neon.md), and [`ADR 0004`](../../adr/0004-governed-retention-and-erasure.md)
+**Dependencies:** completed `FND-01`; `DEC-035`–`DEC-037`, [`ADR 0003`](../../adr/0003-postgresql-on-neon.md), [`ADR 0004`](../../adr/0004-governed-retention-and-erasure.md), and [`ADR 0005`](../../adr/0005-clean-v1-migration-baseline.md)
+
+**Status:** In progress
 
 - [x] Remove the MySQL runtime, dialect, direct dependency, individual `DB_*` settings, and setup scripts; freeze new MySQL-specific domain work.
-- [ ] Decide which prototype environments/data, if any, must be retained. Create and rehearse an explicit export/import, reconciliation, and rollback path for retained data; otherwise record that each prototype environment is disposable before resetting it.
+- [x] Exclude MySQL and local PostgreSQL prototype datasets from v1 import. Keep old databases isolated and do not delete them automatically; destructive cleanup remains a separately authorized operation.
 - [x] Port the runtime and prototype schema/query path to PostgreSQL with Drizzle 0.44 and `pg`/`drizzle-orm/node-postgres`, without combining the engine port with a Drizzle major-version migration.
 - [x] Establish purpose-specific connection configuration: pooled `DATABASE_URL` for deployed runtime work and a production-required direct/unpooled `MIGRATION_DATABASE_URL` for migrations/admin work, with server-side URL ownership and a local-only fallback to one direct URL.
 - [x] Translate the existing prototype baseline to PostgreSQL-native UUIDs, timezone-aware timestamps, exact `numeric` money fields, named enums, foreign keys, and required indexes, including normalized global email and one-active-Admin constraints.
 - [ ] Complete transaction/concurrency hardening for atomic domain commands: centralize PostgreSQL SQLSTATE-to-domain-error mapping and test rollback, locking, timeout, pool exhaustion/recovery, and lifecycle races against the actual Neon connection mode. Do not route multi-record commands through a transport that cannot provide their required transaction.
-- [ ] Include server-owned final-review resolution, `purgeAfter`, dispute/legal-hold, permanent-offboarding, Tenant-closing/grace, legal-seal expiry/review, worker claim/result, and minimal purge-receipt structures in the PostgreSQL baseline. Replace broad business-history cascades with restrictions or governed erasure paths.
-- [ ] Add archive/restore endpoints and remove normal hard-delete paths so Shop/Product lifecycle cannot bypass retained business history or the governed erasure path.
+- [ ] Rebuild the pre-durability `0000` migration as the accepted clean v1 baseline. Include server-owned final-review resolution, `purgeAfter`, dispute/legal-hold, permanent-offboarding, Tenant-closing/grace, legal-seal expiry/review, worker claim/result, and minimal purge-receipt structures; retain restrictive business-history foreign keys. `FND-08` owns the runtime policy/worker behavior.
+- [ ] Add the archival fields and persistence constraints needed by Shop/Product lifecycle. `ADM-01` and `ADM-05` own the named archive/restore commands and routes; normal hard-delete routes must not remain available.
 - [x] Replace ignored/local migration artifacts, the ad-hoc migrator, separately installed MySQL triggers, and schema push with the generated, reviewed, tracked PostgreSQL baseline `server/drizzle/0000_postgresql_baseline.sql` plus its snapshot/journal.
 - [x] Pass `drizzle-kit check`, apply the committed baseline to a fresh PostgreSQL database, and prove reapplication is a clean no-op.
-- [ ] Add a data-transfer/upgrade test for every retained prototype baseline after the retained-data decision is recorded.
+- [x] Record that prototype transfer/upgrade tests are not v1 work because no prototype data is imported; fresh-baseline, fixture, invariant, and runner-idempotency tests remain mandatory.
 - [x] Replace the MySQL CI service with PostgreSQL 17, validate migration metadata, and apply committed migrations through the compiled runner before server integration tests.
 - [x] Port and pass the existing server database suite on PostgreSQL 17 (151/151), including the current foreign-key, uniqueness, money, and Tenant-scope coverage.
 - [ ] Add the missing transaction/concurrency tests for Admin cardinality, Visit Sessions, lifecycle changes, Payments, Refunds, and cancellation.
 - [ ] Add a minimal Neon smoke test for connection/TLS/migration compatibility without making ordinary CI depend on an external database.
 - [ ] Separate Express app construction from `listen()` so importing the app does not open a port.
 - [ ] Provide a deterministic, repository-owned way to provision/reset the PostgreSQL test database locally, separate each test database from the app listener, and keep contributor instructions aligned. CI provisioning is already deterministic.
+- [ ] Decouple the local database-availability probe from fatal runtime configuration: a missing/unreachable local `DATABASE_URL` must produce one actionable skip/recovery result while still running non-database suites; CI and explicitly required database runs must fail rather than skip.
 - [x] Guard the destructive seed so it runs only with explicit acknowledgement against a local database whose name is marked disposable; validate it successfully on a disposable PostgreSQL database.
 - [ ] Add server-process graceful shutdown that stops accepting work and closes the PostgreSQL pool on termination signals; cover repeated/partial shutdown safely.
 
-> **Implementation note — 3 September 2026:** The engine port and tracked baseline are implemented. Runtime uses `pg` plus `drizzle-orm/node-postgres`; CI runs PostgreSQL 17 and committed migrations; Drizzle check, fresh migration, no-op reapplication, all 151 integration tests, and the guarded disposable-local seed passed. This task remains in progress for the unchecked lifecycle, deployment, retained-data, SQLSTATE, concurrency, deterministic-local-test, app/listener, and shutdown work above.
+> **Implementation note — 3 September 2026:** The engine port and tracked prototype baseline are implemented. Runtime uses `pg` plus `drizzle-orm/node-postgres`; CI runs PostgreSQL 17 and committed migrations; Drizzle check, fresh migration, no-op reapplication, all 151 integration tests, and the guarded disposable-local seed passed. `DEC-037` closes retained-data handling. This task remains in progress for the clean accepted-v1 baseline, lifecycle/retention primitives, Neon validation, SQLSTATE, concurrency, deterministic-local-test, app/listener, and shutdown work above.
 
-**Acceptance:** a clean PostgreSQL database reaches the accepted schema only through committed migrations; any retained prototype data reconciles exactly; transaction/concurrency tests pass locally and in CI; a Neon smoke path proves production compatibility; MySQL is no longer a runtime, CI, migration, or contributor-instruction dependency; and the server test suite imports the app without opening a listener.
+**Acceptance:** before durable deployment, a clean PostgreSQL database reaches the accepted v1 schema through the reviewed baseline with no prototype import; after the recorded durability boundary, migrations are append-only. Transaction/concurrency tests pass locally and in CI; a Neon smoke path proves production compatibility; MySQL is no longer a runtime, CI, migration, or contributor-instruction dependency; and the server test suite imports the app without opening a listener or exiting during local availability detection.
 
 ## FND-03 — Establish authoritative transport contracts and client auth synchronization
 
@@ -126,6 +131,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Parse responses at the client boundary instead of relying on caller-provided generics.
 - [ ] Make terminal authentication failure atomically clear Zustand identity, secure token storage, user-scoped Query data, and sensitive drafts according to policy.
 - [ ] Distinguish network/transient failures from invalid credentials; never delete valid credentials merely because `/me` is unreachable, and show a connectivity-required state instead.
+- [ ] Revalidate `docs/onboarding-gotchas.md` against the implemented shared contracts, forms, navigation guards, and PostgreSQL setup; remove superseded recipes, date the result, and retain only reproducible current lessons.
 - [ ] Add contract/error/auth-state regression tests.
 
 **Acceptance:** client and server consume the same executable wire schemas; field errors survive the API boundary; a network failure does not become a logout or false success; invalid refresh clears all authenticated state once.
@@ -156,7 +162,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 - [ ] Enforce the chosen email identity rule at the database and query layer.
 - [ ] Require the sole Admin to establish and verify a globally unique recovery email; do not treat an unverified address as a usable recovery channel.
-- [ ] Add a migration preflight and authoritative invariant for exactly one active Admin per Tenant; stop for explicit remediation on zero- or multi-Admin data rather than silently selecting, promoting, or demoting a User.
+- [ ] Encode exactly one protected active Admin per Tenant in the clean v1 schema and signup/member commands. Prototype anomalies are not imported; fresh invalid fixtures must fail rather than being silently repaired.
 - [ ] Check token version during refresh; add rotating/revocable refresh sessions and reuse detection.
 - [ ] Add server logout/revoke and a full password-reset request/consume lifecycle with hashed expiring tokens, atomic single use, and session revocation after success; treat successful sole-Admin recovery as a production requirement rather than relying on another Admin.
 - [ ] Make reset requests enumeration-safe and rate-limited; deliver links through an environment-aware Adapter and complete the unauthenticated reset UI.
@@ -165,7 +171,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Apply shared request validation and tenant plan/member limits.
 - [ ] Add tests for consumed, expired, revoked, replayed, wrong-tenant, inactive-user, password-change, reset enumeration/rate limits, and refresh-reuse cases.
 
-**Acceptance:** the same invitation cannot register twice; old refresh credentials cannot mint sessions after revocation/version changes; the sole Admin can complete recovery through the verified channel without changing Tenant identity or Admin cardinality; loss of that channel has no privilege-creating bypass; zero-/multi-Admin migration preflight fails closed; and no UI emits localhost links outside local development.
+**Acceptance:** the same invitation cannot register twice; old refresh credentials cannot mint sessions after revocation/version changes; the sole Admin can complete recovery through the verified channel without changing Tenant identity or Admin cardinality; loss of that channel has no privilege-creating bypass; direct, overposted, and concurrent attempts to create zero/multiple active Admins fail closed; and no UI emits localhost links outside local development.
 
 ## FND-06 — Build durable Visit-evidence media infrastructure
 
@@ -173,7 +179,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-02`–`FND-04`
 
-- [ ] Choose object storage and ownership rules that can enforce `DEC-036`: raw Visit photos become purge-eligible one year after final review resolution, an open review/dispute/legal hold blocks deletion, and worker retries can prove object removal without retaining the evidence itself.
+- [ ] Use one deletion-capable object store behind a thin storage adapter plus a local/test fake. Enforce `DEC-036`: raw Visit photos become purge-eligible one year after final review resolution, an open review/dispute/legal hold blocks deletion, and worker retries can prove object removal without retaining the evidence itself. Provider selection is an implementation choice unless it creates a material cost, residency, or contractual commitment.
 - [ ] Add signed upload or server upload flow with MIME/type, byte-size, dimension, and authorization validation.
 - [ ] Keep local draft URI distinct from uploaded durable URL.
 - [ ] Provide compression/progress/retry/cancel/cleanup behavior and a test adapter.
@@ -183,7 +189,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## FND-07 — Standardize bounded collection queries and idempotent commands
 
-**Priority:** P1
+**Priority:** P0 v1 foundation
 
 **Dependencies:** `FND-02`–`FND-04`
 
@@ -200,6 +206,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-02`, `FND-04`–`FND-06`; `DEC-036` and [`ADR 0004`](../../adr/0004-governed-retention-and-erasure.md)
 
+- [ ] Consume the lifecycle/retention columns, constraints, and claim primitives owned by `FND-02`; this task owns eligibility rules, commands, worker behavior, retries, receipts, and cross-resource effects rather than a second schema design.
 - [ ] Build one server-owned Retention and Erasure Module; clients may request only authorized permanent offboarding or Tenant closure and may never nominate arbitrary records, purge dates, legal holds, or storage keys.
 - [ ] Retain Orders, Payments, Refunds, and minimal explanatory audit history throughout an active Tenant; keep Notifications as removable operational projections rather than audit authority.
 - [ ] Derive raw Visit photo/precise-GPS `purgeAfter` from final automatic/Admin review resolution plus one year. Recheck open review, dispute, and explicit legal hold at execution and retain only the accepted non-reconstructive evidence summary after purge.
@@ -219,7 +226,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Priority:** P0; first Admin domain task
 
-**Dependencies:** `FND-01`–`FND-04`, `FND-07`
+**Dependencies:** completed `FND-01`–`FND-08`
 
 - [ ] Create the first narrow Interface of the Order Lifecycle Module around allowed transitions and cancellation of open Orders when a Shop is rejected.
 - [ ] Move the existing Shop-rejection Order mutation behind that Interface and make it transactional, tenant-safe, idempotent, and concurrency-tested.
@@ -234,20 +241,20 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`–`FND-04`, `ADM-00`
 
-- [ ] Create a Shop Lifecycle Module for create, approve, reject, edit details, and archive.
+- [ ] Create a Shop Lifecycle Module for create, approve, reject, edit details, archive, and restore, with named endpoints/commands consuming the archival persistence owned by `FND-02`.
 - [ ] Remove `status` from generic update input and enforce allowed transition source states.
 - [ ] Require and retain a rejection reason; allow authorized correction of rejected Shop details and explicit `rejected → pending_approval` resubmission on the same Shop.
 - [ ] Apply the accepted rejection effects to open Orders through the Order Lifecycle interface.
 - [ ] Replace hard delete with archive/soft-delete and preserve Visits, Orders, Payments, and audit history; only the governed `FND-08` path may later redact or erase data under `DEC-036`.
 - [ ] Store archival separately from approval; exclude Archived Shops from new Visit/Order selection, keep existing Orders independent, and restore the prior approval state.
-- [ ] Emit typed notification/audit events transactionally or through a reliable outbox decision.
+- [ ] Write typed domain/outbox events in the same PostgreSQL transaction as the Shop change, then deliver Notification projections through an idempotent bounded dispatcher.
 - [ ] Add lifecycle, concurrency, tenant, history-retention, and bypass regression tests.
 
 **Acceptance:** there is exactly one server path for each Shop transition; generic edit cannot change lifecycle state; archiving never erases historical transactions or cancels existing Orders; restore makes the Shop available under its prior approval state.
 
 ## ADM-02 — Build the Admin notification inbox foundation
 
-**Priority:** P1
+**Priority:** P0 Admin milestone
 
 **Dependencies:** `FND-03`, `FND-04`, `FND-07`; event shape coordinated with `ADM-01`
 
@@ -277,7 +284,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## ADM-04 — Finish Shop create, edit, detail, list, native map, and archive UX
 
-**Priority:** P1
+**Priority:** P0 Admin milestone
 
 **Dependencies:** `FND-03`, `FND-07`, `ADM-01`
 
@@ -299,15 +306,15 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## ADM-05 — Complete Product catalog setup
 
-**Priority:** P1
+**Priority:** P0 Admin milestone
 
 **Dependencies:** `FND-01`, `FND-03`, `FND-07`
 
 - [ ] Implement the accepted [minimal v1 Product contract](./minimal-v1-data-contracts.md#product-v1): one sellable offering/pack with a unique active name and decimal-safe INR selling price, plus server-owned version/provenance/archive fields.
-- [ ] Remove or hide legacy `stockQuantity`, derived availability badges/sorting, editable stock controls, and “Check Availability” actions across shared schemas/types, server Product projections, client forms/cards/selectors, fixtures, and tests; plan safe column retirement without treating legacy values as inventory truth.
+- [ ] Remove legacy `stockQuantity` from the clean baseline and remove/hide derived availability badges/sorting, editable stock controls, and “Check Availability” actions across shared schemas/types, server Product projections, client forms/cards/selectors, fixtures, and tests; never treat prototype values as inventory truth.
 - [ ] Persist and return every accepted current-scope field; remove or hide prototype fields that have no accepted meaning.
 - [ ] Remove or hide Product image, SKU, category, unit, description, tax, physical attributes, and other fields excluded by the accepted contract; tax may return only if the complete [`FUT-10`](../../future-enhancements.md#fut-10--statutory-invoicing-and-tax-model-discovery) model is promoted.
-- [ ] Complete detail actions, validation messages, empty/error states, and archive/delete behavior.
+- [ ] Complete detail actions, validation messages, empty/error states, and named archive/restore behavior; remove the normal Product hard-delete path.
 - [ ] Add bounded catalog search/filter/sort and client/server integration tests.
 
 **Acceptance:** create/edit/detail/list/archive round-trip the accepted Product contract with decimal-safe prices; historical Order Item snapshots remain unchanged after Product edits; no deferred field or stock-availability claim appears in current interfaces; Product behavior is covered by workflow tests.
@@ -321,14 +328,14 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Deepen the Order Lifecycle Module started in `ADM-00` and keep HTTP handlers thin.
 - [ ] Accept Product/quantity intent and intake method; derive prices, immutable Creator, Tenant, line subtotals, and the commercial Order total on the server without accepting, calculating, storing, or returning tax fields.
 - [ ] Query only the unique requested Product IDs as one bounded set and deterministically reject duplicates, missing Products, and cross-tenant Products.
-- [ ] Replace mixed `salesmanId`/`orderSource` semantics with immutable Creator, controlled in-person/phone Intake Method, and optional Visit linkage; migrate legacy values with an explicit uncertainty policy and never attribute an Admin Order to a Salesman.
-- [ ] Retire or migrate the overloaded `confirmed` status so Retailer acceptance, Admin review, and fulfilment are never represented by the same state or copy.
+- [ ] Replace mixed `salesmanId`/`orderSource` semantics with immutable Creator, controlled in-person/phone Intake Method, and optional Visit linkage in the clean baseline and contracts; add no prototype conversion path and never attribute an Admin Order to a Salesman.
+- [ ] Remove the overloaded `confirmed` status from the clean baseline so Retailer acceptance, Admin review, and fulfilment are never represented by the same state or copy.
 - [ ] Link Orders to Visits when present and atomically create an independent Visit Review Hold only for `review_required` Visit Attempts; direct phone and accepted-Visit Orders bypass routine Admin approval.
 - [ ] Release only the Visit Review Hold when Admin accepts the Visit, preserve every other hold, and do not add a broad `autoApproveOrders` setting to the initial model.
 - [ ] On Visit rejection, transactionally resolve the Visit Review Hold and create an Order Review Hold with no fulfilment gap; retain both histories.
 - [ ] Implement an explicit, idempotent Admin release-for-fulfilment command with a required reason; when Admin instead chooses cancellation from Order Review Hold, delegate to the same Admin Cancellation command below. Resolve only the Order Review Hold and preserve the rejected Visit and all unrelated holds.
 - [ ] Implement one direct Admin Cancellation command for any Not Started, Preparing, or Ready for Dispatch Order regardless of Retailer-window expiry; require reason, preserve every Payment/Hold/request/audit record, block Salesmen and public callers from this command, and make dispatch/cancellation mutually exclusive under optimistic concurrency.
-- [ ] Replace the single overloaded Order status with separate Order outcome, fulfilment, Holds, Payment Status, and Refund Status axes; migrate legacy `pending_approval`, `confirmed`, `cancelled`, `dispatched`, and `delivered` safely.
+- [ ] Replace the single overloaded Order status with separate Order outcome, fulfilment, Holds, Payment Status, and Refund Status axes in the clean baseline and fresh fixtures; do not import legacy `pending_approval`, `confirmed`, `cancelled`, `dispatched`, or `delivered` rows.
 - [ ] Enforce Admin-only named fulfilment commands for Not Started → Preparing → Ready for Dispatch → Dispatched → Delivered, block advancement under any active Hold, and record actor/time history.
 - [ ] Enforce submitted-Order immutability: expose no generic content/line update, reject mutation attempts for every role, keep Product snapshots definitive, and route corrections only through an authorized whole-Order cancellation followed by independent creation.
 - [ ] Add an optimistic-concurrency-safe Correct Fulfilment State command requiring reason and explicit confirmation; retain the superseded event plus correction actor/time and never invoke payment/refund compensation implicitly.
@@ -368,7 +375,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## ADM-08 — Add Admin Payment/Refund controls, Order Summary, and secure sharing
 
-**Priority:** P1
+**Priority:** P0 Admin milestone
 
 **Dependencies:** `ADM-06`, `ADM-07`
 
@@ -378,14 +385,14 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] On Cancelled Orders, show collected, refunded, and refundable amounts plus Not Required/Due/Partially Refunded/Refunded; provide a partial/full Refund control defaulted and capped at the current refundable balance, allow a smaller positive amount, and show recorder/time, controlled method, optional reference/notes, and concurrent-update errors in a separate history.
 - [ ] Keep Refund follow-up on the normal Order list/detail through status indicators and filters; do not build a separate Refund entity screen, approval/reconciliation action, or queue, and never hide the original Payment history.
 - [ ] Before the first Refund, let Admin select a Payment, enter its corrected effective amount including zero plus a mandatory reason, and review original/effective values and immutable Correction history; hide the action permanently after the first Refund and never present a Correction as money returned.
-- [ ] Generate a stable printable/shareable Order Summary from immutable item snapshots and public-safe current statuses; use the Order reference only, display “Not a tax invoice,” and include no invoice numbering or tax field.
+- [ ] Generate the authenticated Admin preview/print/share controls for a stable Order Summary built from immutable item snapshots and public-safe current statuses; use the Order reference only, display “Not a tax invoice,” and include no invoice numbering or tax field. `RET-02` owns the public Retailer page.
 - [ ] After acknowledged submission, let Admin repeatedly copy or share the server-provided Order Status `shareUrl` for any same-Tenant Order through the device share sheet or a web copy/share fallback. Do not claim or store sent/delivered/read proof, share-attempt audit, reminders, provider state, or retries, and do not make sharing gate Order validity or move, pause, or restart the 24-hour cancellation clock.
 
 **Acceptance:** Admin can record and inspect partial/full Payments and Refunds directly; before the first Refund, Correct Payment preserves immutable history, recalculates every affected projection, and reports stale races; after the first Refund, no Payment/Refund correction action exists. Payment/Refund statuses and filters remain correct without a reconciliation workflow; Order Summary values match the authoritative Order, it is visibly non-statutory, and the shared link contains neither internal nor tax/invoice data. Manual sharing is available only after acknowledgement, is repeatable, records no delivery claim, and leaves Order validity and cancellation timing unchanged.
 
 ## ADM-09 — Complete Team management
 
-**Priority:** P1
+**Priority:** P0 Admin milestone
 
 **Dependencies:** `FND-04`, `FND-05`, `FND-07`, `FND-08`
 
@@ -400,9 +407,9 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## ADM-10 — Build Admin Visit history and review
 
-**Priority:** P1
+**Priority:** P0 Admin milestone
 
-**Dependencies:** `FND-03`, `FND-07`, `FND-08`
+**Dependencies:** `FND-03`, `FND-07`, `FND-08`, `ADM-06`
 
 - [ ] Add paginated Visit list with date, Salesman, Shop, verification status, and filters.
 - [ ] Add a tenant-safe Visit-detail API/projection and UI with distance/evidence/notes/order linkage and clear verified/unverified semantics. Native may render the evidence on an embedded map; web presents the coordinates and evidence without one and offers an external Open in Maps action.
@@ -417,7 +424,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## ADM-11 — Make the dashboard truthful and actionable
 
-**Priority:** P1
+**Priority:** P0 Admin milestone
 
 **Dependencies:** `ADM-03`, `ADM-07`, `ADM-10`
 
@@ -429,17 +436,17 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Acceptance:** every displayed number/caption is derivable from a documented query and every visible action works.
 
-## ADM-12 — Finish profile, settings, support, and audit access
+## ADM-12 — Finish required profile, settings, and Tenant-closure UX
 
-**Priority:** P2/P1 depending on release scope
+**Priority:** P0 Admin milestone
 
 **Dependencies:** `FND-02`–`FND-05`, `FND-08`
 
 - [ ] Replace the More placeholder with only supported destinations.
 - [ ] Build profile edit/password/session management and useful tenant settings.
 - [ ] Add a typed one-row-per-Tenant Settings model/API and Admin form for `visitSessionTimeoutMinutes`, defaulting to 30 and enforcing whole-minute values from 5 through 30 server-side.
-- [ ] Provide support/legal/about destinations or remove their menu entries.
-- [ ] Define actor/tenant-aware audit events and build an Admin audit viewer if in scope.
+- [ ] Link only to configured support/legal/about destinations; otherwise remove their menu entries rather than creating placeholder subsystems.
+- [ ] Keep actor/Tenant-aware audit events in the relevant entity timelines and server projections; do not build a separate generic audit-viewer screen in v1.
 - [ ] Add clear destructive-action confirmations and session/cache consequences.
 - [ ] Add one guarded Tenant-closure action with clear 30-day grace/finality copy and a limited cancel-closure path; do not add record-by-record deletion, a privacy centre, custom retention controls, or legal-hold editing to ordinary Admin settings.
 
@@ -447,9 +454,9 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## ADM-13 — Admin responsive, accessibility, and performance pass
 
-**Priority:** P1 release gate
+**Priority:** P0 release gate
 
-**Dependencies:** Completed Admin workflows
+**Dependencies:** `FND-08`, `ADM-00`–`ADM-12`
 
 - [ ] Design explicit phone, tablet, and desktop layouts for Admin-dense screens.
 - [ ] Use virtualized lists and render only active expensive views.
@@ -462,15 +469,15 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Priority:** P0 release gate
 
-**Dependencies:** `FND-08`; `ADM-00` through `ADM-13` for the chosen release scope
+**Dependencies:** `FND-02`–`FND-08`; `ADM-00`–`ADM-13`
 
 - [ ] Run a clean migration and the full shared/server/client suite with the real test database.
 - [ ] Add end-to-end paths for signup/login/Admin recovery, Shop create/edit/approve/reject/archive, Product CRUD, Order create/transition/payment/refund/pre-Refund correction, Salesman invite/deactivate, Visit review, Notifications, and logout/session expiry.
 - [ ] Test manual Order Status Link sharing after acknowledgement: Admin same-Tenant access, Salesman Creator-only access, denial for non-Creator and cross-Tenant callers, repeatable share/copy, environment-correct URLs, raw-token absence from generic lists, and no provider/delivery state or effect on Order validity and the cancellation clock.
-- [ ] Test sole-Admin protections through direct requests, `{ role: 'admin' }` overposting, concurrent member/status actions, and migration fixtures containing zero or multiple Admins.
+- [ ] Test sole-Admin protections through direct requests, `{ role: 'admin' }` overposting, concurrent member/status actions, and fresh invalid fixtures that attempt zero or multiple active Admins.
 - [ ] Keep embedded Admin web maps outside the v1 end-to-end acceptance matrix. Cover web Shop list/search/detail, reference-location proposal and evidence presentation, external Open in Maps, and the absence of Map toggles/pickers/placeholders; retain appropriate native map workflow coverage separately.
 - [ ] Test forbidden/cross-tenant, duplicate tap, network error, stale data, media failure, empty tenant, and concurrent lifecycle cases.
-- [ ] Prove a fresh committed migration on disposable PostgreSQL, retained-data reconciliation where applicable, and the full PostgreSQL transaction/concurrency suite; run only a protected minimal Neon compatibility smoke and keep ordinary E2E independent of external Neon availability.
+- [ ] Prove the clean accepted-v1 baseline from empty on disposable PostgreSQL, confirm there is no prototype import path, and run the full PostgreSQL transaction/concurrency suite; run only a protected minimal Neon compatibility smoke and keep ordinary E2E independent of external Neon availability.
 - [ ] Test `DEC-036` boundaries with controlled time: immediate access revocation, reversible deactivation versus permanent pseudonymization, one-year Visit evidence eligibility, review/dispute/legal-hold blocking, 30-day closure cancellation/finality, duplicate/partial purge retries, sealed-record exclusion, and restore-time purge replay.
 - [ ] Confirm no MySQL runtime, migration, CI, test-helper, seed/reset, or contributor-instruction dependency remains.
 - [ ] Remove or feature-flag every incomplete production entry point.
@@ -486,7 +493,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Priority:** P0 Salesman foundation
 
-**Dependencies:** `FND-01`, `FND-04`, `ADM-06`
+**Dependencies:** `FND-01`, `FND-04`, `ADM-06`, completed `ADM-14` Admin gate
 
 - [ ] Expose every approved, non-archived Shop in the Tenant as an Available Shop to every active Salesman.
 - [ ] Preserve the registering User as provenance only and expose that Salesman's pending/rejected registrations separately as My Submissions.
@@ -514,7 +521,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## SAL-03 — Build Available Shops and My Submissions
 
-**Priority:** P1
+**Priority:** P0 Salesman milestone
 
 **Dependencies:** `SAL-01`, `SAL-02`, `FND-07`
 
@@ -528,7 +535,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## SAL-04 — Complete Salesman Shop registration
 
-**Priority:** P1
+**Priority:** P0 Salesman milestone
 
 **Dependencies:** `SAL-02`, `SAL-03`, `ADM-01`
 
@@ -543,7 +550,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Priority:** P0 Salesman core
 
-**Dependencies:** `SAL-01`–`SAL-04`, Visit policy from `FND-01`
+**Dependencies:** `FND-06`, `FND-07`, `ADM-06`, `ADM-10`, `SAL-01`–`SAL-04`; Visit policy from `FND-01`
 
 - [ ] Select any Available Shop and request two current `High`/`Highest` foreground readings at least 3 seconds apart plus camera evidence; retain both readings, reported accuracy, fix timestamps, `ageAtCaptureMs`, evidence-capture time, permission precision, mocked flag where available, calculated distances, inter-reading separation, server-received time, and policy version.
 - [ ] Atomically start one active Visit Session per Shop, show the current visitor to other Salesmen, and complete it with an Order or “Finish without Order.”
@@ -574,7 +581,6 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] When linked to a Visit, create the Order and complete the Visit as one transactional/idempotent workflow command, or use an equally explicit server-owned transition.
 - [ ] Let a Salesman record a Payment from Order detail using the same outstanding-balance default and maximum, Paid in Full action, editable smaller partial amount, and immediate three-state status as Admin; never present it as awaiting Admin reconciliation.
 - [ ] Let a Salesman record an actual Refund on any same-Tenant Cancelled Order from the same Order detail, default and cap it at the current refundable balance, allow a smaller positive amount or Refund in Full, and count it immediately without Admin approval or reconciliation; do not grant cancellation or Payment Correction authority.
-- [ ] Add Paid, Partially Paid, Unpaid, and Pending Collection filters to the normal Salesman Orders list; Pending Collection selects Unpaid plus Partially Paid, and Partially Paid uses a text label plus yellow indicator without creating another destination.
 - [ ] Handle price conflicts, duplicate retries, and partial failure without false success.
 - [ ] Show the server acknowledgement/receipt and enable repeatable copy/share of its server-provided Order Status `shareUrl` only afterward and only when the signed-in Salesman is the immutable Order Creator. Do not infer sharing rights from Refund access, claim delivery, or change Order validity or cancellation timing when the link is shared or never shared.
 
@@ -582,11 +588,11 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## SAL-07 — Build Salesman Visit and Order history
 
-**Priority:** P1
+**Priority:** P0 Salesman milestone
 
 **Dependencies:** `SAL-05`, `SAL-06`
 
-- [ ] Add paginated lists/detail, the accepted Payment Status filters, separate verification/hold/fulfilment/payment timelines, and Shop links.
+- [ ] Add paginated lists/detail, Paid, Partially Paid, Unpaid, and Pending Collection filters, separate verification/hold/fulfilment/payment timelines, and Shop links. Pending Collection selects Unpaid plus Partially Paid, and Partially Paid uses a text label plus yellow indicator without creating another destination.
 - [ ] Show immutable submitted contents and any whole-Order cancellation outcome without presenting a replacement Order as a revision of the original.
 - [ ] Show corrected effective collected totals, refunded and still-refundable amounts, Refund history, and Refund Status on same-Tenant Cancelled Orders, without exposing Admin-only Payment Correction records/reasons or conflating repayment with Payment Correction or Order cancellation.
 - [ ] Show corrected fulfilment truth without hiding that Admin corrected an earlier record; keep internal reasons permission-safe.
@@ -596,15 +602,15 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Acceptance:** the Salesman can trace every server-acknowledged Visit/Order outcome and understand any required follow-up.
 
-## SAL-08 — Complete notifications, dashboard, profile, settings, and support
+## SAL-08 — Complete notifications, dashboard, profile, and settings
 
-**Priority:** P1/P2
+**Priority:** P0 Salesman milestone
 
 **Dependencies:** `ADM-02`, `SAL-02`, `SAL-07`
 
-- [ ] Build Salesman inbox/unread state and typed deep links; add push registration/retry if in release scope.
+- [ ] Build Salesman database inbox/unread state and typed deep links. Keep push delivery deferred; v1 does not add provider registration or retry state.
 - [ ] Add role-meaningful dashboard metrics and actionable cards.
-- [ ] Add profile/password/session settings and useful help/support behavior.
+- [ ] Add profile/password/session settings and remove unsupported help/support destinations instead of shipping placeholders.
 - [ ] Make session and network-error behavior safe and recoverable without promising offline operation.
 
 **Acceptance:** all Salesman top-level navigation destinations are real, permission-correct, and clearly require connectivity where they mutate or refresh data.
@@ -626,6 +632,8 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 ---
 
 # Milestone D — Retailer, connectors, and production hardening
+
+The `FUT-*` entries below are deferred reference material, not executable v1 tasks. After `SAL-09`, the active sequence skips them and continues at `RET-01 → RET-02 → REL-01` as defined by the [final plan](./final-implementation-plan.md).
 
 ## FUT-01 — Reconsider offline field operation after the connected release
 
@@ -739,7 +747,11 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## RET-01 — Integrate the hardened public Order session boundary
 
-**Dependencies:** `ADM-06`
+**Priority:** P0 release scope
+
+**Status:** Pending; starts after Salesman acceptance
+
+**Dependencies:** `ADM-06`, `SAL-09`
 
 - [ ] Consume the minimal redacted DTO and token-based summary/tracking/direct-cancel/cancellation-request behavior owned by `ADM-06` through a runtime-validated public client adapter.
 - [ ] Treat the Retailer document as an Order Summary only: expose the Order reference, never an invoice number, and reject/omit every tax or statutory-document field.
@@ -753,6 +765,10 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## RET-02 — Build the public Order Status and Order Summary experience
 
+**Priority:** P0 release scope
+
+**Status:** Pending
+
 **Dependencies:** `RET-01`, `ADM-08`
 
 - [ ] Build a responsive Order Summary/tracking view that distinguishes direct cancellation, a held/pending or decided Cancellation Request, and ineligible states; include expiration/error states, printable/shareable output visibly labelled “Not a tax invoice,” and no confirmation action.
@@ -764,6 +780,10 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## CON-01 — Keep inbound connectors deferred until core workflows are stable
 
+**Priority:** Not scheduled for v1
+
+**Status:** Deferred
+
 **Dependencies:** Admin and Salesman release acceptance
 
 - [ ] Re-evaluate the separate Phase 5 WhatsApp/Meesho ingestion specification; do not conflate inbound Order ingestion with automatic outbound Retailer-link delivery under `FUT-11` or with v1 Manual Link Share.
@@ -771,29 +791,18 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 ## REL-01 — Production operations and release readiness
 
+**Priority:** P0 release gate
+
+**Status:** Pending
+
+**Dependencies:** `FND-08`, `ADM-14`, `SAL-09`, `RET-02`
+
 - [ ] Finalize environment validation, CORS/origins, secrets, Expo/EAS IDs, signing, build profiles, observability, error reporting, database backup/restore, migration rollback policy, rate limits, and incident runbooks.
 - [ ] Finalize Neon region/data-residency and PostgreSQL-major choices, least-privilege runtime versus migration/admin credentials, TLS, pooled/direct connection handling, connection/cold-start limits, credential rotation, monitoring/status response, and a tested backup/PITR restore drill.
 - [ ] Publish the bounded backup/PITR age-out schedule, legal-retention schedule ownership, purge-worker monitoring/retry procedure, and restore-time purge/tombstone replay required by `DEC-036`; verify that sealed records never return to normal product access.
+- [ ] Add a lightweight documentation check covering relative links, one active plan pointer, dated validation evidence, accepted ADR references, and the future-scope register.
 - [ ] Add production smoke tests and release checklist.
 
-## Suggested first working sequence
+## Execution pointer
 
-Take these one at a time:
-
-1. `FND-01` is decision-complete; fix the separately inventoried active instruction conflict before feature coding.
-2. `FND-02` — finish PostgreSQL/Neon hardening, lifecycle metadata, authoritative local test setup, and app/listener separation on top of the completed engine port.
-3. `FND-03` — shared wire/error contracts plus safe network/auth failure handling.
-4. `FND-04` — server policies and render-gating Admin route guard.
-5. `FND-05` — session/invitation hardening and immediate revocation.
-6. `FND-06` — durable, purge-capable live-camera Visit evidence.
-7. `FND-07` — bounded collections and idempotent commands.
-8. `FND-08` — governed evidence purge, User offboarding, Tenant closure, legal sealing, and backup replay.
-9. `ADM-00` — the Order transition kernel required by safe Shop rejection.
-10. `ADM-01` — Shop lifecycle and archival.
-11. `ADM-02` + `ADM-03` as one demonstrable notification-to-approval slice.
-12. `ADM-04` and `ADM-05` — finish Shops and Products.
-13. `ADM-06` through `ADM-08` — Order lifecycle, Admin Order UI, payments, and non-statutory Order Summary.
-14. `ADM-09` through `ADM-14` — Team, Visits, Dashboard, secondary screens, quality, acceptance.
-15. Begin Salesman at `SAL-01` only after the Admin gate is met.
-
-The first cross-role demonstration should be: Salesman invitation → connected login → minimal Shop registration → Admin notification/review/approval → Salesman notification. It validates identity, roles, the Shop contract/lifecycle, and notification routing without prematurely taking on the full Order workflow.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` is complete, `FND-02` is the only in-progress task, and `FND-03` must not start until `FND-02` passes. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.

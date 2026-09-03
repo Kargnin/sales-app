@@ -1,5 +1,7 @@
 # Product Onboarding Flow — Gotchas & Lessons Learned
 
+> **Partially stale historical lessons.** Several recipes predate the current React Hook Form, navigation-guard, and PostgreSQL patterns. Treat current code, accepted contracts, and the [final v1 plan](./audit/2026-08-31/final-implementation-plan.md) as authoritative; `FND-03` includes the remaining line-by-line cleanup.
+
 Compiled after building the product creation wizard. Every issue below should be
 checked against future onboarding flows (new order, new employee, new shop, etc.).
 

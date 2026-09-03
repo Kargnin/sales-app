@@ -21,13 +21,13 @@ PostgreSQL provides the relational constraints, transaction semantics, locking, 
 ## Consequences
 
 - The MySQL schema, dialect configuration, `mysql2` connection and migration code, MySQL-specific types/enums, tests, and deployment configuration had to migrate to PostgreSQL; MySQL is not a second production authority.
-- Migration work must include an explicit data-transfer and verification plan for any retained prototype data, plus PostgreSQL-backed integration tests for transactions and concurrency invariants.
+- [`ADR 0005`](./0005-clean-v1-migration-baseline.md) excludes prototype-data import and requires one clean accepted-v1 baseline before the first durable deployment; PostgreSQL-backed integration tests still cover transactions and concurrency invariants.
 - A convenient driver or transport that cannot provide the required transactional behavior may be used only for non-transactional reads, not for domain commands that depend on atomicity.
 - Local and ordinary CI tests use disposable PostgreSQL rather than a shared Neon database. Production uses a pooled runtime connection and a distinct direct migration/admin connection; local disposable PostgreSQL may use one direct URL for both. Both deployed connection paths still require Neon validation.
 
 ## Implementation note
 
-On 3 September 2026, the engine port was complete: runtime used `pg` with `drizzle-orm/node-postgres`; production migration commands required a direct, non-pooler URL; PostgreSQL 17 CI validated and applied the committed baseline through its compiled runner; and the Drizzle check, fresh migration, clean reapplication, 151/151 integration tests, and guarded disposable-local seed passed. Remaining work is production hardening rather than engine selection: Neon smoke/deployment and retained-data handling, accepted lifecycle/retention metadata and archive endpoints, centralized SQLSTATE mapping, transaction/concurrency coverage, deterministic local test setup/app-listener separation, and graceful shutdown.
+On 3 September 2026, the engine port was complete: runtime used `pg` with `drizzle-orm/node-postgres`; production migration commands required a direct, non-pooler URL; PostgreSQL 17 CI validated and applied the committed baseline through its compiled runner; and the Drizzle check, fresh migration, clean reapplication, 151/151 integration tests, and guarded disposable-local seed passed. `DEC-037`/`ADR 0005` then closed prototype-data handling. Remaining work is production hardening rather than engine selection: freeze the accepted v1 schema as the clean baseline before durable deployment, run the Neon smoke/deployment, add lifecycle/retention primitives, centralize SQLSTATE mapping, cover transaction/concurrency behavior, make local test setup and app/listener lifecycle deterministic, and shut down gracefully.
 
 ## Alternatives considered
 

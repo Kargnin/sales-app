@@ -64,7 +64,7 @@ No inventory code should be added until these questions have an accepted design.
 
 ## FUT-06 — Richer Product and Shop master data
 
-The current database, client types, and prototype forms are implementation evidence, not the accepted Product or Shop specification. Do not retain, complete, or expose a field merely because it already exists. Current interfaces use the [minimal v1 contracts](./audit/2026-08-31/minimal-v1-data-contracts.md); legacy columns may remain temporarily when that is the safest migration path, but they stay hidden and non-authoritative.
+The current database, client types, and prototype forms are implementation evidence, not the accepted Product or Shop specification. Do not retain, complete, or expose a field merely because it already exists. Current interfaces use the [minimal v1 contracts](./audit/2026-08-31/minimal-v1-data-contracts.md); prototype-only columns stay hidden and non-authoritative until the clean v1 baseline removes them under `DEC-037`.
 
 Examples to validate through real use before promotion include multiple Shop contacts or owners, business classification, contact preferences, credit terms, Product SKUs or barcodes, managed categories, packaging or unit variants, images and descriptions, physical attributes, and minimum-order rules. This is a discovery list, not a promised roadmap.
 

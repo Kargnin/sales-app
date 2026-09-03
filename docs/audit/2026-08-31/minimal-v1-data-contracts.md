@@ -182,7 +182,7 @@ Approval, rejection, resubmission, confirmation, archival, and restoration are n
 
 ## Explicit field disposition
 
-The following are not accepted by v1 create/update APIs, are hidden from current interfaces, and are non-authoritative if legacy columns remain:
+The following are not accepted by v1 create/update APIs and must not enter the clean v1 baseline. They remain non-authoritative prototype residue until that baseline replaces the current schema:
 
 - Shop `ownerName`, additional owners/contacts, images, classifications, credit terms, and contact preferences: FUT-06.
 - Product images, SKU/barcode, category, unit/packaging variants, description, physical attributes, and minimum-order rules: FUT-06.
@@ -228,15 +228,13 @@ V1 has no arbitrary record-delete endpoint, record-by-record privacy centre, Ten
 
 ## Migration and rollout
 
-`DEC-035` and [`ADR 0003`](../../adr/0003-postgresql-on-neon.md) make Neon-hosted PostgreSQL the authoritative v1 target. The engine port and reviewed PostgreSQL prototype baseline are now implemented, but that baseline does not yet implement this accepted contract or `DEC-036`'s lifecycle/retention metadata. `FND-02` must extend the committed chain and record an explicit transfer/reconciliation plan for any prototype data that will be retained before these rollout steps are complete.
+`DEC-035` and [`ADR 0003`](../../adr/0003-postgresql-on-neon.md) make Neon-hosted PostgreSQL the authoritative v1 target. `DEC-037` and [`ADR 0005`](../../adr/0005-clean-v1-migration-baseline.md) state that no MySQL or local PostgreSQL prototype dataset enters v1. The currently tracked prototype baseline therefore remains implementation scaffolding, not a data-compatibility promise.
 
-1. Add the exact-price, lifecycle-event, location-revision, confirmation/trust, version, final-review retention, hold, permanent-offboarding, Tenant-closure/sealing, worker-state, and minimal purge-receipt structures in the PostgreSQL migration chain alongside any temporarily retained legacy columns.
-2. Map existing Product names and prices using decimal text, report invalid/ambiguous prices for Admin remediation, and do not silently round binary floating-point artifacts. Hide legacy catalog fields.
-3. Convert existing Shop coordinates into `legacy_import` revisions. They are server-only migration records and always untrusted. Existing Shops without coordinates receive a remediation flag; do not invent a coordinate.
-4. Preserve a known existing Shop creator. If provenance is missing, record an explicit system-migration provenance marker rather than fabricating a User.
-5. Seed existing approval/archive state with migration events that identify the migration actor and time; do not invent historical transition actors or reasons.
-6. Before enabling Product edits, ensure every existing Order line has an immutable product-name and unit-price snapshot. If only the current catalog value is available, mark that backfill as migration-derived.
-7. Switch reads and writes to v1, verify invariants, then retire legacy fields only in a later reversible cleanup.
+1. Before any durable shared or production-like database applies migrations, rebuild the prototype `0000` migration as one reviewed baseline containing this accepted contract, exact money, lifecycle/history, trusted-location revisions, Holds, final-review retention, permanent-offboarding, Tenant-closure/sealing, worker-state, and minimal purge-receipt structures.
+2. Validate the baseline from an empty PostgreSQL database with fresh v1 seed data and test fixtures; do not carry legacy Product fields, coordinates, creator guesses, statuses, or binary-money artifacts into the accepted schema as migration inputs.
+3. Prove schema invariants, a clean migration application, and idempotent runner behavior before recording the first durable deployment boundary.
+4. After that boundary, never rewrite an applied migration. Use reviewed forward-only migrations for every change and preserve historical Order snapshots and lifecycle/financial records through their accepted commands.
+5. Keep old prototype databases isolated and untouched unless a separately authorized cleanup removes them. Any later import request requires its own scoped export, mapping, reconciliation, rollback, and verification plan.
 
 ## Payload examples
 
