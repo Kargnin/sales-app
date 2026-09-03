@@ -21,7 +21,7 @@ The app is therefore **not ready for an Admin-complete milestone yet**, and a Sa
 - [Accepted minimal v1 data contracts](./minimal-v1-data-contracts.md) — exact Product, Shop, and Shop Reference Location fields, lifecycle boundaries, API shapes, snapshots, and migration disposition.
 - [Risks and architecture](./risks-and-architecture.md) — defects, security/data-integrity concerns, validation evidence, and high-leverage architecture work.
 - [Admin-first backlog](./admin-first-backlog.md) — the dependency-ordered task list, with acceptance criteria, followed by Salesman and later work.
-- [Documentation staleness](./documentation-staleness.md) — review and final disposition of all 21 pre-existing project-owned Markdown documents, including nine tracked stale/superseded files removed after their useful conclusions were promoted.
+- [Documentation staleness](./documentation-staleness.md) — review and final disposition of all 21 pre-existing project-owned Markdown documents, including twelve stale/superseded, empty, or duplicate files removed after their useful conclusions were promoted.
 - [Future enhancements](../../future-enhancements.md) — the canonical register for deliberately excluded capabilities so they do not leak back into initial-scope tasks.
 - [ADR 0003: PostgreSQL on Neon](../../adr/0003-postgresql-on-neon.md) — the accepted v1 datastore, transaction boundary, and completed engine-port direction.
 - [ADR 0004: Governed retention and erasure](../../adr/0004-governed-retention-and-erasure.md) — the irreversible purge boundary, evidence window, offboarding, and Tenant-closure model.
