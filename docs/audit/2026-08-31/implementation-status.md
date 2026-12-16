@@ -2,7 +2,14 @@
 
 ## Current status — 17 December 2026
 
-**FND-02 passed. FND-03 is under independent verification.** FND-04 follows acceptance of the shared contracts and session behavior. See the [execution plan](./final-implementation-plan.md) for sequencing.
+**FND-03 passed. FND-04 awaits CI.** Begin FND-05 after all three CI jobs pass. See the [execution plan](./final-implementation-plan.md).
+
+### FND-04 — Authorization and route guards
+
+- Admin and Salesman routes check permissions before mounting private views. Server commands check membership, Tenant and resource access. Order sharing and signing require the Admin or the Order Creator even when a colleague can record a Refund.
+- Independent review and local checks passed. All 405 tests ran without skips across 40 suites, including 240 server, 65 Shared and 100 Client tests. Typecheck, server build, compiled startup and shutdown, Android and web exports passed. One HTTP failure did not recur on repeated runs. The [demo](./admin-first-backlog.md#fnd-04--implement-consistent-authorization-and-role-safe-route-guards) covers revocation and role boundaries.
+- [Firestore rules](../../../firestore.rules) allow only a single active Product by ID under a valid session grant. The [emulator checks](../../../server/README.md#firebase-product-read-contract) use synthetic sessions. Keep hosted reads locked until FND-05 verifies the actual exchange and revocation. Deploy and verify the [Shop index](../../../firestore.indexes.json) on `registeredByUserId`, `archivedAt` and `name` before live queries.
+- Android smoke testing confirmed the Dashboard and Shop detail render without the previous map crash. The signed build still needs [map configuration and tile verification](../../../client/README.md#android-shop-maps). Web exposes no embedded map. Physical Android acceptance remains at SAL-09.
 
 ### FND-03 — Contracts and session state
 
@@ -10,7 +17,7 @@
 - **Independent local checks.** 370 distinct tests passed across 38 suites with zero skips. These include 214 server tests with Firebase emulators, 61 Shared tests and 95 Client tests. Workspace typecheck, server build, compiled health checks and shutdown on both SIGINT and SIGTERM, and Expo exports for Android and web passed.
 - **Read projections.** The eight [Product snapshot tests](../../../client/src/__tests__/lib/productSnapshot.test.ts) passed in isolation and in the full Client suite. The client decoder checks active sign-in, document ID, Tenant and schema using fixtures. No direct read grant was issued.
 - **HTTP smoke.** The client session store and API client ran against the compiled server and isolated emulators with simulated web platform and storage. The check covered synthetic registration, edit readback and stale-version 409, a restart without credential loss, refresh rejection, private notifications, cross-Tenant denial, ignored late responses after an account change and one-time cleanup for revoked sessions.
-- **Remaining checks.** Finish independent review and CI for these changes. Direct Firestore access is still denied. FND-04 and FND-05 cover live read policies, provider authentication and Firebase session cleanup. Current sign-in uses server-issued tokens. The Salesman destination is a placeholder. Contract coverage does not establish provider delivery, signing, payment correction or refund screens, offline sync, physical device acceptance or release readiness.
+- Client, Server and Shared passed [CI at `28ae3d3`](https://github.com/Kargnin/sales-app/actions/runs/49906474967). Current sign-in uses server-issued tokens. The Salesman destination is a placeholder. Provider integrations and the complete workflows remain with their named tasks.
 
 ### FND-02 — Firestore foundation
 

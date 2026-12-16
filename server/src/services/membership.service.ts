@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { config } from '../config.js';
 import type { AuthPayload, CreateEmployeeInput } from '@sales-app/shared';
 import { db } from '../db/connection.js';
 import { CommandError } from '../db/errors.js';
@@ -13,7 +15,22 @@ import {
 import { normalizeUsername, normalizeEmail } from '../utils/identity.js';
 
 type Registration =
-  { businessName: string } | { tenantId: string; actor?: AuthPayload };
+  { businessName: string } | { actor: AuthPayload } | { inviteToken: string };
+
+export function inviteTenant(token: string) {
+  try {
+    const decoded = jwt.verify(token, config.JWT_SECRET);
+    if (
+      typeof decoded !== 'string' &&
+      decoded.action === 'invite' &&
+      decoded.role === 'salesman'
+    )
+      return decoded.tenantId as string;
+  } catch (error) {
+    if (!(error instanceof jwt.JsonWebTokenError)) throw error;
+  }
+  throw new CommandError(400, 'Invalid or expired invitation token');
+}
 
 export const usernameRef = (name: string) =>
   db.collection('usernames').doc(identityKey(name));
@@ -32,7 +49,11 @@ export async function registerMembership(
 ) {
   const id = randomUUID();
   const signup = 'businessName' in target;
-  const tenantId = signup ? randomUUID() : target.tenantId;
+  const tenantId = signup
+    ? randomUUID()
+    : 'actor' in target
+      ? target.actor.tenantId
+      : inviteTenant(target.inviteToken);
   const username = normalizeUsername(input.username);
   const email = normalizeEmail(input.email);
   if (!username || (signup && !email))
@@ -52,8 +73,8 @@ export async function registerMembership(
   const tenantName = await db.runTransaction(async (tx) => {
     const tenant = signup
       ? null
-      : target.actor
-        ? await checkActor(tx, target.actor)
+      : 'actor' in target
+        ? await checkActor(tx, target.actor, 'team:create')
         : (await tx.get(tenantRef(tenantId))).data();
     if (!signup && (tenant?.status !== 'active' || tenant.id !== tenantId))
       throw new CommandError(404, 'Tenant not found');

@@ -1,5 +1,4 @@
 import { View } from "react-native";
-import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../src/components/ui/button";
 import { Text } from "../../src/components/ui/text";
@@ -19,11 +18,6 @@ export default function SalesmanHomeScreen() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
 
-  const handleLogout = async () => {
-    await logout();
-    router.replace("/login");
-  };
-
   return (
     <View
       className="flex-1 bg-canvas px-6 gap-6"
@@ -40,8 +34,8 @@ export default function SalesmanHomeScreen() {
 
       <View className="flex-1" />
 
-      <Button variant="primary" onPress={handleLogout}>
-        Logout
+      <Button variant="primary" onPress={logout}>
+        Sign out
       </Button>
     </View>
   );

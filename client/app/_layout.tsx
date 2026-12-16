@@ -10,15 +10,26 @@ import {
   useFonts,
 } from "@expo-google-fonts/inter";
 import { Fraunces_500Medium } from "@expo-google-fonts/fraunces";
-import { ActivityIndicator, View } from "react-native";
+import { View } from "react-native";
+import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { queryClient } from "../src/lib/queryClient";
 import { useAuthStore } from "../src/stores/authStore";
 import { Button } from "../src/components/ui/button";
 import { Text } from "../src/components/ui/text";
+import { CheckingSession } from "../src/components/layout/route-guard";
 
 export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <StatusBar style="dark" />
+      <SessionNavigator />
+    </GestureHandlerRootView>
+  );
+}
+
+function SessionNavigator() {
   const [fontsLoaded] = useFonts({
     Inter_400: Inter_400Regular,
     Inter_500: Inter_500Medium,
@@ -34,16 +45,7 @@ export default function RootLayout() {
     void hydrate();
   }, [hydrate]);
 
-  if (!fontsLoaded || status === "loading") {
-    return (
-      <View className="flex-1 justify-center items-center bg-canvas">
-        <ActivityIndicator
-          accessibilityLabel="Checking your session"
-          size="large"
-        />
-      </View>
-    );
-  }
+  if (!fontsLoaded || status === "loading") return <CheckingSession />;
 
   if (status === "offline") {
     return (
@@ -72,26 +74,24 @@ export default function RootLayout() {
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <QueryClientProvider
-        key={user ? `${user.tenantId}:${user.id}` : "signedOut"}
-        client={queryClient}
-      >
-        <BottomSheetModalProvider>
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="index" />
-            <Stack.Protected guard={status === "signedOut"}>
-              <Stack.Screen name="(auth)" />
-            </Stack.Protected>
-            <Stack.Protected guard={user?.role === "admin"}>
-              <Stack.Screen name="(admin)" />
-            </Stack.Protected>
-            <Stack.Protected guard={user?.role === "salesman"}>
-              <Stack.Screen name="(salesman)" />
-            </Stack.Protected>
-          </Stack>
-        </BottomSheetModalProvider>
-      </QueryClientProvider>
-    </GestureHandlerRootView>
+    <QueryClientProvider
+      key={user ? `${user.tenantId}:${user.id}` : "signedOut"}
+      client={queryClient}
+    >
+      <BottomSheetModalProvider>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="index" />
+          <Stack.Protected guard={status === "signedOut"}>
+            <Stack.Screen name="(auth)" />
+          </Stack.Protected>
+          {/* Each group checks its permission before mounting its navigator.
+                A signed-in deep link can therefore explain a denied request. */}
+          <Stack.Protected guard={status === "signedIn" && !!user}>
+            <Stack.Screen name="(admin)" />
+            <Stack.Screen name="(salesman)" />
+          </Stack.Protected>
+        </Stack>
+      </BottomSheetModalProvider>
+    </QueryClientProvider>
   );
 }

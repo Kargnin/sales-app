@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import {
   createProductSchema,
+  hasPermission,
   productSchema,
   productListSchema,
   productQuerySchema,
@@ -21,14 +22,13 @@ import { CommandError } from '../db/errors.js';
 import {
   authenticate,
   authorize,
-  tenantScope,
   parseQuery,
   validate,
 } from '../middleware/index.js';
 import { readList } from './paging.js';
 
 const router = Router();
-router.use(authenticate, tenantScope);
+router.use(authenticate);
 
 function productData({ nameKey, ...data }: Product) {
   return data;
@@ -38,11 +38,19 @@ function nameRef(tenantId: string, name: string) {
   return tenantRef(tenantId).collection('productNames').doc(identityKey(name));
 }
 
-router.get('/', async (req, res) => {
+// SDK readers receive the same strict projection as HTTP, never the search key.
+function activeProductRef(tenantId: string, id: string) {
+  return tenantRef(tenantId).collection('activeProducts').doc(id);
+}
+
+router.get('/', authorize('products:read'), async (req, res) => {
   const { tenantId, role } = req.user!;
   const filters = parseQuery(productQuerySchema, req);
   let query = products(tenantId).orderBy('nameKey');
-  if (role !== 'admin' || filters.includeArchived !== 'true')
+  if (
+    !hasPermission(role, 'products:read-archived') ||
+    filters.includeArchived !== 'true'
+  )
     query = query.where('archivedAt', '==', null);
   const search = filters.search?.toLowerCase();
   if (search) query = query.startAt(search).endAt(search + '\uf8ff');
@@ -53,19 +61,22 @@ router.get('/', async (req, res) => {
   );
 });
 
-router.get('/:id', async (req, res) => {
+router.get('/:id', authorize('products:read'), async (req, res) => {
   const { tenantId, role } = req.user!;
   const product = (
     await products(tenantId).doc(entityId(req.params.id)).get()
   ).data();
-  if (!product || (role !== 'admin' && product.archivedAt))
+  if (
+    product?.tenantId !== tenantId ||
+    (product.archivedAt && !hasPermission(role, 'products:read-archived'))
+  )
     throw new CommandError(404, 'Product not found');
   res.json(productSchema.parse(productData(product)));
 });
 
 router.post(
   '/',
-  authorize('admin'),
+  authorize('products:create'),
   validate(createProductSchema),
   async (req, res) => {
     const actor = req.user!;
@@ -87,18 +98,20 @@ router.post(
       archivedByUserId: null,
       version: 1,
     };
+    const projection = productSchema.parse(productData(product));
     await db.runTransaction(async (tx) => {
       await checkActor(tx, actor);
       tx.create(nameRef(tenantId, name), { productId: id });
       tx.create(products(tenantId).doc(id), product);
+      tx.create(activeProductRef(tenantId, id), projection);
     });
-    res.status(201).json(productSchema.parse(productData(product)));
+    res.status(201).json(projection);
   },
 );
 
 router.patch(
   '/:id',
-  authorize('admin'),
+  authorize('products:edit'),
   validate(updateProductSchema),
   async (req, res) => {
     const actor = req.user!;
@@ -108,7 +121,8 @@ router.patch(
     const product = await db.runTransaction(async (tx) => {
       await checkActor(tx, actor);
       const current = (await tx.get(ref)).data();
-      if (!current) throw new CommandError(404, 'Product not found');
+      if (current?.tenantId !== tenantId || current.id !== ref.id)
+        throw new CommandError(404, 'Product not found');
       if (current.archivedAt || current.version !== expectedVersion)
         throw new CommandError(
           409,
@@ -128,10 +142,12 @@ router.patch(
         updatedAt: new Date().toISOString(),
         version: current.version + 1,
       };
+      const projection = productSchema.parse(productData(updated));
       tx.set(ref, updated);
-      return productData(updated);
+      tx.set(activeProductRef(tenantId, ref.id), projection);
+      return projection;
     });
-    res.json(productSchema.parse(product));
+    res.json(product);
   },
 );
 

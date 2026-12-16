@@ -12,6 +12,9 @@ import {
 } from '../db/schema.js';
 import { CommandError } from '../db/errors.js';
 import {
+  canEditShop,
+  canReadShop,
+  hasPermission,
   createShopSchema,
   shopSchema,
   shopQuerySchema,
@@ -26,7 +29,6 @@ import {
 import {
   authenticate,
   authorize,
-  tenantScope,
   parseQuery,
   validate,
 } from '../middleware/index.js';
@@ -34,15 +36,10 @@ import { notifyUser } from '../services/notification.service.js';
 import { readList } from './paging.js';
 
 const router = Router();
-router.use(authenticate, tenantScope);
+router.use(authenticate);
 
 function visibleShop(shop: Shop | undefined, actor: AuthPayload) {
-  if (
-    !shop ||
-    (actor.role !== 'admin' &&
-      shop.registeredByUserId !== actor.sub &&
-      (shop.archivedAt || shop.approvalStatus !== 'approved'))
-  )
+  if (!shop || !canReadShop(actor, shop))
     throw new CommandError(404, 'Shop not found');
   return shopSchema.parse(shop);
 }
@@ -116,80 +113,86 @@ function recordEvent(
   });
 }
 
-router.get('/', async (req, res) => {
+router.get('/', authorize('shops:read'), async (req, res) => {
   const { role, sub, tenantId } = req.user!;
   const filters = parseQuery(shopQuerySchema, req);
   let query = shops(tenantId).orderBy('name');
-  if (role !== 'admin') {
-    query = query.where(
-      Filter.or(
-        Filter.and(
+  if (!hasPermission(role, 'shops:read-all')) {
+    query = query
+      .where('archivedAt', '==', null)
+      .where(
+        Filter.or(
           Filter.where('approvalStatus', '==', 'approved'),
-          Filter.where('archivedAt', '==', null),
+          Filter.where('registeredByUserId', '==', sub),
         ),
-        Filter.where('registeredByUserId', '==', sub),
-      ),
-    );
+      );
   }
   res.json(shopListSchema.parse(await readList(query, filters, 'shops')));
 });
 
-router.get('/:id', async (req, res) => {
+router.get('/:id', authorize('shops:read'), async (req, res) => {
   const actor = req.user!;
   const doc = await shops(actor.tenantId).doc(entityId(req.params.id)).get();
   res.json(visibleShop(doc.data(), actor));
 });
 
-router.post('/', validate(createShopSchema), async (req, res) => {
-  const actor = req.user!;
-  const { tenantId, sub, role } = actor;
-  const {
-    referenceLocation,
-    name,
-    primaryPhone,
-    addressLine,
-  }: CreateShopInput = req.body;
-  const id = randomUUID();
-  const shop = await db.runTransaction(async (tx) => {
-    const tenant = await checkActor(tx, actor);
-    const revision = addLocation(tx, actor, id, 1, referenceLocation);
-    const now = new Date().toISOString();
-    const created: Shop = {
-      id,
+router.post(
+  '/',
+  authorize('shops:register'),
+  validate(createShopSchema),
+  async (req, res) => {
+    const actor = req.user!;
+    const { tenantId, sub, role } = actor;
+    const {
+      referenceLocation,
       name,
       primaryPhone,
-      addressLine: addressLine ?? null,
-      tenantId,
-      registeredByUserId: sub,
-      updatedByUserId: sub,
-      currentReferenceLocationRevisionId: revision.id,
-      referenceLocation: revision,
-      approvalStatus: role === 'admin' ? 'approved' : 'pending_approval',
-      createdAt: now,
-      updatedAt: now,
-      archivedAt: null,
-      archivedByUserId: null,
-      version: 1,
-    };
-    tx.create(shops(tenantId).doc(id), created);
-    recordEvent(tx, created, created.approvalStatus);
-    if (created.approvalStatus === 'pending_approval') {
-      notifyUser(tx, tenantId, tenant.adminId, {
-        type: 'shop_approval',
-        relatedEntityId: id,
-        title: 'Shop needs approval',
-        message: name + ' has been submitted for review.',
-      });
-    }
-    return created;
-  });
-  res.status(201).json(shopSchema.parse(shop));
-});
+      addressLine,
+    }: CreateShopInput = req.body;
+    const id = randomUUID();
+    const shop = await db.runTransaction(async (tx) => {
+      const tenant = await checkActor(tx, actor);
+      const revision = addLocation(tx, actor, id, 1, referenceLocation);
+      const now = new Date().toISOString();
+      const created: Shop = {
+        id,
+        name,
+        primaryPhone,
+        addressLine: addressLine ?? null,
+        tenantId,
+        registeredByUserId: sub,
+        updatedByUserId: sub,
+        currentReferenceLocationRevisionId: revision.id,
+        referenceLocation: revision,
+        approvalStatus: hasPermission(role, 'shops:approve')
+          ? 'approved'
+          : 'pending_approval',
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        archivedByUserId: null,
+        version: 1,
+      };
+      tx.create(shops(tenantId).doc(id), created);
+      recordEvent(tx, created, created.approvalStatus);
+      if (created.approvalStatus === 'pending_approval') {
+        notifyUser(tx, tenantId, tenant.adminId, {
+          type: 'shop_approval',
+          relatedEntityId: id,
+          title: 'Shop needs approval',
+          message: name + ' has been submitted for review.',
+        });
+      }
+      return created;
+    });
+    res.status(201).json(shopSchema.parse(shop));
+  },
+);
 
 for (const action of ['approve', 'reject'] as const) {
   router.post(
     '/:id/' + action,
-    authorize('admin'),
+    authorize(action === 'approve' ? 'shops:approve' : 'shops:reject'),
     validate(action === 'approve' ? approveShopSchema : rejectShopSchema),
     async (req, res) => {
       const actor = req.user!;
@@ -231,11 +234,7 @@ router.patch('/:id', validate(updateShopSchema), async (req, res) => {
     req.body;
   const shop = await db.runTransaction(async (tx) => {
     const current = await editableShop(tx, actor, id, expectedVersion);
-    if (
-      actor.role !== 'admin' &&
-      (current.registeredByUserId !== sub ||
-        current.approvalStatus !== 'rejected')
-    )
+    if (!canEditShop(actor, current))
       throw new CommandError(
         403,
         'You can only correct your own rejected shop',

@@ -18,6 +18,7 @@ const fullRun =
 const databaseCoverage: Reporter = {
   onTestRunEnd(modules) {
     const missing = new Set([
+      'authorization.test.ts',
       'firestore-rules.test.ts',
       'database-lifecycle.test.ts',
       'firestore-invariants.test.ts',

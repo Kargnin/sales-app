@@ -1,8 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
+import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
-import { tenantScope } from '../middleware/tenantScope.js';
 import { fieldGuard } from '../middleware/fieldGuard.js';
 import { requestId } from '../middleware/requestId.js';
 import { validate } from '../middleware/validate.js';
@@ -31,12 +30,14 @@ function mockNext(): NextFunction {
 }
 
 describe('authorize middleware', () => {
-  it('calls next() when user role is in allowed roles', () => {
-    const req = mockReq({ user: { sub: 'u1', tenantId: 't1', role: 'admin', tokenVersion: 0 } });
+  it('calls next() with the required permission', () => {
+    const req = mockReq({
+      user: { sub: 'u1', tenantId: 't1', role: 'admin', tokenVersion: 0 },
+    });
     const res = mockRes();
     const next = mockNext();
 
-    authorize('admin')(req, res, next);
+    authorize('team:read')(req, res, next);
 
     expect(next).toHaveBeenCalled();
   });
@@ -46,20 +47,24 @@ describe('authorize middleware', () => {
     const res = mockRes();
     const next = mockNext();
 
-    authorize('admin')(req, res, next);
+    authorize('team:read')(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(401);
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ error: expect.stringContaining('Unauthorized') }),
+      expect.objectContaining({
+        error: expect.stringContaining('Unauthorized'),
+      }),
     );
   });
 
-  it('returns 403 when user role is not allowed', () => {
-    const req = mockReq({ user: { sub: 'u1', tenantId: 't1', role: 'salesman', tokenVersion: 0 } });
+  it('returns 403 without the required permission', () => {
+    const req = mockReq({
+      user: { sub: 'u1', tenantId: 't1', role: 'salesman', tokenVersion: 0 },
+    });
     const res = mockRes();
     const next = mockNext();
 
-    authorize('admin')(req, res, next);
+    authorize('team:read')(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(403);
     expect(res.json).toHaveBeenCalledWith(
@@ -67,46 +72,16 @@ describe('authorize middleware', () => {
     );
   });
 
-  it('supports multiple allowed roles', () => {
-    const req = mockReq({ user: { sub: 'u1', tenantId: 't1', role: 'salesman', tokenVersion: 0 } });
+  it('grants shared permissions across roles', () => {
+    const req = mockReq({
+      user: { sub: 'u1', tenantId: 't1', role: 'salesman', tokenVersion: 0 },
+    });
     const res = mockRes();
     const next = mockNext();
 
-    authorize('admin', 'salesman')(req, res, next);
+    authorize('products:read')(req, res, next);
 
     expect(next).toHaveBeenCalled();
-  });
-});
-
-describe('tenantScope middleware', () => {
-  it('calls next() when user has tenantId', () => {
-    const req = mockReq({ user: { sub: 'u1', tenantId: 't1', role: 'admin', tokenVersion: 0 } });
-    const res = mockRes();
-    const next = mockNext();
-
-    tenantScope(req, res, next);
-
-    expect(next).toHaveBeenCalled();
-  });
-
-  it('returns 400 when user has no tenantId', () => {
-    const req = mockReq({ user: { sub: 'u1', tenantId: '', role: 'admin', tokenVersion: 0 } });
-    const res = mockRes();
-    const next = mockNext();
-
-    tenantScope(req, res, next);
-
-    expect(res.status).toHaveBeenCalledWith(400);
-  });
-
-  it('returns 400 when user is undefined', () => {
-    const req = mockReq();
-    const res = mockRes();
-    const next = mockNext();
-
-    tenantScope(req, res, next);
-
-    expect(res.status).toHaveBeenCalledWith(400);
   });
 });
 
@@ -221,7 +196,9 @@ describe('validate middleware', () => {
   });
 
   it('replaces req.body with parsed data', () => {
-    const req = mockReq({ body: { name: 'Test', age: 25, extraField: 'should-be-stripped' } });
+    const req = mockReq({
+      body: { name: 'Test', age: 25, extraField: 'should-be-stripped' },
+    });
     const res = mockRes();
     const next = mockNext();
 
@@ -256,32 +233,18 @@ describe('validate middleware', () => {
   });
 });
 
-describe('authenticate middleware (header checks)', () => {
-  it('returns 401 when no authorization header', async () => {
-    const req = mockReq();
-    const res = mockRes();
-    const next = mockNext();
+describe('authenticate middleware', () => {
+  it.each([undefined, 'Basic abc123'])(
+    'rejects a missing or unsupported header %s',
+    async (authorization) => {
+      const req = mockReq({ headers: { authorization } });
+      const res = mockRes();
+      const next = mockNext();
 
-    // Test header-level checks: the middleware checks header before DB
-    // Import the cut-down check manually by testing the header check logic
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Unauthorized: Missing or invalid token format' });
-    }
+      await authenticate(req, res, next);
 
-    expect(res.status).toHaveBeenCalledWith(401);
-  });
-
-  it('returns 401 when authorization header is not Bearer', async () => {
-    const req = mockReq({ headers: { authorization: 'Basic abc123' } });
-    const res = mockRes();
-    const next = mockNext();
-
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Unauthorized: Missing or invalid token format' });
-    }
-
-    expect(res.status).toHaveBeenCalledWith(401);
-  });
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(next).not.toHaveBeenCalled();
+    },
+  );
 });

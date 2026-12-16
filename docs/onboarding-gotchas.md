@@ -16,7 +16,7 @@ npm run dev:server
 npm run start --workspace=client
 ```
 
-Check `http://localhost:3001/api/health` on the host. Open web or Android from Expo. Use synthetic data only. [Firestore rules](../firestore.rules) deny direct client access. Current forms read and write through the API. The Admin SDK requires separate server authorization. The [Product decoder](../client/src/lib/productSnapshot.ts) has fixture coverage only.
+Check `http://localhost:3001/api/health` on the host. Open web or Android from Expo. Use synthetic data only. Current forms read and write through the API. [Firestore rules](../firestore.rules) deny client writes and lists. Only the [isolated emulator checks](../server/README.md#firebase-product-read-contract) exercise the session grant for active Product details. Keep hosted reads locked until FND-05 verifies the live exchange. The Admin SDK requires separate server authorization. The [Product decoder](../client/src/lib/productSnapshot.ts) has fixture coverage only.
 
 ## Reproduce the main flows
 

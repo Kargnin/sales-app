@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   adminOrderDetailSchema,
   entityIdSchema,
+  hasPermission,
   orderListSchema,
   orderQuerySchema,
   salesmanOrderDetailSchema,
@@ -30,13 +31,15 @@ export function useOrder(id: string) {
   const role = useAuthStore((state) => state.user?.role);
   return useQuery({
     queryKey: [...key, id],
-    enabled: !!role,
+    enabled: !!role && hasPermission(role, "orders:read"),
     queryFn: ({ signal }) => {
       if (!entityIdSchema.safeParse(id).success)
         throw new Error("Invalid order link.");
       return apiClient(
         `/api/orders/${id}`,
-        role === "admin" ? adminOrderDetailSchema : salesmanOrderDetailSchema,
+        role && hasPermission(role, "orders:read-all")
+          ? adminOrderDetailSchema
+          : salesmanOrderDetailSchema,
         { signal },
       );
     },

@@ -4,4 +4,4 @@ export { ShopViewToggleFAB } from "./ShopViewToggleFAB";
 export { Step1ShopIdentity } from "./Step1ShopIdentity";
 export { Step2ShopLocation } from "./Step2ShopLocation";
 export { ShopRegisteredSuccess } from "./ShopRegisteredSuccess";
-export { shopMaps } from "./maps";
+export { getShopMaps } from "./maps";

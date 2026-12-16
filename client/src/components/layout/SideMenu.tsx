@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback } from "react";
+import React, { useEffect } from "react";
 import {
   View,
   Image,
@@ -7,7 +7,8 @@ import {
   ScrollView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { usePathname, router } from "expo-router";
+import { useSegments, router } from "expo-router";
+import type { User } from "@sales-app/shared";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
   useSharedValue,
@@ -18,7 +19,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useUIStore } from "../../stores/uiStore";
 import { useAuthStore } from "../../stores/authStore";
-import { getMenuItems, type MenuItem } from "./sideMenuItems";
+import type { MenuItem } from "./sideMenuItems";
 import { Text } from "../ui/text";
 
 const mascotPartner = require("../../../assets/mascot_partner.png");
@@ -26,12 +27,19 @@ const DRAWER_WIDTH = 320;
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export function SideMenu({ children }: { children: React.ReactNode }) {
+export function SideMenu({
+  user,
+  items,
+  children,
+}: {
+  user: User;
+  items: MenuItem[];
+  children: React.ReactNode;
+}) {
   const insets = useSafeAreaInsets();
-  const pathname = usePathname();
+  const activeTab = useSegments().at(1);
   const isDrawerOpen = useUIStore((s) => s.isDrawerOpen);
   const closeDrawer = useUIStore((s) => s.closeDrawer);
-  const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
 
   const translateX = useSharedValue(-DRAWER_WIDTH);
@@ -71,68 +79,49 @@ export function SideMenu({ children }: { children: React.ReactNode }) {
     };
   });
 
-  const username = user?.username;
-  const userRole =
-    user?.role === "admin" ? "Verified Admin" : "Sales Representative";
-  const menuItems = user && getMenuItems(user.role);
+  function renderItem(item: MenuItem) {
+    const isActive = activeTab === item.name;
 
-  const handleNavigate = useCallback(
-    (route: string) => {
-      closeDrawer();
-      router.navigate(route);
-    },
-    [closeDrawer],
-  );
-
-  const handleLogout = useCallback(async () => {
-    closeDrawer();
-    await logout();
-  }, [closeDrawer, logout]);
-
-  const renderItem = useCallback(
-    (item: MenuItem) => {
-      const isActive = pathname.startsWith(item.route);
-
-      return (
-        <TouchableOpacity
-          key={item.label}
-          onPress={() => handleNavigate(item.route)}
-          className={`flex-row items-center gap-3 rounded-xl p-3.5 mx-2 my-0.5 ${
-            isActive
-              ? "bg-surface-recessed border border-stone-border"
-              : "active:bg-surface-recessed/50"
-          }`}
-          activeOpacity={0.7}
-          accessibilityRole="link"
-          accessibilityLabel={`Navigate to ${item.label}`}
-        >
-          <Ionicons
-            name={isActive ? item.activeIcon : item.icon}
-            size={20}
-            color={isActive ? "#343433" : "#474645"}
-          />
-          <Text
-            variant="label-medium"
-            color={isActive ? "charcoal" : "graphite"}
-          >
-            {item.label}
-          </Text>
-        </TouchableOpacity>
-      );
-    },
-    [pathname, handleNavigate],
-  );
-
-  if (!menuItems) return null;
+    return (
+      <TouchableOpacity
+        key={item.name}
+        onPress={() => {
+          closeDrawer();
+          router.navigate(`/(admin)/${item.name}`);
+        }}
+        className={`flex-row items-center gap-3 rounded-xl p-3.5 mx-2 my-0.5 ${
+          isActive
+            ? "bg-surface-recessed border border-stone-border"
+            : "active:bg-surface-recessed/50"
+        }`}
+        activeOpacity={0.7}
+        accessibilityState={{ selected: isActive }}
+        accessibilityRole="link"
+        accessibilityLabel={`Navigate to ${item.label}`}
+      >
+        <Ionicons
+          name={isActive ? item.activeIcon : item.icon}
+          size={20}
+          color={isActive ? "#343433" : "#474645"}
+        />
+        <Text variant="label-medium" color={isActive ? "charcoal" : "graphite"}>
+          {item.label}
+        </Text>
+      </TouchableOpacity>
+    );
+  }
 
   return (
     <View className="flex-1 relative">
       {/* Main Content Area */}
-      <View className="flex-1">{children}</View>
+      <View className="flex-1" aria-hidden={isDrawerOpen}>
+        {children}
+      </View>
 
       {/* Backdrop Dimming Overlay */}
       <AnimatedPressable
         pointerEvents={isDrawerOpen ? "auto" : "none"}
+        accessible={false}
         style={backdropAnimatedStyle}
         className="absolute inset-0 bg-[#343433] z-40"
         onPress={closeDrawer}
@@ -140,6 +129,8 @@ export function SideMenu({ children }: { children: React.ReactNode }) {
 
       {/* Drawer Container */}
       <Animated.View
+        aria-hidden={!isDrawerOpen}
+        pointerEvents={isDrawerOpen ? "auto" : "none"}
         style={[
           {
             top: 0,
@@ -173,15 +164,20 @@ export function SideMenu({ children }: { children: React.ReactNode }) {
               className="font-body-semibold text-[17px] leading-[22px] m-0"
               numberOfLines={1}
             >
-              {username}
+              {user.username}
             </Text>
-            <View className="flex-row items-center gap-1.5 mt-0.5">
-              <Ionicons name="checkmark-circle" size={14} color="#00ca48" />
-              <Text variant="caption" color="ash" className="text-[12px]">
-                {userRole}
-              </Text>
-            </View>
+            <Text variant="caption" numberOfLines={1}>
+              {user.tenantName}
+            </Text>
           </View>
+          <TouchableOpacity
+            onPress={closeDrawer}
+            className="w-12 h-12 items-center justify-center"
+            accessibilityRole="button"
+            accessibilityLabel="Close side menu"
+          >
+            <Ionicons name="close" size={22} color="#343433" />
+          </TouchableOpacity>
         </View>
 
         {/* Primary Navigation Links */}
@@ -189,28 +185,21 @@ export function SideMenu({ children }: { children: React.ReactNode }) {
           className="flex-1 px-2"
           showsVerticalScrollIndicator={false}
         >
-          {menuItems.primary.map((item) => renderItem(item))}
+          {items.map(renderItem)}
         </ScrollView>
 
         {/* Bottom Utility Sections */}
         <View className="mt-auto px-2 pt-4 border-t border-stone-border">
-          {menuItems.bottom.map((item) => renderItem(item))}
-
-          {/* Logout Trigger */}
           <TouchableOpacity
-            onPress={handleLogout}
+            onPress={logout}
             className="flex-row items-center gap-3 rounded-xl p-3.5 mx-2 my-0.5 mt-4 active:bg-surface-recessed/50"
             activeOpacity={0.7}
             accessibilityRole="button"
-            accessibilityLabel="Logout from account"
+            accessibilityLabel="Sign out"
           >
-            <Ionicons name="log-out-outline" size={20} color="#ff3e00" />
-            <Text
-              variant="label-medium"
-              color="ember"
-              className="font-body text-[#ff3e00]"
-            >
-              Logout
+            <Ionicons name="log-out-outline" size={20} color="#343433" />
+            <Text variant="label-medium" color="charcoal">
+              Sign out
             </Text>
           </TouchableOpacity>
         </View>

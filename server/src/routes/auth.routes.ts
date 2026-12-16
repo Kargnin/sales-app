@@ -15,11 +15,17 @@ import {
 } from '@sales-app/shared';
 import { db } from '../db/connection.js';
 import { CommandError } from '../db/errors.js';
-import { membershipRef, tenantRef, type Membership } from '../db/schema.js';
+import {
+  activeTenant,
+  membershipRef,
+  tenantRef,
+  type Membership,
+} from '../db/schema.js';
 import { rateLimiter, validate } from '../middleware/index.js';
 import { config } from '../config.js';
 import {
   emailRef,
+  inviteTenant,
   profile,
   registerMembership,
   usernameRef,
@@ -35,13 +41,17 @@ router.use(
   }),
 );
 
-function tokens(user: Membership) {
-  const payload: AuthPayload = {
+function claims(user: Membership): AuthPayload {
+  return {
     sub: user.id,
     tenantId: user.tenantId,
     role: user.role,
     tokenVersion: user.tokenVersion,
   };
+}
+
+function tokens(user: Membership) {
+  const payload = claims(user);
   return {
     accessToken: jwt.sign(payload, config.JWT_SECRET, { expiresIn: '15m' }),
     refreshToken: jwt.sign(payload, config.JWT_REFRESH_SECRET, {
@@ -70,17 +80,17 @@ router.post('/login', validate(loginSchema), async (req, res) => {
     ? emailRef(username)
     : usernameRef(username);
   const id = (await ref.get()).data()?.userId;
-  const user = id && (await membershipRef(id).get()).data();
+  const user = id ? (await membershipRef(id).get()).data() : undefined;
   if (
     !user ||
+    user.id !== id ||
     user.status !== 'active' ||
     !(await bcrypt.compare(password, user.passwordHash))
   )
     throw new CommandError(401, 'Invalid credentials');
   const tenant = (await tenantRef(user.tenantId).get()).data();
-  if (tenant?.status !== 'active')
-    throw new CommandError(401, 'Inactive business');
-  res.json(session(user, tenant.name));
+  const current = activeTenant(claims(user), user, tenant);
+  res.json(session(user, current.name));
 });
 
 router.post('/refresh', validate(refreshSchema), async (req, res) => {
@@ -96,8 +106,7 @@ router.post('/refresh', validate(refreshSchema), async (req, res) => {
     if (decoded.tokenVersion !== user.tokenVersion)
       throw new CommandError(401, 'Refresh token has been revoked');
     const tenant = (await tenantRef(user.tenantId).get()).data();
-    if (tenant?.status !== 'active')
-      throw new CommandError(401, 'Inactive business');
+    activeTenant(decoded, user, tenant);
     res.json(tokenPairSchema.parse(tokens(user)));
   } catch (error) {
     if (!(error instanceof jwt.JsonWebTokenError)) throw error;
@@ -124,27 +133,13 @@ router.post('/logout', validate(refreshSchema), async (req, res) => {
   res.json(logoutResponseSchema.parse({ message: 'Logged out successfully' }));
 });
 
-function inviteTenant(token: string) {
-  try {
-    const decoded = jwt.verify(token, config.JWT_SECRET);
-    if (
-      typeof decoded !== 'string' &&
-      decoded.action === 'invite' &&
-      decoded.role === 'salesman'
-    )
-      return decoded.tenantId as string;
-  } catch (error) {
-    if (!(error instanceof jwt.JsonWebTokenError)) throw error;
-  }
-  throw new CommandError(400, 'Invalid or expired invitation token');
-}
-
 router.post(
   '/verify-invite',
   validate(verifyInviteSchema),
   async (req, res) => {
-    const tenant = (await tenantRef(inviteTenant(req.body.token)).get()).data();
-    if (tenant?.status !== 'active')
+    const tenantId = inviteTenant(req.body.token);
+    const tenant = (await tenantRef(tenantId).get()).data();
+    if (tenant?.status !== 'active' || tenant.id !== tenantId)
       throw new CommandError(404, 'Tenant not found');
     res.json(
       verifiedInviteSchema.parse({
@@ -161,7 +156,7 @@ router.post(
   validate(registerSalesmanSchema),
   async (req, res) => {
     const { user, tenantName } = await registerMembership(req.body, {
-      tenantId: inviteTenant(req.body.token),
+      inviteToken: req.body.token,
     });
     res.status(201).json(session(user, tenantName));
   },

@@ -1,12 +1,12 @@
-import { dashboardMetricsSchema } from '@sales-app/shared';
+import { dashboardMetricsSchema, hasPermission } from '@sales-app/shared';
 import { Router } from 'express';
 import { memberships, shops, tenantRef } from '../db/schema.js';
-import { authenticate, tenantScope } from '../middleware/index.js';
+import { authenticate, authorize } from '../middleware/index.js';
 
 const router = Router();
-router.use(authenticate, tenantScope);
+router.use(authenticate);
 
-router.get('/metrics', async (req, res) => {
+router.get('/metrics', authorize('dashboard:read'), async (req, res) => {
   const { tenantId, sub, role } = req.user!;
   const tenant = tenantRef(tenantId);
   let orders = tenant.collection('orders').where('cancelledAt', '==', null);
@@ -20,7 +20,7 @@ router.get('/metrics', async (req, res) => {
     .where('tenantId', '==', tenantId)
     .where('role', '==', 'salesman')
     .where('status', '==', 'active');
-  if (role !== 'admin') {
+  if (!hasPermission(role, 'dashboard:read-all')) {
     orders = orders.where('createdByUserId', '==', sub);
     visits = visits.where('salesmanId', '==', sub);
     pending = pending.where('registeredByUserId', '==', sub);

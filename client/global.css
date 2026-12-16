@@ -5,6 +5,10 @@
 @import "nativewind/theme";
 
 @theme {
+  --font-display: "Fraunces_500";
+  --font-body: "Inter_400";
+  --font-body-medium: "Inter_500";
+  --font-body-semibold: "Inter_600";
   --radius-10: 10px;
   --radius-pill: 9999px;
   --color-primary: #121212;

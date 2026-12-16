@@ -24,7 +24,6 @@ import {
 import {
   authenticate,
   authorize,
-  tenantScope,
   parseQuery,
   validate,
 } from '../middleware/index.js';
@@ -33,9 +32,9 @@ import { config } from '../config.js';
 import { profile, registerMembership } from '../services/membership.service.js';
 
 const router = Router();
-router.use(authenticate, tenantScope);
+router.use(authenticate);
 
-router.get('/me', async (req, res) => {
+router.get('/me', authorize('profile:read'), async (req, res) => {
   const { sub, tenantId } = req.user!;
   const [member, tenant] = await Promise.all([
     membershipRef(sub).get(),
@@ -49,48 +48,53 @@ router.get('/me', async (req, res) => {
   );
 });
 
-router.patch('/me', validate(updateProfileSchema), async (req, res) => {
-  const actor = req.user!;
-  const { phone, currentPassword, newPassword } = req.body;
-  const ref = membershipRef(actor.sub);
-  const user = (await ref.get()).data()!;
-  const updates: Partial<typeof user> = {};
-  if (phone !== undefined) updates.phone = phone;
-  if (newPassword) {
-    if (
-      !currentPassword ||
-      !(await bcrypt.compare(currentPassword, user.passwordHash))
-    )
-      throw new CommandError(400, 'Incorrect current password');
-    updates.passwordHash = await bcrypt.hash(newPassword, 10);
-    updates.tokenVersion = user.tokenVersion + 1;
-  }
-  if (!Object.keys(updates).length)
-    throw new CommandError(400, 'No update fields provided');
-  const tenant = await db.runTransaction(async (tx) => {
-    const tenant = await checkActor(tx, actor);
-    tx.update(ref, updates);
-    return tenant;
-  });
-  res.json(
-    userSchema.parse({
-      ...profile({ ...user, ...updates }),
-      tenantName: tenant.name,
-    }),
-  );
-});
+router.patch(
+  '/me',
+  authorize('profile:edit'),
+  validate(updateProfileSchema),
+  async (req, res) => {
+    const actor = req.user!;
+    const { phone, currentPassword, newPassword } = req.body;
+    const ref = membershipRef(actor.sub);
+    const user = (await ref.get()).data()!;
+    const updates: Partial<typeof user> = {};
+    if (phone !== undefined) updates.phone = phone;
+    if (newPassword) {
+      if (
+        !currentPassword ||
+        !(await bcrypt.compare(currentPassword, user.passwordHash))
+      )
+        throw new CommandError(400, 'Incorrect current password');
+      updates.passwordHash = await bcrypt.hash(newPassword, 10);
+      updates.tokenVersion = user.tokenVersion + 1;
+    }
+    if (!Object.keys(updates).length)
+      throw new CommandError(400, 'No update fields provided');
+    const tenant = await db.runTransaction(async (tx) => {
+      const tenant = await checkActor(tx, actor);
+      tx.update(ref, updates);
+      return tenant;
+    });
+    res.json(
+      userSchema.parse({
+        ...profile({ ...user, ...updates }),
+        tenantName: tenant.name,
+      }),
+    );
+  },
+);
 
-router.use(authorize('admin'));
-router.post('/', validate(createEmployeeSchema), async (req, res) => {
-  const actor = req.user!;
-  const { user } = await registerMembership(req.body, {
-    tenantId: actor.tenantId,
-    actor,
-  });
-  res.status(201).json(salesmanSchema.parse(profile(user)));
-});
+router.post(
+  '/',
+  authorize('team:create'),
+  validate(createEmployeeSchema),
+  async (req, res) => {
+    const { user } = await registerMembership(req.body, { actor: req.user! });
+    res.status(201).json(salesmanSchema.parse(profile(user)));
+  },
+);
 
-router.get('/', async (req, res) => {
+router.get('/', authorize('team:read'), async (req, res) => {
   const { sub, tenantId } = req.user!;
   const page = parseQuery(pageQuerySchema, req);
   // Access to this endpoint requires the Tenant's active sole Admin.
@@ -104,30 +108,36 @@ router.get('/', async (req, res) => {
   res.json(teamSchema.parse({ admin: profile(admin.data()!), ...members }));
 });
 
-router.patch('/:id', validate(updateEmployeeSchema), async (req, res) => {
-  const actor = req.user!;
-  const ref = membershipRef(entityId(req.params.id));
-  const employee = await db.runTransaction(async (tx) => {
-    await checkActor(tx, actor);
-    const current = (await tx.get(ref)).data();
-    if (current?.tenantId !== actor.tenantId)
-      throw new CommandError(404, 'Employee not found in this tenant');
-    if (current.role === 'admin')
-      throw new CommandError(
-        400,
-        'Administrators cannot deactivate their own accounts',
-      );
-    const updates = { ...req.body };
-    if (updates.status === 'inactive' && current.status === 'active')
-      updates.tokenVersion = current.tokenVersion + 1;
-    tx.update(ref, updates);
-    return profile({ ...current, ...updates });
-  });
-  res.json(salesmanSchema.parse(employee));
-});
+router.patch(
+  '/:id',
+  authorize('team:edit'),
+  validate(updateEmployeeSchema),
+  async (req, res) => {
+    const actor = req.user!;
+    const ref = membershipRef(entityId(req.params.id));
+    const employee = await db.runTransaction(async (tx) => {
+      await checkActor(tx, actor);
+      const current = (await tx.get(ref)).data();
+      if (current?.tenantId !== actor.tenantId)
+        throw new CommandError(404, 'Employee not found in this tenant');
+      if (current.role !== 'salesman' || ref.id === actor.sub)
+        throw new CommandError(
+          400,
+          'Administrators cannot deactivate their own accounts',
+        );
+      const updates = { ...req.body };
+      if (updates.status === 'inactive' && current.status === 'active')
+        updates.tokenVersion = current.tokenVersion + 1;
+      tx.update(ref, updates);
+      return profile({ ...current, ...updates });
+    });
+    res.json(salesmanSchema.parse(employee));
+  },
+);
 
 router.post(
   '/generate-invite',
+  authorize('team:invite'),
   validate(generateInviteSchema),
   async (req, res) => {
     const inviteToken = jwt.sign(

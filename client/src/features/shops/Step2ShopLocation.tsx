@@ -10,7 +10,7 @@ import {
   shopFormSchema,
   type ShopDraft,
 } from "./shop-form";
-import { shopMaps } from "./maps";
+import { getShopMaps } from "./maps";
 
 const blankPin = { source: "manual", latitude: "", longitude: "" } as const;
 
@@ -29,6 +29,7 @@ export function Step2ShopLocation({
     control,
     defaultValue: current ? undefined : blankPin,
   });
+  const { shopMaps, mapsError } = getShopMaps();
   const [showMap, setShowMap] = useState(false);
   const [locating, setLocating] = useState(false);
   const [captureError, setCaptureError] = useState(false);
@@ -115,7 +116,7 @@ export function Step2ShopLocation({
           {locationErrors?.message && (
             <Text role="alert">{locationErrors.message}</Text>
           )}
-          {shopMaps && (
+          {(shopMaps || mapsError) && (
             <>
               <Button variant="secondary" loading={locating} onPress={capture}>
                 Use current location
@@ -126,6 +127,11 @@ export function Step2ShopLocation({
                   try again.
                 </Text>
               )}
+            </>
+          )}
+          {mapsError && <Text role="alert">{mapsError}</Text>}
+          {shopMaps && (
+            <>
               <Button
                 variant="secondary"
                 disabled={locating}

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import {
+  hasPermission,
+  isAvailableShop,
   createVisitSchema,
   visitQuerySchema,
   visitListSchema,
@@ -13,7 +15,6 @@ import { checkActor, shops, tenantRef } from '../db/schema.js';
 import {
   authenticate,
   authorize,
-  tenantScope,
   parseQuery,
   validate,
 } from '../middleware/index.js';
@@ -21,15 +22,16 @@ import { notifyUser } from '../services/notification.service.js';
 import { readList } from './paging.js';
 
 const router = Router();
-router.use(authenticate, tenantScope);
+router.use(authenticate);
 
-router.get('/', async (req, res) => {
+router.get('/', authorize('visits:read'), async (req, res) => {
   const { tenantId, role, sub } = req.user!;
   const filters = parseQuery(visitQuerySchema, req);
   let query = tenantRef(tenantId)
     .collection('visits')
     .orderBy('startedAt', 'desc');
-  if (role !== 'admin') query = query.where('salesmanId', '==', sub);
+  if (!hasPermission(role, 'visits:read-all'))
+    query = query.where('salesmanId', '==', sub);
   if (filters.shopId) query = query.where('shopId', '==', filters.shopId);
   if (filters.shopName) query = query.where('shopName', '==', filters.shopName);
   const now = new Date().toISOString();
@@ -53,7 +55,7 @@ router.get('/', async (req, res) => {
 
 router.post(
   '/',
-  authorize('salesman'),
+  authorize('visits:start'),
   validate(createVisitSchema),
   async (req, res) => {
     const actor = req.user!;
@@ -66,8 +68,9 @@ router.post(
     const visit = await db.runTransaction(async (tx) => {
       const { adminId, visitTimeoutMinutes } = await checkActor(tx, actor);
       const shop = (await tx.get(shops(tenantId).doc(shopId))).data();
-      if (!shop) throw new CommandError(404, 'Shop not found');
-      if (shop.archivedAt || shop.approvalStatus !== 'approved')
+      if (shop?.tenantId !== tenantId)
+        throw new CommandError(404, 'Shop not found');
+      if (!isAvailableShop(shop))
         throw new CommandError(409, 'This shop is unavailable for visits');
 
       // The per-Shop pointer serializes starts. Expiry and acquiring the next

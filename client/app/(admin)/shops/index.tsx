@@ -9,7 +9,7 @@ import { Card } from "../../../src/components/ui/card";
 import { useShops } from "../../../src/hooks/queries/useShops";
 import {
   ShopGridView,
-  shopMaps,
+  getShopMaps,
   ShopViewToggleFAB,
 } from "../../../src/features/shops";
 import {
@@ -84,6 +84,7 @@ function ErrorState({ onRetry }: { onRetry: () => void }) {
 }
 
 export default function AllShopsScreen() {
+  const { shopMaps, mapsError } = getShopMaps();
   const [page, setPage] = useState(1);
   const { data, isLoading, error, refetch, isRefetching } = useShops(page);
   const [viewMode, setViewMode] = useState<"grid" | "map">("grid");
@@ -104,6 +105,11 @@ export default function AllShopsScreen() {
       </View>
 
       {error && <ErrorState onRetry={refetch} />}
+      {mapsError && (
+        <Text role="alert" className="px-4 pt-2">
+          {mapsError}
+        </Text>
+      )}
       {data && (
         <View className="px-4">
           <PageControls pagination={data.pagination} onPageChange={setPage} />

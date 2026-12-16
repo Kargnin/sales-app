@@ -5,7 +5,9 @@ import type {
 } from 'firebase-admin/firestore';
 import {
   entityIdSchema,
+  hasPermission,
   type AuthPayload,
+  type Permission,
   type Product as ProductData,
   type Shop,
 } from '@sales-app/shared';
@@ -61,25 +63,42 @@ export const shops = (tenantId: string) =>
 export const products = (tenantId: string) =>
   tenantRef(tenantId).collection('products') as CollectionReference<Product>;
 
-// Recheck membership in the same transaction as each business mutation.
-// A concurrent revocation or closure must prevent the mutation from committing.
-export async function checkActor(tx: Transaction, actor: AuthPayload) {
-  const [userDoc, tenantDoc] = await Promise.all([
-    tx.get(membershipRef(actor.sub)),
-    tx.get(tenantRef(actor.tenantId)),
-  ]);
-  const user = userDoc.data();
-  const tenant = tenantDoc.data();
+export function activeTenant(
+  actor: AuthPayload,
+  user: Membership | undefined,
+  tenant: Tenant | undefined,
+) {
   if (
-    !user ||
+    user?.id !== actor.sub ||
     user.status !== 'active' ||
     user.tenantId !== actor.tenantId ||
     user.role !== actor.role ||
+    !Number.isInteger(user.tokenVersion) ||
     user.tokenVersion !== actor.tokenVersion ||
+    (actor.role !== 'admin' && actor.role !== 'salesman') ||
     tenant?.status !== 'active' ||
-    (actor.role === 'admin' && tenant.adminId !== actor.sub)
+    tenant.id !== actor.tenantId ||
+    !entityIdSchema.safeParse(tenant.adminId).success ||
+    (actor.role === 'admin') !== (tenant.adminId === actor.sub)
   ) {
     throw new CommandError(401, 'Session is no longer active');
   }
   return tenant;
+}
+
+// Recheck membership in the same transaction as each business mutation.
+// A concurrent revocation or closure must prevent the mutation from committing.
+export async function checkActor(
+  tx: Transaction,
+  actor: AuthPayload,
+  permission?: Permission,
+) {
+  const [user, tenant] = await Promise.all([
+    tx.get(membershipRef(actor.sub)),
+    tx.get(tenantRef(actor.tenantId)),
+  ]);
+  const current = activeTenant(actor, user.data(), tenant.data());
+  if (permission && !hasPermission(actor.role, permission))
+    throw new CommandError(403, 'Forbidden: Insufficient permissions');
+  return current;
 }

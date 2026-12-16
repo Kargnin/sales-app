@@ -41,6 +41,10 @@
           "order": "ASCENDING"
         },
         {
+          "fieldPath": "archivedAt",
+          "order": "ASCENDING"
+        },
+        {
           "fieldPath": "name",
           "order": "ASCENDING"
         }

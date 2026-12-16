@@ -5,7 +5,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { useForm, FormProvider } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { shopSchema, updateShopSchema, type Shop } from "@sales-app/shared";
+import {
+  hasPermission,
+  shopSchema,
+  updateShopSchema,
+  type Shop,
+} from "@sales-app/shared";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
 import { Card } from "../../../src/components/ui/card";
@@ -15,7 +20,7 @@ import { useEditGuard } from "../../../src/hooks/useEditGuard";
 import {
   Step1ShopIdentity,
   Step2ShopLocation,
-  shopMaps,
+  getShopMaps,
 } from "../../../src/features/shops";
 import { approvalLabels } from "../../../src/features/shops/ShopCard";
 import { editShopFormSchema } from "../../../src/features/shops/shop-form";
@@ -131,10 +136,13 @@ function EditShopForm({ shop, onClose }: { shop: Shop; onClose: () => void }) {
 }
 
 export default function ShopDetailScreen() {
+  const { shopMaps, mapsError } = getShopMaps();
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const { data: shop, isLoading, error, refetch } = useShop(id);
-  const isAdmin = useAuthStore((s) => s.user?.role === "admin");
+  const canEdit = useAuthStore(
+    (state) => state.user && hasPermission(state.user.role, "shops:edit"),
+  );
   // Retain the version that the user actually started editing across refetches.
   const [editing, setEditing] = useState<Shop | null>(null);
   const [actionError, setActionError] = useState("");
@@ -251,6 +259,7 @@ export default function ShopDetailScreen() {
                 {" · "}
                 {location.trustStatus === "trusted" ? "Trusted" : "Untrusted"}
               </Text>
+              {mapsError && <Text role="alert">{mapsError}</Text>}
               {shopMaps && (
                 <View className="h-44 rounded-xl overflow-hidden border border-stone-border">
                   <shopMaps.ShopMapCanvas
@@ -271,7 +280,7 @@ export default function ShopDetailScreen() {
               </Button>
             </Card>
             {actionError && <Text role="alert">{actionError}</Text>}
-            {isAdmin && !shop.archivedAt && (
+            {canEdit && !shop.archivedAt && (
               <Button onPress={() => setEditing(shop)}>Edit shop</Button>
             )}
           </>

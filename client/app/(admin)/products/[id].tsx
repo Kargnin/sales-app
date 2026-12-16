@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Share, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
-import type { Product } from "@sales-app/shared";
+import { hasPermission, type Product } from "@sales-app/shared";
 import { TabScreen } from "../../../src/components/layout/TabScreen";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
@@ -15,7 +15,9 @@ import { formatCurrency } from "../../../src/lib/format";
 export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: product, isPending, error, refetch } = useProduct(id);
-  const isAdmin = useAuthStore((state) => state.user?.role === "admin");
+  const canEdit = useAuthStore(
+    (state) => state.user && hasPermission(state.user.role, "products:edit"),
+  );
   const [shareError, setShareError] = useState(false);
   // The version must stay fixed to the values the Admin started editing.
   const [original, setOriginal] = useState<Product | null>(null);
@@ -75,7 +77,7 @@ export default function ProductDetailScreen() {
             </Text>
             {product.archivedAt && <Text variant="label-medium">Archived</Text>}
           </Card>
-          {isAdmin && !product.archivedAt && (
+          {canEdit && !product.archivedAt && (
             <Button onPress={() => setOriginal(product)}>Edit Product</Button>
           )}
           {process.env.EXPO_OS !== "web" && (

@@ -1,5 +1,7 @@
 import { render, screen, userEvent } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Platform } from "react-native";
+import AllShopsScreen from "../../../../app/(admin)/shops/index";
 import ShopDetailScreen from "../../../../app/(admin)/shops/[id]";
 import { store } from "../../../test/shop-fixtures";
 
@@ -17,6 +19,13 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "4939da4d-19eb-45c1-be3a-fdb311874194" }),
   useNavigation: () => ({ addListener: () => jest.fn() }),
   Stack: { Screen: () => null },
+}));
+
+const mockMapsConfig = { androidMapsConfigured: false };
+jest.mock("expo-constants", () => ({
+  get expoConfig() {
+    return { extra: mockMapsConfig };
+  },
 }));
 
 const fetchMock = jest.fn();
@@ -101,4 +110,76 @@ it("replaces location only with a complete proposal and preserves the draft on c
     expectedVersion: 3,
     referenceLocation: { source: "manual", latitude: 19, longitude: 72 },
   });
+});
+
+describe("Android Maps configuration", () => {
+  beforeEach(() => {
+    jest.replaceProperty(Platform, "OS", "android");
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([false, true])(
+    "guards the detail, picker and map toggle with configured=%s",
+    async (configured) => {
+      mockMapsConfig.androidMapsConfigured = configured;
+      const user = userEvent.setup();
+      const client = await renderShop();
+      const message = "Google Maps is not configured in this Android build.";
+      expect(
+        screen.getByRole("button", { name: "Open in Maps" }),
+      ).toBeOnTheScreen();
+      if (configured) {
+        expect(screen.getByTestId("map-view")).toBeOnTheScreen();
+      } else {
+        expect(screen.getByText(message)).toBeOnTheScreen();
+        expect(screen.queryByTestId("map-view")).not.toBeOnTheScreen();
+      }
+
+      await user.press(screen.getByRole("button", { name: "Edit shop" }));
+      await user.press(
+        screen.getByRole("button", { name: "Replace location" }),
+      );
+      expect(screen.getByLabelText("Latitude")).toBeOnTheScreen();
+      expect(
+        screen.getByRole("button", { name: "Use current location" }),
+      ).toBeEnabled();
+      if (configured) {
+        await user.press(screen.getByRole("button", { name: "Pick on map" }));
+        expect(screen.getByTestId("map-view")).toBeOnTheScreen();
+      } else {
+        expect(screen.getByText(message)).toBeOnTheScreen();
+        expect(screen.queryByText("Pick on map")).not.toBeOnTheScreen();
+      }
+
+      fetchMock.mockResolvedValueOnce(
+        response({
+          shops: [store],
+          pagination: {
+            currentPage: 1,
+            totalCount: 1,
+            totalPages: 1,
+            limit: 10,
+          },
+        }),
+      );
+      await screen.rerender(
+        <QueryClientProvider client={client}>
+          <AllShopsScreen />
+        </QueryClientProvider>,
+      );
+      await screen.findByText(store.name);
+      if (configured) {
+        await user.press(
+          screen.getByRole("button", { name: "Switch to Map view" }),
+        );
+        expect(screen.getByTestId("map-view")).toBeOnTheScreen();
+      } else {
+        expect(screen.getByText(message)).toBeOnTheScreen();
+        expect(screen.queryByText("Map View")).not.toBeOnTheScreen();
+        expect(screen.queryByTestId("map-view")).not.toBeOnTheScreen();
+      }
+    },
+  );
 });

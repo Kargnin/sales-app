@@ -2,6 +2,8 @@ import { Router, type Request, type Response } from 'express';
 import { CommandError } from '../db/errors.js';
 import { entityId, shops } from '../db/schema.js';
 import {
+  hasPermission,
+  canReadShop,
   createOrderSchema,
   createPaymentBodySchema,
   markAsPaidSchema,
@@ -12,7 +14,7 @@ import {
 } from '@sales-app/shared';
 import {
   authenticate,
-  tenantScope,
+  authorize,
   rateLimiter,
   parseQuery,
   validate,
@@ -59,17 +61,19 @@ router.post(
   },
 );
 
-router.use(authenticate, tenantScope, apiOrderLimiter);
+router.use(authenticate, apiOrderLimiter);
 
 async function listOrders(req: Request, res: Response) {
   const { tenantId, role, sub } = req.user!;
   let query = orders(tenantId).orderBy('createdAt', 'desc');
-  if (role !== 'admin') query = query.where('createdByUserId', '==', sub);
+  if (!hasPermission(role, 'orders:read-all'))
+    query = query.where('createdByUserId', '==', sub);
   const filters = parseQuery(orderQuerySchema, req);
   const shop = req.params.shopId ?? filters.shopId;
   if (shop !== undefined) {
     const id = entityId(shop);
-    if (!(await shops(tenantId).doc(id).get()).exists)
+    const resource = (await shops(tenantId).doc(id).get()).data();
+    if (!resource || !canReadShop(req.user!, resource))
       throw new CommandError(404, 'Shop not found');
     query = query.where('shopId', '==', id);
   }
@@ -80,8 +84,8 @@ async function listOrders(req: Request, res: Response) {
   );
 }
 
-router.get('/', listOrders);
-router.get('/shop/:shopId', listOrders);
+router.get('/', authorize('orders:read'), listOrders);
+router.get('/shop/:shopId', authorize('orders:read'), listOrders);
 router.get('/:id', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(await orderDetail(req.user!, req.params.id));

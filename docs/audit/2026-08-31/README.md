@@ -1,6 +1,6 @@
 # Sales App implementation audit
 
-Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). FND-02 has passed. FND-03 is under independent verification. The September validation results below are historical. They do not establish readiness for the current stack.
+Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). FND-03 passed. FND-04 passed local checks and awaits CI. The September validation results below are historical. They do not establish readiness for the current stack.
 
 ## Reports
 

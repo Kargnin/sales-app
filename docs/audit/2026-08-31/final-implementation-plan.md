@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. FND-02 passed [CI at e267f50](https://github.com/Kargnin/sales-app/actions/runs/49893461456). The current task is **FND-03**, under independent review and testing. Begin FND-04 after the [FND-03 acceptance checks](./admin-first-backlog.md#fnd-03--establish-authoritative-transport-contracts-and-client-auth-synchronization) pass.
+Updated 17 December 2026. FND-03 passed [CI at `28ae3d3`](https://github.com/Kargnin/sales-app/actions/runs/49906474967). **FND-04** passed independent review and local checks. Start FND-05 after Client, Server and Shared CI pass for [FND-04](./admin-first-backlog.md#fnd-04--implement-consistent-authorization-and-role-safe-route-guards).
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 

@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 and FND-02 have passed. FND-03 is under independent verification. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
+This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 through FND-03 have passed. FND-04 awaits CI. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
 
 ## Working rules
 
@@ -111,7 +111,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`, `FND-02`
 
-**Status:** Implemented HTTP and shared contract changes are under independent verification. Runtime integrations remain with their named tasks.
+**Status:** Passed independent checks and [CI at `28ae3d3`](https://github.com/Kargnin/sales-app/actions/runs/49906474967). Runtime integrations remain with their named tasks.
 
 - [x] Preserve stable document IDs, server revisions and client submission IDs in shared contracts. Keep editable local drafts distinct from server receipts.
 - [x] Define shared runtime schemas for requests, query parameters, success responses, pagination, and a standard error envelope.
@@ -146,16 +146,23 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`–`FND-03`
 
-- [ ] Match Firestore read rules to the server policy. Authorize only the required projection for a live session with active Tenant membership. Test anonymous, stale, revoked, wrong-role, cross-Tenant and overly broad queries. Deny all direct writes.
-- [ ] Define granular permissions and resource policies for current roles, Shop lifecycle actions, Team administration, Products, Visits, Orders, Payments, Refunds, Payment Corrections, and Notifications.
-- [ ] Add a granular `orders:share` permission and enforce the resource policy on the server: Admin may share any Order in their Tenant; Salesman may share only an Order whose immutable Creator is that User; access to record a Refund on another Order never grants sharing authority. Treat client-side button visibility as UX only.
-- [ ] Enforce `DEC-031` at the server/database boundary: Tenant signup is the only Admin-creation path, Team commands manage Salesmen only, and no route can create/promote a second Admin or deactivate/delete/demote the sole Admin.
-- [ ] Deny submitted-Order content mutation for every role and public session; cancellation, fulfilment, Hold, Payment, Refund, and Payment Correction permissions remain named policies rather than generic Order-update authority.
-- [ ] Require Tenant and resource authorization on all Admin SDK access. Limit Documenso requests to the same Admin or Salesman Creator policy used for manual link sharing.
-- [ ] Add cross-tenant, inactive-user, creator-provenance, lifecycle-status, and role regression tests for every protected route family.
-- [ ] Add an Admin route-group guard that blocks rendering and queries until authentication/permissions resolve.
-- [ ] Add explicit loading and unauthorized states and remove Salesman-to-Admin menu mappings.
-- [ ] Prepare the same headless guard for the future Salesman route group.
+**Status:** Independent review and local checks passed on 17 December 2026. CI pending.
+
+- [x] Match Firestore read rules to the server policy. Authorize only the required projection for a live session with active Tenant membership. Test anonymous, stale, revoked, wrong-role, cross-Tenant and overly broad queries. Deny all direct writes.
+- [x] Define granular permissions and resource policies for current roles, Shop lifecycle actions, Team administration, Products, Visits, Orders, Payments, Refunds, Payment Corrections, and Notifications.
+- [x] Add a granular `orders:share` permission and enforce the resource policy on the server: Admin may share any Order in their Tenant; Salesman may share only an Order whose immutable Creator is that User; access to record a Refund on another Order never grants sharing authority. Treat client-side button visibility as UX only.
+- [x] Enforce `DEC-031` at the server/database boundary: Tenant signup is the only Admin-creation path, Team commands manage Salesmen only, and no route can create/promote a second Admin or deactivate/delete/demote the sole Admin.
+- [x] Deny submitted-Order content mutation for every role and public session; cancellation, fulfilment, Hold, Payment, Refund, and Payment Correction permissions remain named policies rather than generic Order-update authority.
+- [x] Require Tenant and resource authorization on all Admin SDK access. Limit Documenso requests to the same Admin or Salesman Creator policy used for manual link sharing.
+- [x] Add cross-tenant, inactive-user, creator-provenance, lifecycle-status, and role regression tests for every protected route family.
+- [x] Add an Admin route-group guard that blocks rendering and queries until authentication/permissions resolve.
+- [x] Add explicit loading and unauthorized states and remove Salesman-to-Admin menu mappings.
+- [x] Prepare the same headless guard for the future Salesman route group.
+- [ ] Verify Client, Server and Shared CI for this change.
+
+**Demo.** Follow [server setup](../../../server/README.md) and run the emulator suite. The rules tests read an active Product, revoke the session and repeat with refreshed credentials. Run `npm run test --workspace=client -- --ci --runInBand SessionFlow` to check wrong-role deep links before any private query, account changes, retry and logout.
+
+**Evidence.** [Independent verification](./implementation-status.md) covered 405 tests without skips. The rules use synthetic sessions in the emulator. FND-05 owns the live Firebase exchange, and ADM-08 owns Documenso requests under the tested sharing policy.
 
 **Acceptance:** unauthorized content cannot mount or query during hydration; server tests prove role plus tenant/resource enforcement; navigation is derived from permissions, not scattered role string checks.
 
@@ -811,4 +818,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` and `FND-02` are complete. Finish the independent checks for `FND-03` before starting `FND-04`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-03` are complete. Verify all three CI jobs for `FND-04` before starting `FND-05`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.
