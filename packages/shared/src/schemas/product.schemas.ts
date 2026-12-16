@@ -4,8 +4,9 @@ import { catalogEntrySchema } from './catalog.schemas';
 import {
   entityIdSchema,
   moneySchema,
-  pageQuerySchema,
+  listQuery,
   paginationSchema,
+  submissionSchema,
   versionSchema,
 } from './common.schemas';
 
@@ -21,16 +22,24 @@ export const createProductSchema = z
   })
   .strict();
 export type CreateProductInput = z.infer<typeof createProductSchema>;
+export const createProductCommandSchema = createProductSchema.extend(
+  submissionSchema.shape,
+);
 
-export const updateProductSchema = createProductSchema
+const productEdit = createProductSchema
   .partial()
-  .extend({ expectedVersion: versionSchema })
-  .refine(
-    ({ name, sellingPrice }) =>
-      name !== undefined || sellingPrice !== undefined,
-    'Provide a product edit',
-  );
+  .extend({ expectedVersion: versionSchema });
+const hasEdit = ({ name, sellingPrice }: z.infer<typeof productEdit>) =>
+  name !== undefined || sellingPrice !== undefined;
+export const updateProductSchema = productEdit.refine(
+  hasEdit,
+  'Provide a product edit',
+);
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
+export const updateProductCommandSchema = productEdit
+  .extend(submissionSchema.shape)
+  .refine(hasEdit, 'Provide a product edit');
+export type UpdateProductCommand = z.infer<typeof updateProductCommandSchema>;
 
 export const productSchema = catalogEntrySchema.extend({
   name: createProductSchema.shape.name,
@@ -42,7 +51,7 @@ export const productSchema = catalogEntrySchema.extend({
 });
 export type Product = z.infer<typeof productSchema>;
 
-export const productQuerySchema = pageQuerySchema.extend({
+export const productQuerySchema = listQuery({
   search: z.string().trim().max(120).optional(),
   includeArchived: z.enum(['true', 'false']).optional(),
 });

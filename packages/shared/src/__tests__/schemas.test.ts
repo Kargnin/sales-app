@@ -9,6 +9,14 @@ import {
   uploadedVisitPhotoSchema,
   createPaymentSchema,
   createEmployeeSchema,
+  createEmployeeCommandSchema,
+  createProductCommandSchema,
+  createShopCommandSchema,
+  createVisitCommandSchema,
+  generateInviteCommandSchema,
+  updateEmployeeSchema,
+  updateProductCommandSchema,
+  updateShopCommandSchema,
   registerSalesmanSchema,
   updateProfileSchema,
 } from '../schemas/index';
@@ -65,17 +73,70 @@ describe('Verified membership inputs', () => {
   });
 
   it('limits self-service edits to the phone number', () => {
-    expect(updateProfileSchema.parse({ phone: null })).toEqual({ phone: null });
+    const change = { submissionId: shopId, phone: null };
+    expect(updateProfileSchema.parse(change)).toEqual(change);
     expect(
-      updateProfileSchema.safeParse({ phone: null, newPassword: 'testvalue' })
+      updateProfileSchema.safeParse({ ...change, newPassword: 'testvalue' })
         .success,
     ).toBe(false);
-    expect(updateProfileSchema.safeParse({}).success).toBe(false);
+    expect(
+      updateProfileSchema.safeParse({ submissionId: shopId }).success,
+    ).toBe(false);
   });
 });
 
 const shopId = '550e8400-e29b-41d4-a716-446655440000';
 const productId = '550e8400-e29b-41d4-a716-446655440001';
+
+describe('Online commands', () => {
+  it('requires a UUID on submission and rejects client authority', () => {
+    for (const [schema, fields] of [
+      [
+        createEmployeeCommandSchema,
+        { username: 'seller', email: 'seller@example.org' },
+      ],
+      [generateInviteCommandSchema, { email: 'seller@example.org' }],
+      [
+        createShopCommandSchema,
+        {
+          name: 'Outlet',
+          primaryPhone: '+919876543210',
+          referenceLocation: { source: 'manual', latitude: 20, longitude: 72 },
+        },
+      ],
+      [createProductCommandSchema, { name: 'Soap', sellingPrice: '10' }],
+      [
+        createVisitCommandSchema,
+        { shopId, photo: { source: 'missing', reason: 'permission_denied' } },
+      ],
+    ] as const) {
+      expect(schema.safeParse(fields).success).toBe(false);
+      expect(
+        schema.safeParse({ ...fields, submissionId: 'invalid' }).success,
+      ).toBe(false);
+      expect(
+        schema.safeParse({ ...fields, submissionId: productId }).success,
+      ).toBe(true);
+      expect(
+        schema.safeParse({ ...fields, submissionId: productId, role: 'admin' })
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  it('does not count a submission ID as an edit', () => {
+    const submission = { submissionId: productId };
+    expect(updateEmployeeSchema.safeParse(submission).success).toBe(false);
+    for (const schema of [
+      updateShopCommandSchema,
+      updateProductCommandSchema,
+    ]) {
+      const empty = { ...submission, expectedVersion: 1 };
+      expect(schema.safeParse(empty).success).toBe(false);
+      expect(schema.safeParse({ ...empty, name: 'Edited' }).success).toBe(true);
+    }
+  });
+});
 
 describe('Shop registration', () => {
   const referenceLocation = {
@@ -241,6 +302,7 @@ describe('Visits', () => {
 
 describe('Payments', () => {
   const payment = {
+    submissionId: '550e8400-e29b-41d4-a716-446655440003',
     orderId: shopId,
     paymentMethod: 'upi',
     amountPaid: '500.00',

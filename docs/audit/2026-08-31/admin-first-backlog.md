@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 through FND-05 have passed. FND-06 awaits CI. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
+This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 through FND-06 have passed. FND-07 passed the Android emulator check and awaits CI. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
 
 ## Working rules
 
@@ -197,14 +197,14 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-02`–`FND-04`
 
-**Status:** Independent local checks passed on 17 December 2026, including both cancellation races and the Android emulator camera check. CI pending.
+**Status:** Complete. Independent checks, including both cancellation races, the Android emulator camera check and [CI at `0a5bb8c`](https://github.com/Kargnin/sales-app/actions/runs/49928965835), passed on 17 December 2026.
 
 - [x] Use a private S3-compatible object store behind a server adapter and a local test fake. Keep metadata in Firestore. Enforce DEC-036 and DEC-043 with an internal purge operation that checks final resolution plus one year, open review, dispute and legal hold, then confirms absence before recording removal. FND-08 owns the scheduled worker.
 - [x] Authorize uploads for an Available Shop, validate JPEG content and MIME type, limit bytes to 2 MiB and each axis to 2048 pixels, and re-encode without embedded metadata.
 - [x] Separate local drafts from server receipts. Attach the receipt once in a Visit transaction. Require a fresh authorized request for the private photo. Keep local URIs, bucket keys and public download links out of Visit records returned to clients.
 - [x] Cover lost acknowledgements, cancellation during an upload or retry, cleanup of abandoned uploads after 24 hours, cross-session retrieval and isolation. Prevent delayed writes from reviving cancelled drafts.
 - [x] Verify native live-camera capture, compression, progress, retry, cancellation and local draft cleanup. Test explicit missing-photo reasons. SAL-05 owns the Salesman UI. Product and Shop profile media remain outside v1.
-- [ ] Verify Client, Server and Shared CI, including the Docker storage test.
+- [x] Verify Client, Server and Shared CI, including the Docker storage test.
 
 **Demo.** From the repository root, run `npm run test:emulator --workspace=server` for the [Visit photo API tests](../../../server/src/__tests__/visit-photos.test.ts), then `npm run test:storage --workspace=server` with Docker running. The [storage check](../../../server/src/__tests__/helpers/testStorage.ts) restarts a loopback S3Mock container, compares the bytes, checks repeatable deletion and rejects versioned storage. See [independent results](./implementation-status.md#fnd-06--private-visit-photos).
 
@@ -216,11 +216,17 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-02`–`FND-04`
 
-- [ ] Validate and cap page/limit, define stable sort/cursor behavior, and return pagination metadata.
-- [ ] Add server-side search/status/date filters needed by Admin Shops, Products, Orders, Visits, Team, and Notifications.
-- [ ] Reuse the submission ID for retries of the same create, payment, refund or lifecycle command. Reject reuse with changed intent. Reconcile unknown outcomes before a retry.
-- [ ] Use a bounded TanStack Query cache per User and Tenant. Prefetch likely next views with the Firebase JavaScript SDK only after authorization. Do not assume native Firestore persistence. Invalidate on writes, revalidate on reconnect, and clear subscriptions and private data on identity changes. Never queue writes offline.
-- [ ] Test duplicate requests, cursor boundaries, cache isolation, stale data and account switching.
+**Status:** Engineering review, 525 independent local tests and the Android emulator check passed. CI pending.
+
+- [x] Validate and cap page/limit, define stable sort/cursor behavior, and return pagination metadata.
+- [x] Add server-side search/status/date filters needed by Admin Shops, Products, Orders, Visits, Team, and Notifications.
+- [x] Reuse the submission ID for retries of the same create, payment, refund or lifecycle command. Reject reuse with changed intent. Reconcile unknown outcomes before a retry.
+- [x] Use a bounded TanStack Query cache per User and Tenant. Prefetch likely next views with the Firebase JavaScript SDK only after authorization. Do not assume native Firestore persistence. Invalidate on writes, revalidate on reconnect, and clear subscriptions and private data on identity changes. Never queue writes offline.
+- [x] Test duplicate requests, cursor boundaries, cache isolation, stale data and account switching.
+- [x] Confirm a lost Product response on Android allows an explicit retry without a duplicate.
+- [ ] Verify Client, Server and Shared CI on the final changes.
+
+**Demo.** Run `npm run test:emulator --workspace=server` to exercise [cursor boundaries](../../../server/src/__tests__/bounded-lists.test.ts) and [ledger retries](../../../server/src/__tests__/order-concurrency.test.ts). Run `npm run test --workspace=client -- --ci --runInBand CatalogAndDashboard queryClient SessionFlow WizardShopFlow` to check duplicate taps, scoped prefetch, account changes and reconnects. Retry IDs are in memory only for unchanged details in the same mounted form. See [implementation status](./implementation-status.md#fnd-07--pagination-retries-and-read-caching).
 
 **Acceptance:** no primary list requires loading a whole tenant dataset; repeating an acknowledged mutation with the same key does not duplicate business effects.
 
@@ -836,4 +842,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-05` are complete. Check all three CI jobs for `FND-06` before starting `FND-07`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-06` are complete. Verify all three CI jobs for `FND-07` before starting `FND-08`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.

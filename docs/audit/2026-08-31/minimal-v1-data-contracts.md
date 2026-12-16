@@ -148,12 +148,12 @@ The full Visit rules remain those in DEC-005, DEC-006, and DEC-011; this contrac
 
 ## API boundaries
 
-All commands are online-only, authenticated, Tenant-scoped, idempotency-protected where retries can duplicate work, and reject client-supplied server fields.
+All commands are online-only, authenticated and Tenant-scoped. Reject client-supplied server fields. The client adds a UUID `submissionId` to the JSON body of Product and Shop create and edit commands and Shop approval and rejection. This is request metadata, separate from the user-writable fields. Retry an unchanged attempt with the same ID. Reusing a committed ID with a different actor, command, resource or validated payload within that Tenant returns HTTP 409.
 
 ### Product
 
-- `POST /api/products` — Admin; accepts exactly `{ name, sellingPrice }`.
-- `PATCH /api/products/:id` — Admin; accepts `expectedVersion` and one or both user fields.
+- `POST /api/products` — Admin. The body contains `submissionId`, `name` and `sellingPrice`.
+- `PATCH /api/products/:id` — Admin. Submit `submissionId`, `expectedVersion` and one or both user fields.
 - `POST /api/products/:id/archive` and `/restore` — Admin named lifecycle commands.
 - `GET /api/products` and `/:id` — same-Tenant Admin and Salesman; Salesmen receive active Products, while Admin may explicitly include archived Products and lifecycle metadata.
 
@@ -161,10 +161,10 @@ An archived Product cannot be edited or selected for a new Order until restored.
 
 ### Shop
 
-- `POST /api/shops` — active Admin or Salesman; accepts exactly the four user-field inputs and always requires `referenceLocation`.
-- `PATCH /api/shops/:id` — Admin, or the registering Salesman while the Shop is rejected; accepts `expectedVersion` and user-field replacements. A location replacement must be the complete tagged union.
+- `POST /api/shops` — active Admin or Salesman. Submit `submissionId`, `name`, `primaryPhone`, `referenceLocation` and optional `addressLine`.
+- `PATCH /api/shops/:id` — Admin, or the registering Salesman while the Shop is rejected. Submit `submissionId`, `expectedVersion` and user-field replacements. A location replacement must be the complete tagged union.
 - `POST /api/shops/:id/resubmit` — registering Salesman; rejected to pending approval.
-- `POST /api/shops/:id/approve` and `/reject` — Admin; reject requires a reason.
+- `POST /api/shops/:id/approve` and `/reject` — Admin. Submit `submissionId` and `expectedVersion`. Rejection requires a reason.
 - `POST /api/shops/:id/reference-location/confirm` — Admin; requires `expectedReferenceLocationRevisionId` so a stale revision cannot be confirmed.
 - `POST /api/shops/:id/archive` and `/restore` — Admin.
 - `GET /api/shops` and `/:id` — Admin may read all same-Tenant records; Salesmen may read Available Shops and their own submissions. Reads expose current location revision, confirmation, and trust state but never permit the client to write them.
@@ -238,6 +238,7 @@ Under `DEC-038` and [ADR 0006](../../adr/0006-firestore-and-provider-auth.md), u
 
 ```json
 {
+  "submissionId": "28e08d77-9030-4414-9b35-eae3321d1ea3",
   "name": "Laundry Soap 1 kg pack",
   "sellingPrice": "125.50"
 }
@@ -245,6 +246,7 @@ Under `DEC-038` and [ADR 0006](../../adr/0006-firestore-and-provider-auth.md), u
 
 ```json
 {
+  "submissionId": "e103c8ef-5647-4562-944b-bca6e34954bc",
   "name": "Shree General Store",
   "primaryPhone": "+919876543210",
   "addressLine": "12 Market Road, Andheri East",

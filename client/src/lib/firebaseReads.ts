@@ -83,7 +83,7 @@ async function authorize(owner: NonNullable<typeof reader>) {
 export async function readProductSnapshot(
   user: User,
   id: string,
-): Promise<ProductSnapshot> {
+): Promise<ProductSnapshot | null> {
   const owner = (reader ??= createReader(user));
   if (owner.user.id !== user.id || owner.user.tenantId !== user.tenantId) {
     throw new ApiError(401, { error: "Account changed." });
@@ -121,7 +121,8 @@ export async function readProductSnapshot(
       if (active.id !== user.id || active.tenantId !== user.tenantId) {
         throw new ApiError(401, { error: "Account changed." });
       }
-      throw new Error("This product is no longer available.");
+      // A confirmed denial must replace any previously cached Product.
+      return null;
     }
     throw new Error(
       "Couldn’t load the product. Check your connection and retry.",

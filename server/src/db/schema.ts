@@ -45,6 +45,7 @@ export interface Membership {
 }
 
 export type Product = ProductData & { nameKey: string };
+export type StoredShop = Shop & { nameKey: string };
 export type {
   Shop,
   ShopReferenceLocationRevision as Revision,
@@ -113,7 +114,7 @@ export const membershipRef = (id: string) => memberships.doc(id);
 const tenants = db.collection('tenants') as CollectionReference<Tenant>;
 export const tenantRef = (id: string) => tenants.doc(id);
 export const shops = (tenantId: string) =>
-  tenantRef(tenantId).collection('shops') as CollectionReference<Shop>;
+  tenantRef(tenantId).collection('shops') as CollectionReference<StoredShop>;
 export const products = (tenantId: string) =>
   tenantRef(tenantId).collection('products') as CollectionReference<Product>;
 

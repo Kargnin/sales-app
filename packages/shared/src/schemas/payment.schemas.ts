@@ -5,6 +5,7 @@ import {
   entityIdSchema,
   isoDateSchema,
   moneySchema,
+  submissionSchema,
   versionSchema,
 } from './common.schemas';
 
@@ -12,7 +13,9 @@ const method = z.nativeEnum(PaymentMethod);
 const recordedAmount = moneySchema.refine((amount) => amount !== '0.00');
 const reason = z.string().trim().min(1).max(500);
 
-export const markAsPaidSchema = z.object({ paymentMethod: method }).strict();
+export const markAsPaidSchema = submissionSchema.extend({
+  paymentMethod: method,
+});
 export type MarkAsPaidInput = z.infer<typeof markAsPaidSchema>;
 
 export const createPaymentBodySchema = markAsPaidSchema.extend({
@@ -26,21 +29,20 @@ export const createPaymentSchema = createPaymentBodySchema.extend({
 });
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 
-export const createRefundSchema = z
-  .object({
-    amount: positiveAmount(22),
-    refundMethod: method,
-  })
-  .strict();
+export const createRefundSchema = submissionSchema.extend({
+  amount: positiveAmount(22),
+  refundMethod: method,
+});
 export type CreateRefundInput = z.infer<typeof createRefundSchema>;
 
-export const correctPaymentSchema = z
+const correction = z
   .object({
     paymentId: entityIdSchema,
     effectiveAmount: moneySchema, // May be zero, unlike a recorded collection.
     reason,
   })
   .strict();
+export const correctPaymentSchema = correction.merge(submissionSchema);
 export type CorrectPaymentInput = z.infer<typeof correctPaymentSchema>;
 
 const ledgerEntry = z
@@ -66,7 +68,7 @@ export const refundSchema = ledgerEntry.extend({
 });
 export type Refund = z.infer<typeof refundSchema>;
 
-export const paymentCorrectionSchema = correctPaymentSchema.extend({
+export const paymentCorrectionSchema = correction.extend({
   id: entityIdSchema,
   orderId: entityIdSchema,
   correctedByUserId: entityIdSchema,
@@ -101,7 +103,9 @@ export const balanceSchema = z
     updatedAt: isoDateSchema,
   })
   .strict();
-const ledgerReceipt = balanceSchema.extend({ version: versionSchema });
+const ledgerReceipt = balanceSchema
+  .merge(submissionSchema)
+  .extend({ version: versionSchema });
 export const paymentReceiptSchema = ledgerReceipt.extend({
   payment: paymentSchema,
 });

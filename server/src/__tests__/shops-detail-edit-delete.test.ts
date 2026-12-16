@@ -54,19 +54,19 @@ describe('Shop detail and edits', () => {
     await request(app)
       .post(path(id) + '/approve')
       .set('Cookie', outsider.cookie)
-      .send({ expectedVersion: 1 })
+      .send({ submissionId: randomUUID(), expectedVersion: 1 })
       .expect(404);
     await request(app)
       .patch(path(id))
       .set('Cookie', outsider.cookie)
-      .send({ expectedVersion: 1, name: 'Stolen' })
+      .send({ submissionId: randomUUID(), expectedVersion: 1, name: 'Stolen' })
       .expect(404);
   });
   it('does not allow Salesmen to edit an approved Shop', async () => {
     await request(app)
       .patch(path(id))
       .set('Cookie', salesman.cookie)
-      .send({ expectedVersion: 1, name: 'Edited' })
+      .send({ submissionId: randomUUID(), expectedVersion: 1, name: 'Edited' })
       .expect(403);
   });
   it.each([
@@ -81,7 +81,7 @@ describe('Shop detail and edits', () => {
     await request(app)
       .patch(path(id))
       .set('Cookie', admin.cookie)
-      .send({ expectedVersion: 1, ...fields })
+      .send({ submissionId: randomUUID(), expectedVersion: 1, ...fields })
       .expect(400);
   });
   it('appends a complete location replacement and retains history', async () => {
@@ -100,6 +100,7 @@ describe('Shop detail and edits', () => {
       .patch(path(shop.id))
       .set('Cookie', admin.cookie)
       .send({
+        submissionId: randomUUID(),
         expectedVersion: 1,
         name: ' New Name ',
         addressLine: ' Test Road ',
@@ -121,7 +122,11 @@ describe('Shop detail and edits', () => {
     const stale = await request(app)
       .patch(path(shop.id))
       .set('Cookie', admin.cookie)
-      .send({ expectedVersion: 1, primaryPhone: '+918000000000' })
+      .send({
+        submissionId: randomUUID(),
+        expectedVersion: 1,
+        primaryPhone: '+918000000000',
+      })
       .expect(409);
     expect(stale.body.current.referenceLocation.id).toBe(
       updated.referenceLocation.id,
@@ -139,7 +144,11 @@ describe('Shop detail and edits', () => {
     const { body } = await request(app)
       .patch(path(shop.id))
       .set('Cookie', admin.cookie)
-      .send({ expectedVersion: 2, addressLine: null })
+      .send({
+        submissionId: randomUUID(),
+        expectedVersion: 2,
+        addressLine: null,
+      })
       .expect(200);
     expect(body.addressLine).toBeNull();
     expect(body.referenceLocation.id).toBe(updated.referenceLocation.id);
@@ -150,17 +159,25 @@ describe('Shop detail and edits', () => {
     await request(app)
       .post(endpoint)
       .set('Cookie', admin.cookie)
-      .send({ expectedVersion: 1, reason: ' ' })
+      .send({ submissionId: randomUUID(), expectedVersion: 1, reason: ' ' })
       .expect(400);
     await request(app)
       .post(endpoint)
       .set('Cookie', admin.cookie)
-      .send({ expectedVersion: 1, reason: 'Wrong phone' })
+      .send({
+        submissionId: randomUUID(),
+        expectedVersion: 1,
+        reason: 'Wrong phone',
+      })
       .expect(200);
     const { body } = await request(app)
       .patch(path(shop.id))
       .set('Cookie', salesman.cookie)
-      .send({ expectedVersion: 2, primaryPhone: '+918123456789' })
+      .send({
+        submissionId: randomUUID(),
+        expectedVersion: 2,
+        primaryPhone: '+918123456789',
+      })
       .expect(200);
     expect(body).toMatchObject({
       id: shop.id,
@@ -191,7 +208,7 @@ describe('Shop detail and edits', () => {
     await request(app)
       .patch(path(shop.id))
       .set('Cookie', admin.cookie)
-      .send({ name: 'Changed', expectedVersion: 1 })
+      .send({ submissionId: randomUUID(), name: 'Changed', expectedVersion: 1 })
       .expect(409);
   });
   it('removes hard delete for every role even before submission', async () => {

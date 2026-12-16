@@ -2,6 +2,9 @@ import { z } from 'zod';
 import {
   entityIdSchema,
   isoDateSchema,
+  listQuery,
+  dateFilters,
+  validDateRange,
   paginationSchema,
 } from './common.schemas';
 
@@ -21,6 +24,11 @@ export const notificationSchema = noticeSchema.extend({
   createdAt: isoDateSchema,
 });
 export type Notification = z.infer<typeof notificationSchema>;
+
+export const notificationQuerySchema = listQuery({
+  ...dateFilters,
+  isRead: z.enum(['true', 'false']).optional(),
+}).refine(validDateRange, 'Expected from before until');
 
 export const notificationListSchema = z
   .object({

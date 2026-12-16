@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import {
-  createEmployeeSchema,
-  generateInviteSchema,
+  createEmployeeCommandSchema,
+  generateInviteCommandSchema,
   inviteResponseSchema,
   manageInviteSchema,
-  pageQuerySchema,
+  teamQuerySchema,
   salesmanSchema,
   successSchema,
   teamSchema,
@@ -13,11 +13,13 @@ import {
   userSchema,
 } from '@sales-app/shared';
 import { db } from '../db/connection.js';
+import { runCommand } from '../db/commands.js';
 import {
   checkActor,
   entityId,
   membershipRef,
   memberships,
+  tenantRef,
 } from '../db/schema.js';
 import {
   authenticate,
@@ -25,7 +27,7 @@ import {
   parseQuery,
   validate,
 } from '../middleware/index.js';
-import { readList } from './paging.js';
+import { readList, searchPrefix } from './paging.js';
 import {
   createSalesman,
   issueInvitation,
@@ -59,13 +61,26 @@ router.patch(
   async (req, res) => {
     const actor = req.user!;
     const { phone } = req.body;
-    const user = await db.runTransaction(async (tx) => {
-      const tenant = await checkActor(tx, actor, 'profile:edit');
-      const ref = membershipRef(actor.sub);
-      const member = (await tx.get(ref)).data()!;
-      tx.update(ref, { phone });
-      return { ...profile(member), phone, tenantName: tenant.name };
-    });
+    const ref = membershipRef(actor.sub);
+    const user = await runCommand(
+      actor,
+      'profile:edit',
+      'profile.edit',
+      req.body,
+      async (tx, tenant) => {
+        const member = (await tx.get(ref)).data()!;
+        tx.update(ref, { phone });
+        return { ...profile(member), phone, tenantName: tenant.name };
+      },
+      {
+        store: () => ({ id: actor.sub }),
+        async replay(tx) {
+          const member = (await tx.get(ref)).data()!;
+          const tenant = (await tx.get(tenantRef(actor.tenantId))).data()!;
+          return { ...profile(member), tenantName: tenant.name };
+        },
+      },
+    );
     res.json(userSchema.parse(user));
   },
 );
@@ -73,7 +88,7 @@ router.patch(
 router.post(
   '/',
   authorize('team:create'),
-  validate(createEmployeeSchema),
+  validate(createEmployeeCommandSchema),
   async (req, res) => {
     const employee = await createSalesman(req.user!, req.body);
     res.status(201).json(salesmanSchema.parse(employee));
@@ -82,13 +97,21 @@ router.post(
 
 router.get('/', authorize('team:read'), async (req, res) => {
   const { sub, tenantId } = req.user!;
-  const page = parseQuery(pageQuerySchema, req);
-  const salesmen = memberships
+  const filters = parseQuery(teamQuerySchema, req);
+  let salesmen = searchPrefix(memberships, 'username', filters.search)
     .where('tenantId', '==', tenantId)
     .where('role', '==', 'salesman');
+  if (filters.status) salesmen = salesmen.where('status', '==', filters.status);
   const [admin, members, invitations] = await Promise.all([
     membershipRef(sub).get(),
-    readList(salesmen, page, 'salesmen', salesmanProfile),
+    readList(
+      salesmen,
+      filters,
+      req.user!,
+      'salesmen',
+      [['username', 'asc']],
+      salesmanProfile,
+    ),
     listInvitations(tenantId),
   ]);
   res.json(
@@ -117,11 +140,9 @@ router.patch(
 router.post(
   '/generate-invite',
   authorize('team:invite'),
-  validate(generateInviteSchema),
+  validate(generateInviteCommandSchema),
   async (req, res) => {
-    const invitation = await issueInvitation(req.user!, {
-      email: req.body.email,
-    });
+    const invitation = await issueInvitation(req.user!, req.body);
     res.json(inviteResponseSchema.parse(invitation));
   },
 );
@@ -133,6 +154,7 @@ router.post(
   async (req, res) => {
     const invitation = await issueInvitation(req.user!, {
       id: entityId(req.params.id),
+      submissionId: req.body.submissionId,
     });
     res.json(inviteResponseSchema.parse(invitation));
   },
@@ -143,8 +165,12 @@ router.post(
   authorize('team:invite'),
   validate(manageInviteSchema),
   async (req, res) => {
-    await revokeInvitation(req.user!, entityId(req.params.id));
-    res.json(successSchema.parse({ success: true }));
+    const result = await revokeInvitation(
+      req.user!,
+      entityId(req.params.id),
+      req.body,
+    );
+    res.json(successSchema.parse(result));
   },
 );
 

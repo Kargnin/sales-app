@@ -10,20 +10,17 @@ import {
 import { apiClient } from "../../lib/apiClient";
 import { usePrivateKey } from "../usePrivateKey";
 import { useAuthStore } from "../../stores/authStore";
+import type { z } from "zod";
+import { useListQuery } from "./useListQuery";
 
-export function useOrders(page: number) {
-  const key = usePrivateKey("orders");
-  return useQuery({
-    queryKey: [...key, { page }],
-    queryFn: ({ signal }) => {
-      const query = orderQuerySchema.parse({ page });
-      return apiClient(
-        `/api/orders?page=${query.page}&limit=${query.limit}`,
-        orderListSchema,
-        { signal },
-      );
-    },
-  });
+export function useOrders(params: z.input<typeof orderQuerySchema>) {
+  return useListQuery(
+    "orders",
+    "/api/orders",
+    orderQuerySchema,
+    orderListSchema,
+    params,
+  );
 }
 
 export function useOrder(id: string) {

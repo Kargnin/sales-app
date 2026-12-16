@@ -22,7 +22,11 @@ export default function ProductDetailScreen() {
   // The version must stay fixed to the values the Admin started editing.
   const [original, setOriginal] = useState<Product | null>(null);
 
-  if (original) {
+  // A transient refresh failure keeps the cached Product and open draft.
+  // A confirmed denial must also discard the editor's original revision.
+  if (original && product === null) {
+    setOriginal(null);
+  } else if (original) {
     return (
       <>
         <Stack.Screen options={{ title: "Edit Product" }} />
@@ -55,15 +59,22 @@ export default function ProductDetailScreen() {
           className="bg-stone-border rounded-10 h-32"
         />
       )}
-      {error && (
+      {product === null ? (
         <LoadError
-          message={
-            product
-              ? "Couldn’t refresh this product. Showing saved details."
-              : error.message
-          }
+          message="This product is no longer available."
           onRetry={refetch}
         />
+      ) : (
+        error && (
+          <LoadError
+            message={
+              product
+                ? "Couldn’t refresh this product. Showing saved details."
+                : error.message
+            }
+            onRetry={refetch}
+          />
+        )
       )}
       {product && (
         <>

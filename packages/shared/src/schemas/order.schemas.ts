@@ -3,9 +3,12 @@ import {
   entityIdSchema,
   isoDateSchema,
   moneySchema,
-  pageQuerySchema,
+  listQuery,
+  dateFilters,
+  validDateRange,
   paginationSchema,
   submissionIdSchema,
+  submissionSchema,
   versionSchema,
 } from './common.schemas';
 import {
@@ -81,9 +84,19 @@ export const orderSummarySchema = tracking.extend({
 });
 export type OrderSummary = z.infer<typeof orderSummarySchema>;
 
-export const orderQuerySchema = pageQuerySchema.extend({
+export const orderQuerySchema = listQuery({
+  ...dateFilters,
   shopId: entityIdSchema.optional(),
-});
+  search: z.string().trim().max(160).optional(),
+  status: z
+    .union([
+      fulfilmentStage,
+      balanceSchema.shape.paymentStatus,
+      balanceSchema.shape.refundStatus.unwrap(),
+      z.literal('pending_collection'),
+    ])
+    .optional(),
+}).refine(validDateRange, 'Expected from before until');
 export const orderListItemSchema = tracking.extend({
   shopId: entityIdSchema,
   createdByUserId: entityIdSchema,
@@ -110,7 +123,7 @@ const shareUrl = z
   .regex(/^https?:\/\/[^/?#]+\/order#[\w-]{43}$/);
 export const orderReceiptSchema = orderSchema.extend({
   submissionId: submissionIdSchema,
-  shareUrl,
+  shareUrl: shareUrl.nullable(), // A retry can outlive the link.
 });
 export type OrderReceipt = z.infer<typeof orderReceiptSchema>;
 
@@ -132,9 +145,9 @@ export const orderDetailSchema = z.union([
 ]);
 export type OrderDetail = z.infer<typeof orderDetailSchema>;
 
-export const cancelOrderSchema = z
-  .object({ token: z.string().min(1) })
-  .strict();
+export const cancelOrderSchema = submissionSchema.extend({
+  token: z.string().min(1),
+});
 export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
 
 // A separate, opt-in action on an acknowledged Order. No signer information in Shop or Order inputs.

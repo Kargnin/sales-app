@@ -16,6 +16,7 @@ import { Button } from "../../../src/components/ui/button";
 import { Card } from "../../../src/components/ui/card";
 import { useShop } from "../../../src/hooks/queries/useShops";
 import { usePrivateKey } from "../../../src/hooks/usePrivateKey";
+import { useCommand } from "../../../src/hooks/useCommand";
 import { useEditGuard } from "../../../src/hooks/useEditGuard";
 import {
   Step1ShopIdentity,
@@ -25,7 +26,7 @@ import {
 import { approvalLabels } from "../../../src/features/shops/ShopCard";
 import { editShopFormSchema } from "../../../src/features/shops/shop-form";
 import { useAuthStore } from "../../../src/stores/authStore";
-import { apiClient, ApiError, setApiErrors } from "../../../src/lib/apiClient";
+import { ApiError, setApiErrors } from "../../../src/lib/apiClient";
 
 const locationSources = {
   device_current: "Current device location",
@@ -38,6 +39,7 @@ function EditShopForm({ shop, onClose }: { shop: Shop; onClose: () => void }) {
   const navigation = useNavigation();
   const queryClient = useQueryClient();
   const key = usePrivateKey("shops");
+  const submit = useCommand(key);
   const methods = useForm({
     resolver: zodResolver(editShopFormSchema),
     defaultValues: {
@@ -68,7 +70,7 @@ function EditShopForm({ shop, onClose }: { shop: Shop; onClose: () => void }) {
           return;
         }
         try {
-          const updated = await apiClient(`/api/shops/${shop.id}`, shopSchema, {
+          const updated = await submit(`/api/shops/${shop.id}`, shopSchema, {
             method: "PATCH",
             body: updateShopSchema.parse({
               expectedVersion: shop.version,
@@ -80,7 +82,11 @@ function EditShopForm({ shop, onClose }: { shop: Shop; onClose: () => void }) {
           saved = true;
           onClose();
         } catch (error) {
-          if (error instanceof ApiError && error.status === 409) {
+          if (
+            error instanceof ApiError &&
+            error.status === 409 &&
+            error.current !== undefined
+          ) {
             void queryClient.invalidateQueries({ queryKey: key });
             setError("root", {
               message:

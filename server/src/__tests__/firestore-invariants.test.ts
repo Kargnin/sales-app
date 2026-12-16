@@ -16,6 +16,7 @@ import {
   missingPhoto,
   registerAdmin,
   registerSalesman,
+  shopInput,
   signIn,
 } from './helpers/fixtures.js';
 
@@ -63,7 +64,7 @@ describe('Firestore command invariants', () => {
       request(app)
         .patch('/api/users/' + user.id)
         .set('Cookie', admin.cookie)
-        .send(fields);
+        .send({ submissionId: randomUUID(), ...fields });
     const replies = await Promise.all([
       update(first, { role: 'admin' }),
       update(second, { role: 'admin' }),
@@ -81,17 +82,81 @@ describe('Firestore command invariants', () => {
     ]);
   });
 
+  it('coalesces duplicate registrations, edits and reviews while checking the current Shop on retry', async () => {
+    const tenant = tenantRef(first.tenantId);
+    const submissionId = randomUUID();
+    const create = (actor: Actor, fields = {}) =>
+      request(app)
+        .post('/api/shops')
+        .set('Cookie', actor.cookie)
+        .send({ submissionId, ...shopInput, ...fields });
+    const [{ body: shop }, retry] = await Promise.all([
+      create(first).expect(201),
+      create(first).expect(201),
+    ]);
+    expect(retry.body).toEqual(shop);
+    const receipt = await tenant
+      .collection('commandReceipts')
+      .doc(submissionId)
+      .get();
+    expect(receipt.get('result')).toEqual({ id: shop.id });
+    await create(first, { name: 'Different Shop' }).expect(409);
+    await create(second).expect(409);
+
+    const path = '/api/shops/' + shop.id;
+    const review = { submissionId: randomUUID(), expectedVersion: 1 };
+    const approve = () =>
+      request(app)
+        .post(path + '/approve')
+        .set('Cookie', admin.cookie)
+        .send(review);
+    const approved = await approve().expect(200);
+    await approve().expect(200, approved.body);
+    await request(app)
+      .post(path + '/reject')
+      .set('Cookie', admin.cookie)
+      .send({ ...review, reason: 'Wrong address' })
+      .expect(409);
+    const edit = {
+      submissionId: randomUUID(),
+      expectedVersion: 2,
+      referenceLocation: { ...shopInput.referenceLocation, latitude: 21 },
+    };
+    const update = () =>
+      request(app).patch(path).set('Cookie', admin.cookie).send(edit);
+    const updated = await update().expect(200);
+    await update().expect(200, updated.body);
+    await create(first).expect(201, updated.body);
+    for (const [collection, field, count] of [
+      ['shopReferenceLocationRevisions', 'shopId', 2],
+      ['notifications', 'relatedEntityId', 2],
+      ['auditLogs', 'entityId', 3],
+    ] as const) {
+      const events = await tenant
+        .collection(collection)
+        .where(field, '==', shop.id)
+        .get();
+      expect(events.size).toBe(count);
+    }
+    await shops(admin.tenantId).doc(shop.id).update({
+      archivedAt: new Date().toISOString(),
+      archivedByUserId: admin.id,
+    });
+    await create(first).expect(404);
+  });
+
   it('commits one Shop decision, audit event and notification even under contention', async () => {
     const shop = await createShop(first);
     const reviews = await Promise.all([
       request(app)
         .post(`/api/shops/${shop.id}/approve`)
         .set('Cookie', admin.cookie)
-        .send({ expectedVersion: shop.version }),
+        .send({ submissionId: randomUUID(), expectedVersion: shop.version }),
       request(app)
         .post(`/api/shops/${shop.id}/reject`)
         .set('Cookie', admin.cookie)
         .send({
+          submissionId: randomUUID(),
           expectedVersion: shop.version,
           reason: 'Address needs correction',
         }),
@@ -123,10 +188,11 @@ describe('Firestore command invariants', () => {
   it('starts one Visit and preserves its location revision across a Shop edit', async () => {
     const shop = await createShop(admin);
     const start = (user: Actor) =>
-      request(app)
-        .post('/api/visits')
-        .set('Cookie', user.cookie)
-        .send({ shopId: shop.id, photo: missingPhoto });
+      request(app).post('/api/visits').set('Cookie', user.cookie).send({
+        submissionId: randomUUID(),
+        shopId: shop.id,
+        photo: missingPhoto,
+      });
     const starts = await Promise.all([start(first), start(second)]);
     expect(starts.map((r) => r.status).sort()).toEqual([201, 409]);
 
@@ -134,6 +200,7 @@ describe('Firestore command invariants', () => {
       .patch('/api/shops/' + shop.id)
       .set('Cookie', admin.cookie)
       .send({
+        submissionId: randomUUID(),
         expectedVersion: shop.version,
         referenceLocation: {
           source: 'manual',
@@ -188,7 +255,11 @@ describe('Firestore command invariants', () => {
       await request(app)
         .patch('/api/shops/' + shop.id)
         .set('Cookie', admin.cookie)
-        .send({ expectedVersion: shop.version, ...fields })
+        .send({
+          submissionId: randomUUID(),
+          expectedVersion: shop.version,
+          ...fields,
+        })
         .expect(400);
     }
     expect(
@@ -205,7 +276,7 @@ describe('Firestore command invariants', () => {
       request(app)
         .post('/api/products')
         .set('Cookie', admin.cookie)
-        .send({ name, sellingPrice: '12.50' });
+        .send({ submissionId: randomUUID(), name, sellingPrice: '12.50' });
     const replies = await Promise.all([create('Soap'), create(' SOAP ')]);
     expect(replies.map((r) => r.status).sort()).toEqual([201, 409]);
     const catalog = await products(admin.tenantId).get();

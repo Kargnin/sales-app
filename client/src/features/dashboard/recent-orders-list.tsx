@@ -1,20 +1,22 @@
-import { useState } from "react";
 import { FlatList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../../components/ui/text";
 import { LoadError } from "../../components/shared/LoadError";
+import { useCursorPages } from "../../hooks/useCursorPages";
 import { PageControls } from "../../components/shared/PageControls";
 import { useOrders } from "../../hooks/queries/useOrders";
 import { formatCurrency } from "../../lib/format";
 
 export function RecentOrdersList() {
   const insets = useSafeAreaInsets();
-  const [page, setPage] = useState(1);
-  const { data, isPending, error, refetch, isRefetching } = useOrders(page);
+  const pages = useCursorPages();
+  const { data, isPending, error, refetch, isRefetching } = useOrders(
+    pages.position,
+  );
 
   return (
     <FlatList
-      key={page}
+      key={pages.cursor}
       className="flex-1 bg-canvas"
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 80 }}
@@ -67,9 +69,9 @@ export function RecentOrdersList() {
         </View>
       )}
       ListFooterComponent={
-        data && (
+        (data || error) && (
           <View className="pt-4">
-            <PageControls pagination={data.pagination} onPageChange={setPage} />
+            <PageControls pagination={data?.pagination} pages={pages} />
           </View>
         )
       }

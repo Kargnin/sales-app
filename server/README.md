@@ -54,7 +54,7 @@ For a hosted deployment, provide a dedicated private S3-compatible bucket with p
 The [Visit photo API tests](src/__tests__/visit-photos.test.ts) demonstrate this flow on isolated fixtures. Every request requires a live session. Use the same `X-Expected-User` check as other private requests.
 
 1. As a Salesman, capture and compress one live camera photo. Generate a UUID for this capture. Send the JPEG bytes to `PUT /api/visits/photo-uploads/{mediaId}` with `Content-Type: image/jpeg` and the URL-encoded query fields `shopId`, `source=live_camera` and `capturedAt` (UTC ISO timestamp). Keep the local URI on the device. After an interruption, retry with identical bytes, ID and metadata. Upload progress measures bytes sent. Only HTTP 200 with a valid [photo receipt](../packages/shared/src/schemas/visit.schemas.ts) acknowledges storage.
-2. Submit `POST /api/visits` with `shopId`, optional `notes` and the receipt as `photo`. If capture or upload failed, submit `photo` as `{"source":"missing","reason":"capture_failed"}` or use the applicable failure code from the shared schema. The server attaches an acknowledged photo once, in the same transaction as the Visit. The Shop, Tenant, Salesman and capture time must match. Declared gallery and file sources fail validation. JPEG bytes alone cannot authenticate the camera hardware. All current attempts require review until the full Visit evidence policy ships.
+2. Submit `POST /api/visits` with a new UUID `submissionId`, `shopId`, optional `notes` and the receipt as `photo`. Keep this submission ID distinct from the upload’s `mediaId`. If the result is uncertain, retry the same Visit command with the same submission ID. If capture or upload failed, submit `photo` as `{"source":"missing","reason":"capture_failed"}` or use the applicable failure code from the shared schema. The server attaches an acknowledged photo once, in the same transaction as the Visit. The Shop, Tenant, Salesman and capture time must match. Declared gallery and file sources fail validation. JPEG bytes alone cannot authenticate the camera hardware. All current attempts require review until the full Visit evidence policy ships.
 3. From a separate session, the Admin or the visiting Salesman can retrieve the saved JPEG through `GET /api/visits/{visitId}/photo`. This private URL works across sessions and requires fresh authorization on each request. The response forbids caching. No object key or download token appears in the Visit list.
 4. To abandon a draft, abort transport and send `DELETE /api/visits/photo-uploads/{mediaId}`. Cancellation blocks attachment. For 24 hours, a marker scoped to the Tenant, Salesman and upload ID blocks delayed retries even during validation or after object removal. It contains only the cancellation state and expiry. Use a fresh ID for a new capture. A saved Visit photo cannot be cancelled.
 
@@ -80,6 +80,27 @@ Use one configuration per environment. `PUBLIC_APP_ORIGIN` is the web origin for
 - [Firestore rules](../firestore.rules) deny client writes, collection queries and every read except the active Product projection below. New read projections require explicit authorization and tests.
 - Keep [composite indexes](../firestore.indexes.json) aligned with queries. The [Firestore emulator](https://firebase.google.com/docs/emulator-suite/connect_firestore#how_the_cloud_firestore_emulator_differs_from_production) does not enforce production indexes. Confirm queries and contention in a protected hosted environment before release.
 - For a hosted server use an explicit `GCLOUD_PROJECT`, application default credentials and the least privilege needed by the server. Keep emulator host variables unset. Never store service account keys in the client or source control.
+
+### Bounded list reads
+
+All six authenticated lists accept `limit` (1–100, default 10). Request the first page without a cursor. Direct `page` jumps (1–100, default 1) cap skipped reads. For sequential navigation, pass the returned `pagination.nextCursor` as `cursor`, omit `page` and keep the same filters and limit. This also reaches page 101 and beyond. A null cursor ends the list. Changing the User, Tenant, list or filters requires a fresh first page. Invalid cursors return HTTP 400.
+
+Each response includes `currentPage`, `limit`, `totalCount`, `totalPages` and `nextCursor` under `pagination`. Each page and its count share a read snapshot. Later pages reflect subsequent writes. The document ID breaks ties in the direction of the last sort field. The [emulator examples](src/__tests__/bounded-lists.test.ts) cover changes between pages.
+
+Combine filters within a row. `search` matches a case-insensitive prefix. Date bounds are UTC ISO timestamps, with `from` inclusive and `until` exclusive. The server enforces role and Tenant visibility before pagination.
+
+| GET path             | Filters                                                                                                                       | Sort                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `/api/shops`         | `search` by name, `approvalStatus`, `includeArchived`                                                                         | Name ascending                                                          |
+| `/api/products`      | `search` by name, `includeArchived`                                                                                           | Name ascending                                                          |
+| `/api/orders`        | `shopId`, `search` by snapshot Shop name, one `status` (fulfilment, Payment, Refund or `pending_collection`), `from`, `until` | Newest first. Search sorts by Shop name, then newest first              |
+| `/api/visits`        | `shopId`, exact `shopName`, `salesmanId`, `reviewStatus`, `from`, `until`                                                     | Latest start first                                                      |
+| `/api/users`         | `search` by username, `status`                                                                                                | Salesmen by username ascending. Admin and live invitations are separate |
+| `/api/notifications` | `isRead`, `from`, `until`                                                                                                     | Recipient's newest first                                                |
+
+The Shop list now excludes archived entries by default, as the Product list does. Admins can pass `includeArchived=true` on either list. Pending Collection matches Unpaid and Partially Paid.
+
+Deploy the [composite indexes](../firestore.indexes.json) before hosted checks. The private Shop and Product documents use `nameKey`. Orders store `shopNameKey` and derived `statusKeys`, refreshed with balance or lifecycle changes. Order creation and cancellation also update exact decimal totals in `tenants/{tenantId}/revenue/{tenant-or-creatorId}` in the same transaction. The dashboard reads the `tenant` document for Admins and the Creator's document for Salesmen.
 
 ### Firebase Product read contract
 

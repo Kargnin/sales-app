@@ -60,7 +60,7 @@ export async function registerSalesman(admin: Actor) {
   await request(app)
     .post('/api/users')
     .set('Cookie', admin.cookie)
-    .send({ username, email })
+    .send({ submissionId: randomUUID(), username, email })
     .expect(201);
   const cookie = await signIn(email);
   const { body } = await request(app)
@@ -80,7 +80,7 @@ export async function createShop(owner: Actor, name = 'Corner Store') {
   const { body } = await request(app)
     .post('/api/shops')
     .set('Cookie', owner.cookie)
-    .send({ ...shopInput, name })
+    .send({ submissionId: randomUUID(), ...shopInput, name })
     .expect(201);
   return body;
 }
@@ -98,7 +98,7 @@ export async function createProduct(
   const { body } = await request(app)
     .post('/api/products')
     .set('Cookie', admin.cookie)
-    .send({ name, sellingPrice })
+    .send({ submissionId: randomUUID(), name, sellingPrice })
     .expect(201);
   return body;
 }
@@ -126,6 +126,7 @@ export async function createOrder(
   return body;
 }
 
-export function publicTokenFrom(order: { shareUrl: string }) {
+export function publicTokenFrom(order: { shareUrl: string | null }) {
+  if (!order.shareUrl) throw new Error('Expected an active Order Status Link');
   return new URL(order.shareUrl).hash.slice(1);
 }

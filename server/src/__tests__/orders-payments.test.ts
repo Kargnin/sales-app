@@ -13,7 +13,7 @@ import {
   type Actor,
 } from './helpers/fixtures.js';
 import { app } from './helpers/http.js';
-import { products, shops } from '../db/schema.js';
+import { products, shops, tenantRef } from '../db/schema.js';
 import {
   correctPayment,
   orders,
@@ -35,20 +35,25 @@ describe('Order persistence, Retailer access and payments', () => {
   const path = (id: string) => base + '/' + id;
   const publicOrder = (token: string) =>
     request(app).get(base + '/public/' + token);
-  const cancel = (token: string) =>
+  const cancel = (token: string, submissionId = randomUUID()) =>
     request(app)
       .post(base + '/public/cancel')
-      .send({ token });
-  const pay = (id: string, amountPaid: unknown, who = admin) =>
+      .send({ submissionId, token });
+  const pay = (
+    id: string,
+    amountPaid: unknown,
+    who = admin,
+    submissionId = randomUUID(),
+  ) =>
     request(app)
       .post(path(id) + '/payments')
       .set('Cookie', who.cookie)
-      .send({ paymentMethod: 'upi', amountPaid });
-  const quickPay = (id: string) =>
+      .send({ submissionId, paymentMethod: 'upi', amountPaid });
+  const quickPay = (id: string, submissionId = randomUUID()) =>
     request(app)
       .post(path(id) + '/mark-paid')
       .set('Cookie', admin.cookie)
-      .send({ paymentMethod: 'cash' });
+      .send({ submissionId, paymentMethod: 'cash' });
   const submit = (input: object) =>
     request(app).post(base).set('Cookie', salesman.cookie).send(input);
   const newOrder = () => createOrder(salesman, shopId, productId);
@@ -59,6 +64,98 @@ describe('Order persistence, Retailer access and payments', () => {
     outsider = await registerAdmin();
     shopId = (await createShop(admin)).id;
     productId = (await createProduct(admin)).id;
+  });
+
+  describe('Submission reconciliation', () => {
+    it('returns one Order, link, audit and notification for concurrent or delayed attempts', async () => {
+      const input = orderBody(shopId, productId);
+      const tenant = tenantRef(admin.tenantId);
+      const [first, retry] = await Promise.all([
+        submit(input).expect(201),
+        submit(input).expect(201),
+      ]);
+      expect(retry.body).toEqual(first.body);
+      const { id } = first.body;
+      const token = publicTokenFrom(first.body);
+      expect(
+        (
+          await orders(admin.tenantId)
+            .where('submissionId', '==', input.submissionId)
+            .get()
+        ).size,
+      ).toBe(1);
+      expect(
+        (await db.collection('orderLinks').where('orderId', '==', id).get())
+          .size,
+      ).toBe(1);
+      expect(
+        (await tenant.collection('auditLogs').where('entityId', '==', id).get())
+          .size,
+      ).toBe(1);
+      expect(
+        (
+          await tenant
+            .collection('notifications')
+            .where('relatedEntityId', '==', id)
+            .get()
+        ).size,
+      ).toBe(1);
+
+      const cancellation = randomUUID();
+      await cancel(token, cancellation).expect(200);
+      await cancel(token, cancellation).expect(200);
+      expect((await saved(id).get()).data()?.version).toBe(2);
+      expect((await submit(input).expect(201)).body).toEqual(first.body);
+      await link(token).update({ revokedAt: new Date().toISOString() });
+      await cancel(token, cancellation).expect(404);
+      expect((await submit(input).expect(201)).body).toEqual({
+        ...first.body,
+        shareUrl: null,
+      });
+      const receipts = tenant.collection('commandReceipts');
+      for (const key of [input.submissionId, cancellation]) {
+        const receipt = (await receipts.doc(key).get()).data();
+        expect(receipt).toBeDefined();
+        expect(JSON.stringify(receipt)).not.toContain(token);
+      }
+    });
+
+    it('rejects changed orders, actors, targets and amounts without exposing the original receipt', async () => {
+      const input = orderBody(shopId, productId);
+      const { body: first } = await submit(input).expect(201);
+      const changed = await submit({
+        ...input,
+        items: [{ productId, quantity: 2 }],
+      }).expect(409);
+      expect(JSON.stringify(changed.body)).not.toContain(
+        publicTokenFrom(first),
+      );
+      await request(app)
+        .post(base)
+        .set('Cookie', admin.cookie)
+        .send(input)
+        .expect(409);
+      await pay(first.id, '1', salesman, input.submissionId).expect(409);
+      const second = await newOrder();
+      const key = randomUUID();
+      const { body } = await pay(first.id, '10', admin, key).expect(201);
+      expect(body.submissionId).toBe(key);
+      await pay(first.id, '10', salesman, key).expect(409);
+      await pay(second.id, '10', admin, key).expect(409);
+      await pay(first.id, '12', admin, key).expect(409);
+      await quickPay(first.id, key).expect(409);
+      const closing = randomUUID();
+      const paid = await quickPay(first.id, closing).expect(201);
+      expect((await quickPay(first.id, closing).expect(201)).body).toEqual(
+        paid.body,
+      );
+      // Decimal normalization and later activity do not change the first acknowledgement.
+      expect(
+        (await pay(first.id, '10.00', admin, key).expect(201)).body,
+      ).toEqual(body);
+      expect(await payments(first.id)).toHaveLength(2);
+      expect(await payments(second.id)).toHaveLength(0);
+    });
   });
 
   describe('Submission', () => {
@@ -162,6 +259,7 @@ describe('Order persistence, Retailer access and payments', () => {
       expect(page.body.pagination).toMatchObject({
         totalCount: 2,
         totalPages: 2,
+        nextCursor: expect.any(String),
       });
       expect(page.body.orders).toHaveLength(1);
       await request(app)
@@ -198,7 +296,12 @@ describe('Order persistence, Retailer access and payments', () => {
       await request(app)
         .patch('/api/products/' + product.id)
         .set('Cookie', admin.cookie)
-        .send({ expectedVersion: 1, name: 'New Name', sellingPrice: '35.00' })
+        .send({
+          submissionId: randomUUID(),
+          expectedVersion: 1,
+          name: 'New Name',
+          sellingPrice: '35.00',
+        })
         .expect(200);
       await products(admin.tenantId).doc(product.id).update({
         archivedAt: new Date().toISOString(),
@@ -340,7 +443,11 @@ describe('Order persistence, Retailer access and payments', () => {
         actor,
         order.id,
         first.payment.id,
-        { effectiveAmount: '9.12', reason: 'Correction visible to Admin only' },
+        {
+          submissionId: randomUUID(),
+          effectiveAmount: '9.12',
+          reason: 'Correction visible to Admin only',
+        },
       );
       expect(corrected).toMatchObject({
         outstandingAmount: '16.38',
@@ -357,6 +464,7 @@ describe('Order persistence, Retailer access and payments', () => {
       expect(adminView.corrections).toEqual([corrected.correction]);
       await cancel(publicTokenFrom(order)).expect(200);
       const refunded = await recordRefund(actor, order.id, {
+        submissionId: randomUUID(),
         amount: '2.12',
         refundMethod: 'upi',
       });
@@ -451,6 +559,7 @@ describe('Order persistence, Retailer access and payments', () => {
       const [payment] = await payments(order.id);
       for (const effectiveAmount of ['9.00', '7.25']) {
         await correctPayment(session(admin, 'admin'), order.id, payment.id, {
+          submissionId: randomUUID(),
           effectiveAmount,
           reason: 'Wrong amount',
         });

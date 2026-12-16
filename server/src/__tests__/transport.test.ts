@@ -57,6 +57,7 @@ describe('Team contracts', () => {
     expect(team.admin.id).toBe(admin.id);
     expect(team.salesmen.map(({ id }) => id)).toEqual([salesman.id]);
     expect(team.pagination).toEqual({
+      nextCursor: null,
       currentPage: 1,
       totalPages: 1,
       limit: 1,
@@ -82,12 +83,17 @@ describe('Team contracts', () => {
       await request(app)
         .post('/api/users')
         .set('Cookie', admin.cookie)
-        .send({ ...fields, username: randomUUID(), email })
+        .send({
+          submissionId: randomUUID(),
+          ...fields,
+          username: randomUUID(),
+          email,
+        })
         .expect(400);
       await request(app)
         .post('/api/users/generate-invite')
         .set('Cookie', admin.cookie)
-        .send({ ...fields, email })
+        .send({ submissionId: randomUUID(), ...fields, email })
         .expect(400);
     },
   );
@@ -99,7 +105,7 @@ describe('Team contracts', () => {
     } = await request(app)
       .post('/api/users/generate-invite')
       .set('Cookie', admin.cookie)
-      .send({ email })
+      .send({ submissionId: randomUUID(), email })
       .expect(200);
     const token = new URL(inviteUrl).hash.slice(1);
     const cookie = await signIn(email);

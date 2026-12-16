@@ -7,19 +7,17 @@ import {
 } from "@sales-app/shared";
 import { apiClient } from "../../lib/apiClient";
 import { usePrivateKey } from "../usePrivateKey";
+import type { z } from "zod";
+import { useListQuery } from "./useListQuery";
 
-export function useShops(page = 1) {
-  const key = usePrivateKey("shops");
-  const query = shopQuerySchema.parse({ page });
-  return useQuery({
-    queryKey: [...key, query],
-    queryFn: ({ signal }) =>
-      apiClient(
-        `/api/shops?page=${query.page}&limit=${query.limit}`,
-        shopListSchema,
-        { signal },
-      ),
-  });
+export function useShops(params: z.input<typeof shopQuerySchema>) {
+  return useListQuery(
+    "shops",
+    "/api/shops",
+    shopQuerySchema,
+    shopListSchema,
+    params,
+  );
 }
 
 export function useShop(id: string) {

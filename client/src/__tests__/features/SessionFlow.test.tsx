@@ -2,6 +2,7 @@
 import "react-native-reanimated";
 import { act, screen, userEvent, waitFor } from "@testing-library/react-native";
 import { setStringAsync } from "expo-clipboard";
+import { submissionIdSchema } from "@sales-app/shared";
 import { renderRouter } from "expo-router/testing-library";
 import { queryClient } from "../../lib/queryClient";
 import { getMenuItems } from "../../components/layout/sideMenuItems";
@@ -16,6 +17,9 @@ import {
   useInvitation,
 } from "../../features/auth/invitation";
 
+jest.mock("expo-network", () => ({
+  addNetworkStateListener: () => ({ remove: jest.fn() }),
+}));
 jest.unmock("expo-router");
 jest.unmock("react-native-safe-area-context");
 jest.mock("../../../global.css", () => ({}));
@@ -50,7 +54,13 @@ const emptyTeam = {
   admin: owner,
   salesmen: [],
   invitations: [],
-  pagination: { currentPage: 1, totalPages: 0, totalCount: 0, limit: 10 },
+  pagination: {
+    nextCursor: null,
+    currentPage: 1,
+    totalPages: 0,
+    totalCount: 0,
+    limit: 10,
+  },
 };
 const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
@@ -215,6 +225,16 @@ it("remounts private screens when changing accounts with the same role", async (
   const draft = await screen.findByLabelText("Product name");
   await user.type(draft, "old");
   expect(draft).toHaveDisplayValue("old");
+  const submit = async () => {
+    await user.type(screen.getByLabelText("Selling price (INR)"), "32");
+    fetchMock.mockRejectedValueOnce(new Error("lost response"));
+    await user.press(screen.getByRole("button", { name: "Add Product" }));
+    expect(
+      await screen.findByText(/Couldn’t confirm the result/),
+    ).toBeOnTheScreen();
+    return JSON.parse(fetchMock.mock.calls.at(-1)![1].body).submissionId;
+  };
+  const first = await submit();
   const next = {
     ...account,
     id: "00040eba-4b15-46f9-a616-349361fe37c1",
@@ -225,6 +245,8 @@ it("remounts private screens when changing accounts with the same role", async (
     await useAuthStore.getState().login("google");
   });
   expect(screen.getByLabelText("Product name")).toHaveDisplayValue("");
+  await user.type(screen.getByLabelText("Product name"), "old");
+  expect(await submit()).not.toBe(first);
 });
 
 it("blocks an Admin deep link through hydration and denies a Salesman without querying Team", async () => {
@@ -264,7 +286,12 @@ it("allows only the signed-in Admin menu, then sign out removes Team state and r
   expect(screen.getByText(owner.username)).toBeOnTheScreen();
   expect(screen.getByText("No Salesmen have joined yet.")).toBeOnTheScreen();
   expect(
-    queryClient.getQueryData([owner.tenantId, owner.id, "employees", 1]),
+    queryClient.getQueryData([
+      owner.tenantId,
+      owner.id,
+      "employees",
+      { page: 1 },
+    ]),
   ).toBeDefined();
   await user.press(screen.getByRole("button", { name: "Open side menu" }));
   expect(
@@ -355,6 +382,8 @@ it("issues a private email-bound link, handles denied clipboard access, replaces
     .mockResolvedValueOnce(response(emptyTeam))
     .mockResolvedValueOnce(response({ ...invitation, inviteUrl: firstLink }))
     .mockResolvedValueOnce(response(team))
+    .mockRejectedValueOnce(new Error("lost response"))
+    .mockResolvedValueOnce(response({ error: "Try again later" }, 429))
     .mockResolvedValueOnce(response({ ...invitation, inviteUrl: replacement }))
     .mockResolvedValueOnce(response(team))
     .mockResolvedValueOnce(response({ success: true }))
@@ -368,6 +397,7 @@ it("issues a private email-bound link, handles denied clipboard access, replaces
   );
   await press("Create invitation link");
   expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
+    submissionId: expect.any(String),
     email: invitation.email,
   });
   expect(screen.queryByText(firstLink)).not.toBeOnTheScreen();
@@ -382,6 +412,12 @@ it("issues a private email-bound link, handles denied clipboard access, replaces
   await press("Done");
   await press("Replace link for " + invitation.email);
   await press("Create replacement link");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Couldn’t confirm/,
+  );
+  await press("Create replacement link");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Try again later");
+  await press("Create replacement link");
   await press("Copy invitation link");
   expect(setStringAsync).toHaveBeenLastCalledWith(replacement);
   await press("Done");
@@ -390,12 +426,24 @@ it("issues a private email-bound link, handles denied clipboard access, replaces
   expect(fetchMock.mock.calls[4][0]).toBe(
     "https://api.test/api/users/invites/" + invitation.id + "/resend",
   );
-  expect(fetchMock.mock.calls[6][0]).toBe(
+  expect(fetchMock.mock.calls[8][0]).toBe(
     "https://api.test/api/users/invites/" + invitation.id + "/revoke",
   );
+  const submissionId = (index: number) =>
+    submissionIdSchema.parse(
+      JSON.parse(fetchMock.mock.calls[index][1].body).submissionId,
+    );
+  expect(submissionId(5)).toEqual(submissionId(4));
+  expect(submissionId(6)).toEqual(submissionId(4));
+  expect(new Set([2, 4, 8].map(submissionId)).size).toBe(3);
   expect(screen.queryByText(invitation.email)).not.toBeOnTheScreen();
   expect(
-    queryClient.getQueryData([owner.tenantId, owner.id, "employees", 1]),
+    queryClient.getQueryData([
+      owner.tenantId,
+      owner.id,
+      "employees",
+      { page: 1 },
+    ]),
   ).toEqual(emptyTeam);
 });
 
@@ -439,7 +487,11 @@ it("keeps failed direct creation editable and distinguishes pending activation f
   await user.press(submit);
   expect(await screen.findByText("Awaiting first sign-in")).toBeOnTheScreen();
   expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
+    submissionId: expect.any(String),
     username: pending.username,
     email: pending.email,
   });
+  expect(fetchMock.mock.calls[3][1].body).toEqual(
+    fetchMock.mock.calls[2][1].body,
+  );
 });

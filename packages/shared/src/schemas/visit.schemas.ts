@@ -2,8 +2,11 @@ import { z } from 'zod';
 import {
   entityIdSchema,
   isoDateSchema,
-  pageQuerySchema,
+  listQuery,
+  dateFilters,
+  validDateRange,
   paginationSchema,
+  submissionSchema,
   versionSchema,
 } from './common.schemas';
 import { deviceLocationSchema } from './shop.schemas';
@@ -51,6 +54,9 @@ export const createVisitSchema = z
   })
   .strict();
 export type CreateVisitInput = z.infer<typeof createVisitSchema>;
+export const createVisitCommandSchema = createVisitSchema.extend(
+  submissionSchema.shape,
+);
 
 const reading = deviceLocationSchema.omit({ fixTime: true }).extend({
   fixTimestamp: deviceLocationSchema.shape.fixTime,
@@ -146,10 +152,13 @@ export const visitSchema = visitListItemSchema.extend({
 });
 export type Visit = z.infer<typeof visitSchema>;
 
-export const visitQuerySchema = pageQuerySchema.extend({
+export const visitQuerySchema = listQuery({
+  ...dateFilters,
   shopId: entityIdSchema.optional(),
   shopName: visitListItemSchema.shape.shopName.optional(),
-});
+  salesmanId: entityIdSchema.optional(),
+  reviewStatus: visitListItemSchema.shape.reviewStatus.optional(),
+}).refine(validDateRange, 'Expected from before until');
 
 export const visitListSchema = z
   .object({

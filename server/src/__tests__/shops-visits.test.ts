@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, beforeAll, it, expect } from 'vitest';
 import request from 'supertest';
 import {
@@ -28,12 +29,12 @@ describe('Shop registration, review and Visit Sessions', () => {
     request(app)
       .post('/api/visits')
       .set('Cookie', who.cookie)
-      .send({ shopId: id, photo: missingPhoto });
+      .send({ submissionId: randomUUID(), shopId: id, photo: missingPhoto });
   const approve = (who: Actor, id: string) =>
     request(app)
       .post('/api/shops/' + id + '/approve')
       .set('Cookie', who.cookie)
-      .send({ expectedVersion: 1 });
+      .send({ submissionId: randomUUID(), expectedVersion: 1 });
 
   it('starts an Admin Shop approved but untrusted', async () => {
     const created = await createShop(admin);
@@ -88,7 +89,7 @@ describe('Shop registration, review and Visit Sessions', () => {
       await request(app)
         .post('/api/shops')
         .set('Cookie', salesman.cookie)
-        .send({ ...shopInput, ...fields })
+        .send({ submissionId: randomUUID(), ...shopInput, ...fields })
         .expect(400);
     },
   );
@@ -97,6 +98,7 @@ describe('Shop registration, review and Visit Sessions', () => {
       .post('/api/shops')
       .set('Cookie', admin.cookie)
       .send({
+        submissionId: randomUUID(),
         ...shopInput,
         referenceLocation: { ...shopInput.referenceLocation, latitude: 95 },
       })
@@ -120,7 +122,11 @@ describe('Shop registration, review and Visit Sessions', () => {
         await request(app)
           .post('/api/shops/' + shop.id + '/reject')
           .set('Cookie', admin.cookie)
-          .send({ expectedVersion: 1, reason: 'Wrong location' })
+          .send({
+            submissionId: randomUUID(),
+            expectedVersion: 1,
+            reason: 'Wrong location',
+          })
           .expect(200);
       if (state === 'archived')
         await shops(admin.tenantId).doc(shop.id).update({
@@ -144,7 +150,12 @@ describe('Shop registration, review and Visit Sessions', () => {
       await request(app)
         .post('/api/visits')
         .set('Cookie', salesman.cookie)
-        .send({ shopId, photo: missingPhoto, ...fields })
+        .send({
+          submissionId: randomUUID(),
+          shopId,
+          photo: missingPhoto,
+          ...fields,
+        })
         .expect(400);
     }
   });
@@ -174,6 +185,7 @@ describe('Shop registration, review and Visit Sessions', () => {
       .patch('/api/shops/' + shop.id)
       .set('Cookie', admin.cookie)
       .send({
+        submissionId: randomUUID(),
         expectedVersion: 1,
         referenceLocation: { ...shopInput.referenceLocation, latitude: 18 },
       })

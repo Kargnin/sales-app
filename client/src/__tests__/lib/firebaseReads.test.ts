@@ -160,3 +160,12 @@ it("never points a live project at a partially configured emulator", async () =>
   );
   expect(initializeApp).not.toHaveBeenCalled();
 });
+
+it("distinguishes an unavailable Product from a transient refresh failure", async () => {
+  read.mockRejectedValueOnce({ code: "permission-denied" });
+  jest
+    .mocked(requestJson)
+    .mockResolvedValueOnce({ token: "fixture" })
+    .mockResolvedValueOnce(user);
+  await expect(readProductSnapshot(user, "p")).resolves.toBeNull();
+});

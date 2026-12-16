@@ -6,6 +6,7 @@ import type {
 } from 'firebase-admin/firestore';
 import type {
   AuthPayload,
+  CancelOrderInput,
   CreateOrderInput,
   CreatePaymentBodyInput,
   MarkAsPaidInput,
@@ -36,6 +37,7 @@ import {
 } from '@sales-app/shared';
 import { config } from '../config.js';
 import { db } from '../db/connection.js';
+import { runCommand, submitOnce } from '../db/commands.js';
 import { CommandError } from '../db/errors.js';
 import {
   checkActor,
@@ -57,7 +59,9 @@ type StoredOrder = Omit<
 };
 
 export const orders = (tenantId: string) =>
-  tenantRef(tenantId).collection('orders') as CollectionReference<StoredOrder>;
+  tenantRef(tenantId).collection('orders') as CollectionReference<
+    StoredOrder & ReturnType<typeof orderIndex>
+  >;
 
 // Only the digest is persisted. The server can reproduce the same link for a
 // permitted re-share without persisting a bearer token in any document.
@@ -87,6 +91,32 @@ export function paise(decimal: string) {
 const rupees = (amount: bigint) =>
   String(amount / 100n) + '.' + String(amount % 100n).padStart(2, '0');
 
+export function revenueRef(tenantId: string, creatorId?: string) {
+  return tenantRef(tenantId)
+    .collection('revenue')
+    .doc(creatorId ?? 'tenant');
+}
+
+// Firestore numeric sums lose precision for supported Order totals. Commit the
+// exact active total for the Tenant and Creator alongside submission/cancellation.
+async function adjustRevenue(
+  tx: Transaction,
+  order: StoredOrder,
+  action: 'add' | 'remove',
+) {
+  const { tenantId, createdByUserId, totalAmount } = order;
+  const delta = paise(totalAmount) * (action === 'add' ? 1n : -1n);
+  const totals = await tx.getAll(
+    revenueRef(tenantId),
+    revenueRef(tenantId, createdByUserId),
+  );
+  for (const doc of totals) {
+    const next = (doc.exists ? paise(doc.get('total')) : 0n) + delta;
+    if (next < 0n) throw new Error('Invalid revenue balance');
+    tx.set(doc.ref, { total: rupees(next) });
+  }
+}
+
 function balances(order: StoredOrder) {
   const paid = paise(order.paidAmount);
   const refunded = paise(order.refundedAmount);
@@ -112,6 +142,20 @@ function balances(order: StoredOrder) {
     refundDue: order.cancelledAt ? rupees(paid - refunded) : '0.00',
     updatedAt: order.updatedAt,
   } as const;
+}
+
+// A single status selector across payment, refund and fulfilment needs only
+// one composite index per search/scope, regardless of the selected status.
+function orderIndex(order: StoredOrder) {
+  const { paymentStatus, refundStatus } = balances(order);
+  return {
+    shopNameKey: order.shopName.toLowerCase(),
+    statusKeys: [
+      order.fulfilmentStage,
+      paymentStatus,
+      ...(refundStatus ? [refundStatus] : []),
+    ],
+  };
 }
 
 export function orderListItem(order: StoredOrder): OrderListItem {
@@ -149,10 +193,27 @@ function audit(
 
 const day = 24 * 60 * 60 * 1000;
 
-export async function placeOrder(
-  actor: AuthPayload,
-  { shopId, intakeMethod, items, submissionId }: CreateOrderInput,
-) {
+const submittedState = {
+  paidAmount: '0.00',
+  refundedAmount: '0.00',
+  version: 1,
+  fulfilmentStage: 'not_started',
+  fulfilmentStartedAt: null,
+  dispatchedAt: null,
+  cancelledAt: null,
+} as const;
+
+function acknowledgement(order: StoredOrder, token: string | null) {
+  return orderReceiptSchema.parse({
+    ...orderListItem(order),
+    items: order.items,
+    submissionId: order.submissionId,
+    shareUrl: token && shareUrl(token),
+  });
+}
+
+export async function placeOrder(actor: AuthPayload, input: CreateOrderInput) {
+  const { shopId, intakeMethod, items, submissionId } = input;
   const { tenantId, sub } = actor;
   const id = randomUUID();
   const publicToken = linkToken(tenantId, id);
@@ -166,86 +227,99 @@ export async function placeOrder(
   )
     throw new CommandError(400, 'Select each product once');
 
-  const submitted = await db.runTransaction(async (tx) => {
-    const tenant = await checkActor(tx, actor, 'orders:submit');
-    const shop = (await tx.get(shops(tenantId).doc(entityId(shopId)))).data();
-    if (shop?.tenantId !== tenantId)
-      throw new CommandError(404, 'Shop not found');
-    if (!isAvailableShop(shop))
-      throw new CommandError(409, 'This shop is unavailable for orders');
+  return runCommand(
+    actor,
+    'orders:submit',
+    'orders:submit',
+    input,
+    async (tx, tenant) => {
+      const shop = (await tx.get(shops(tenantId).doc(entityId(shopId)))).data();
+      if (shop?.tenantId !== tenantId)
+        throw new CommandError(404, 'Shop not found');
+      if (!isAvailableShop(shop))
+        throw new CommandError(409, 'This shop is unavailable for orders');
 
-    const snapshots = await tx.getAll(...requested);
-    let total = 0n;
-    const lines = snapshots.map((snapshot, index) => {
-      const product = snapshot.data();
-      if (product?.tenantId !== tenantId || product.archivedAt)
-        throw new CommandError(400, 'Product unavailable');
-      const { quantity } = items[index];
-      const subtotal = paise(product.sellingPrice) * BigInt(quantity);
-      total += subtotal;
-      return {
-        productId: snapshot.id,
-        quantity,
-        unitSellingPrice: product.sellingPrice,
-        productNameSnapshot: product.name,
-        subtotal: rupees(subtotal),
+      const snapshots = await tx.getAll(...requested);
+      let total = 0n;
+      const lines = snapshots.map((snapshot, index) => {
+        const product = snapshot.data();
+        if (product?.tenantId !== tenantId || product.archivedAt)
+          throw new CommandError(400, 'Product unavailable');
+        const { quantity } = items[index];
+        const subtotal = paise(product.sellingPrice) * BigInt(quantity);
+        total += subtotal;
+        return {
+          productId: snapshot.id,
+          quantity,
+          unitSellingPrice: product.sellingPrice,
+          productNameSnapshot: product.name,
+          subtotal: rupees(subtotal),
+        };
+      });
+
+      const now = Date.now();
+      const createdAt = new Date(now).toISOString();
+      const order: StoredOrder = {
+        submissionId,
+        id,
+        tenantId,
+        shopId,
+        shopName: shop.name,
+        createdByUserId: sub,
+        intakeMethod,
+        visitId: null,
+        items: lines,
+        totalAmount: rupees(total),
+        ...submittedState,
+        createdAt,
+        updatedAt: createdAt,
+        cancellationWindowExpiresAt: new Date(
+          now + CANCELLATION_WINDOW_HOURS * 3600000,
+        ).toISOString(),
       };
-    });
-
-    const now = Date.now();
-    const createdAt = new Date(now).toISOString();
-    const order: StoredOrder = {
-      submissionId,
-      id,
-      tenantId,
-      shopId,
-      shopName: shop.name,
-      createdByUserId: sub,
-      intakeMethod,
-      visitId: null,
-      items: lines,
-      totalAmount: rupees(total),
-      paidAmount: '0.00',
-      refundedAmount: '0.00',
-      createdAt,
-      updatedAt: createdAt,
-      version: 1,
-      fulfilmentStage: 'not_started',
-      fulfilmentStartedAt: null,
-      dispatchedAt: null,
-      cancelledAt: null,
-      cancellationWindowExpiresAt: new Date(
-        now + CANCELLATION_WINDOW_HOURS * 3600000,
-      ).toISOString(),
-    };
-    if (!canShareOrder(actor, order, 'orders:share'))
-      throw new CommandError(403, 'Forbidden: Insufficient permissions');
-    tx.create(orders(tenantId).doc(id), order);
-    tx.create(linkRef(publicToken), {
-      tenantId,
-      orderId: id,
-      expiresAt: new Date(now + 30 * day).toISOString(),
-      revokedAt: null,
-    });
-    audit(tx, order, 'submitted', sub);
-    notifyUser(tx, tenantId, tenant.adminId, {
-      type: 'new_order',
-      title: 'New order received',
-      relatedEntityId: id,
-      message:
-        'Order for ₹' + order.totalAmount + ' placed for ' + shop.name + '.',
-    });
-    return order;
-  });
-  return orderReceiptSchema.parse({
-    ...orderListItem(submitted),
-    items: submitted.items,
-    submissionId,
-    shareUrl: shareUrl(publicToken),
-  });
+      if (!canShareOrder(actor, order, 'orders:share'))
+        throw new CommandError(403, 'Forbidden: Insufficient permissions');
+      await adjustRevenue(tx, order, 'add');
+      tx.create(orders(tenantId).doc(id), { ...order, ...orderIndex(order) });
+      tx.create(linkRef(publicToken), {
+        tenantId,
+        orderId: id,
+        expiresAt: new Date(now + 30 * day).toISOString(),
+        revokedAt: null,
+      });
+      audit(tx, order, 'submitted', sub);
+      notifyUser(tx, tenantId, tenant.adminId, {
+        type: 'new_order',
+        title: 'New order received',
+        relatedEntityId: id,
+        message:
+          'Order for ₹' + order.totalAmount + ' placed for ' + shop.name + '.',
+      });
+      return acknowledgement(order, publicToken);
+    },
+    {
+      store: ({ id }) => ({ id }),
+      async replay(tx, { id }) {
+        const { order } = await orderForAction(tx, actor, id, 'orders:share');
+        const token = linkToken(tenantId, id);
+        // Rebuild the original acknowledgement from immutable item snapshots.
+        // Later ledger and fulfilment changes belong only on a fresh detail read.
+        return acknowledgement(
+          { ...order, ...submittedState, updatedAt: order.createdAt },
+          (await activeLink(tx, token)) ? token : null,
+        );
+      },
+    },
+  );
 }
 
-type LedgerAction = 'payments:record' | 'payments:correct' | 'refunds:record';
+const ledger = {
+  'payments:record': 'payments',
+  'payments:correct': 'corrections',
+  'refunds:record': 'refunds',
+};
+type LedgerAction = keyof typeof ledger;
+type LedgerEntry = Payment | PaymentCorrection | Refund;
 
 // Load the persisted Creator and Tenant in the command transaction. In
 // particular, a signing request must never rely on a prior detail response.
@@ -272,10 +346,15 @@ export async function orderForAction(
 
 // Every ledger writer reads and updates the same Order in one transaction.
 // A conflicting writer must retry against the new balance before appending.
-function changeBalance<Receipt extends object>(
+function changeBalance(
   actor: AuthPayload,
   orderId: string,
   action: LedgerAction,
+  input:
+    | CreatePaymentBodyInput
+    | MarkAsPaidInput
+    | CorrectPaymentInput
+    | CreateRefundInput,
   apply: (
     tx: Transaction,
     ref: DocumentReference<StoredOrder>,
@@ -283,20 +362,53 @@ function changeBalance<Receipt extends object>(
     now: string,
   ) => Promise<{
     change: { paidAmount: string } | { refundedAmount: string };
-    receipt: Receipt;
+    entry: LedgerEntry;
   }>,
 ) {
   return db.runTransaction(async (tx) => {
     const { ref, order } = await orderForAction(tx, actor, orderId, action);
-    const updatedAt = new Date().toISOString();
-    const { change, receipt } = await apply(tx, ref, order, updatedAt);
-    const version = order.version + 1;
-    tx.update(ref, { ...change, updatedAt, version });
-    return {
-      ...balances({ ...order, ...change, updatedAt }),
-      version,
-      ...receipt,
-    };
+    const entries = ref.collection(ledger[action]) as CollectionReference<
+      LedgerEntry & { tenantId: string }
+    >;
+    return submitOnce(
+      tx,
+      actor.tenantId,
+      actor.sub,
+      action,
+      { ...input, orderId },
+      async () => {
+        const updatedAt = new Date().toISOString();
+        const { change, entry } = await apply(tx, ref, order, updatedAt);
+        const version = order.version + 1;
+        const next = { ...order, ...change, updatedAt, version };
+        tx.create(entries.doc(entry.id), {
+          ...entry,
+          tenantId: actor.tenantId,
+        });
+        tx.update(ref, { ...change, updatedAt, version, ...orderIndex(next) });
+        return {
+          ...balances(next),
+          submissionId: input.submissionId,
+          version,
+          entry,
+        };
+      },
+      {
+        // Keep the original balance, but no second copy of private ledger data.
+        store: ({ entry, ...balance }) => ({ entryId: entry.id, balance }),
+        async replay(tx, { entryId, balance }) {
+          const saved = (await tx.get(entries.doc(entryId))).data();
+          if (
+            saved?.tenantId !== actor.tenantId ||
+            saved.orderId !== orderId ||
+            saved.id !== entryId
+          )
+            throw new CommandError(404, 'Ledger entry not found');
+          const { tenantId, ...entry } = saved;
+          return { ...balance, entry };
+        },
+      },
+    );
   });
 }
 
@@ -309,7 +421,8 @@ export function recordPayment(
     actor,
     orderId,
     'payments:record',
-    async (tx, ref, order, paymentDate) => {
+    input,
+    async (_tx, _ref, order, paymentDate) => {
       if (order.cancelledAt)
         throw new CommandError(
           409,
@@ -333,28 +446,28 @@ export function recordPayment(
         paymentMethod: input.paymentMethod,
         notes: 'notes' in input ? (input.notes ?? null) : null,
       };
-      tx.create(ref.collection('payments').doc(id), {
-        ...payment,
-        tenantId: actor.tenantId,
-      });
       return {
         change: { paidAmount: rupees(paid + amount) },
-        receipt: { payment },
+        entry: payment,
       };
     },
-  ).then((result) => paymentReceiptSchema.parse(result));
+  ).then(({ entry, ...balance }) =>
+    paymentReceiptSchema.parse({ ...balance, payment: entry }),
+  );
 }
 
 export function correctPayment(
   actor: AuthPayload,
   orderId: string,
   paymentId: string,
-  { effectiveAmount, reason }: Omit<CorrectPaymentInput, 'paymentId'>,
+  input: Omit<CorrectPaymentInput, 'paymentId'>,
 ) {
+  const { effectiveAmount, reason } = input;
   return changeBalance(
     actor,
     orderId,
     'payments:correct',
+    { ...input, paymentId },
     async (tx, ref, order, createdAt) => {
       if (!reason.trim()) throw new CommandError(400, 'A reason is required');
       if (paise(order.refundedAmount) > 0n)
@@ -365,11 +478,12 @@ export function correctPayment(
         throw new CommandError(404, 'Payment not found');
       const corrections = ref.collection('corrections');
       const history = await tx.get(
-        corrections.where('paymentId', '==', paymentId),
+        corrections
+          .where('paymentId', '==', paymentId)
+          .orderBy('version', 'desc')
+          .limit(1),
       );
-      const latest = history.docs.sort(
-        (a, b) => b.get('version') - a.get('version'),
-      )[0];
+      const [latest] = history.docs;
       const previous = latest
         ? latest.get('effectiveAmount')
         : payment.amountPaid;
@@ -388,25 +502,25 @@ export function correctPayment(
         createdAt,
         version: order.version + 1,
       };
-      tx.create(corrections.doc(id), {
-        ...correction,
-        tenantId: actor.tenantId,
-      });
-      return { change: { paidAmount: rupees(paid) }, receipt: { correction } };
+      return { change: { paidAmount: rupees(paid) }, entry: correction };
     },
-  ).then((result) => paymentCorrectionReceiptSchema.parse(result));
+  ).then(({ entry, ...balance }) =>
+    paymentCorrectionReceiptSchema.parse({ ...balance, correction: entry }),
+  );
 }
 
 export function recordRefund(
   actor: AuthPayload,
   orderId: string,
-  { amount, refundMethod }: CreateRefundInput,
+  input: CreateRefundInput,
 ) {
+  const { amount, refundMethod } = input;
   return changeBalance(
     actor,
     orderId,
     'refunds:record',
-    async (tx, ref, order, createdAt) => {
+    input,
+    async (_tx, _ref, order, createdAt) => {
       if (!order.cancelledAt)
         throw new CommandError(409, 'Only cancelled orders can be refunded');
       const value = paise(amount);
@@ -422,13 +536,11 @@ export function recordRefund(
         amount,
         refundMethod,
       };
-      tx.create(ref.collection('refunds').doc(id), {
-        ...refund,
-        tenantId: actor.tenantId,
-      });
-      return { change: { refundedAmount: rupees(total) }, receipt: { refund } };
+      return { change: { refundedAmount: rupees(total) }, entry: refund };
     },
-  ).then((result) => refundReceiptSchema.parse(result));
+  ).then(({ entry, ...balance }) =>
+    refundReceiptSchema.parse({ ...balance, refund: entry }),
+  );
 }
 
 async function activeLink(tx: Transaction, token: string) {
@@ -544,33 +656,45 @@ export function publicOrder(token: string) {
   );
 }
 
-export async function cancelPublicOrder(token: string) {
-  await db.runTransaction(async (tx) => {
-    const { tenant, ref, order } = await resolveLink(tx, token);
-    if (
-      order.cancelledAt ||
-      order.fulfilmentStartedAt ||
-      order.dispatchedAt ||
-      order.fulfilmentStage !== 'not_started'
-    )
-      throw new CommandError(409, 'Direct cancellation is unavailable');
-    const cancelledAt = new Date().toISOString();
-    if (order.cancellationWindowExpiresAt <= cancelledAt)
-      throw new CommandError(409, 'Cancellation window has expired');
-    tx.update(ref, {
-      cancelledAt,
-      updatedAt: cancelledAt,
-      version: order.version + 1,
-    });
-    audit(tx, order, 'retailer_cancelled', null);
-    const notice = {
-      type: 'order_status' as const,
-      relatedEntityId: order.id,
-      title: 'Order cancelled',
-      message: 'The retailer cancelled this order.',
-    };
-    notifyUser(tx, order.tenantId, tenant.adminId, notice);
-    if (tenant.adminId !== order.createdByUserId)
-      notifyUser(tx, order.tenantId, order.createdByUserId, notice);
+export function cancelPublicOrder(input: CancelOrderInput) {
+  return db.runTransaction(async (tx) => {
+    const { tenant, ref, order } = await resolveLink(tx, input.token);
+    return submitOnce(
+      tx,
+      tenant.id,
+      null,
+      'orders:retailer-cancel',
+      input,
+      async () => {
+        if (
+          order.cancelledAt ||
+          order.fulfilmentStartedAt ||
+          order.dispatchedAt ||
+          order.fulfilmentStage !== 'not_started'
+        )
+          throw new CommandError(409, 'Direct cancellation is unavailable');
+        const cancelledAt = new Date().toISOString();
+        if (order.cancellationWindowExpiresAt <= cancelledAt)
+          throw new CommandError(409, 'Cancellation window has expired');
+        await adjustRevenue(tx, order, 'remove');
+        tx.update(ref, {
+          cancelledAt,
+          updatedAt: cancelledAt,
+          version: order.version + 1,
+          ...orderIndex({ ...order, cancelledAt }),
+        });
+        audit(tx, order, 'retailer_cancelled', null);
+        const notice = {
+          type: 'order_status' as const,
+          relatedEntityId: order.id,
+          title: 'Order cancelled',
+          message: 'The retailer cancelled this order.',
+        };
+        notifyUser(tx, order.tenantId, tenant.adminId, notice);
+        if (tenant.adminId !== order.createdByUserId)
+          notifyUser(tx, order.tenantId, order.createdByUserId, notice);
+        return { success: true };
+      },
+    );
   });
 }

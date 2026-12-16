@@ -31,6 +31,10 @@ try {
 
 // ── Mocks ───────────────────────────────────────────────────────────────────
 
+jest.mock("expo-crypto", () => ({
+  randomUUID: require("node:crypto").randomUUID,
+}));
+
 // react-native-safe-area-context
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }),

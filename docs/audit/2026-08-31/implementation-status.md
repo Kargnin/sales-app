@@ -2,10 +2,21 @@
 
 ## Current status — 17 December 2026
 
-**FND-05 passed. FND-06 awaits CI.** Start FND-07 after Client, Server and Shared CI pass. See the [execution plan](./final-implementation-plan.md).
+**FND-06 passed. FND-07 awaits CI.** Complete the [FND-07 gate](./admin-first-backlog.md#fnd-07--standardize-bounded-collection-queries-and-idempotent-commands) before FND-08.
+
+### FND-07 — Pagination, retries and read caching
+
+- **Lists.** Six [API lists](../../../server/README.md#bounded-list-reads) use scoped cursors, stable ordering and at most 100 results per page. All 45 hosted composite indexes reported `READY`. The field overrides for `visitPhotos.cleanupAfter` were verified. Hosted query and access checks remain at REL-01.
+- **Writes.** [Transactional receipts](../../../server/src/db/commands.ts) prevent repeated effects for the same submission. [Shop, Product and Team forms](../../../client/src/hooks/useCommand.ts) share an in-flight request across duplicate taps. After an uncertain result, explicitly resubmit unchanged details from the same mounted form. Editing, remounting, signing out or restarting can create a new attempt. Check the current record before submitting again in those cases. No offline queue or automatic replay.
+- **Reads.** The in-memory cache uses Tenant and User keys. It trims idle, unused entries toward 32 queries, while preserving active views and requests. Product press or focus can start one authorized Firebase detail read. Active queries revalidate on reconnect.
+- **Independent verification.** Engineering review and clean local QA passed. All 525 tests ran across 50 suites with no skips, including 294 Server, 85 Shared and 146 Client tests. Typecheck, build, compiled checks, storage checks and exports passed.
+- **Compiled API.** After discarding the first responses for Product, Order and Payment creation, QA signed in again and retried each command with its original submission ID. Each produced one business effect. A cursor walk returned all 527 Products across 106 pages with no duplicates or omissions. This API test retained the IDs explicitly. The app does not persist attempts across sign-in.
+- **Android emulator.** The Pixel 7 API 34 test discarded the successful Product creation response. The form retained the name and ₹99.50 price. No automatic retry occurred. Explicit retry reused the submission ID and opened the original Product. Firestore held one Product, one active projection and one receipt.
+- **Pending.** Verify Client, Server and Shared CI before FND-08. Physical Android acceptance remains at SAL-09.
 
 ### FND-06 — Private Visit photos
 
+- **CI.** Client, Server and Shared passed [CI at `0a5bb8c`](https://github.com/Kargnin/sales-app/actions/runs/49928965835).
 - **Storage.** Firestore owns metadata and Visit links. The API stores validated JPEGs in a private S3-compatible object store under [DEC-043](./decision-log.md#dec-043--private-visit-photo-storage). Unattached uploads expire after 24 hours. A 24-hour marker prevents a delayed upload or retry from restoring a discarded draft. Independent retests confirmed HTTP 409, no surviving objects and no attachment in both cancellation races.
 - **Local verification.** All 482 tests passed across 47 suites without skips, including 277 Server, 71 Shared and 134 Client tests. Typecheck, server build, compiled health and shutdown, Android and web exports passed.
 - **Object storage.** Independent checks with synthetic photos covered the compiled API and local S3Mock and RustFS storage, retrieval after restarts and verified removal. An anonymous RustFS object request returned HTTP 403. S3Mock alone does not test access controls. See the [reproduction steps](../../../server/README.md#private-visit-photos).
@@ -19,7 +30,7 @@
 - **Independent verification.** A clean install passed 450 distinct tests across 44 suites without skips. These include 260 Server, 64 Shared and 126 Client tests. Workspace typecheck, server build, compiled health and shutdown, Android and web exports passed. The [controlled provider tests](../../onboarding-gotchas.md#verify-without-live-credentials) substitute the external OAuth responses. They exercise registration, provider recovery, invitation consumption, session revocation and Firebase emulator access.
 - **Android emulator.** On a disposable Pixel 7 running API 34, the system browser returned controlled Google GET and Apple form POST callbacks. Cancellation, signup with a synthetic identity, Team, a ₹85.50 Product via the Firebase JavaScript SDK against emulators, SecureStore recovery after restart, sign-outs and wrong-role denial passed.
 - **Regression checks.** A stale browser tab received HTTP 401 on registration and sign-out after a verified account change. The new account retained its session. A directly added Salesman occupied a plan seat while awaiting activation. The compiled API reported zero active Salesmen before sign-in, one after verification and zero after deactivation.
-- **Hosted status.** Firebase project `bmstudio-sales-app` uses Spark in Mumbai. Its Web app and custom-token backend were initialized and 16 indexes were ready at the time of this check. Hosted Firestore still denies direct client reads. Keep those reads disabled until the REL-01 provider checks. No live OAuth, hosted Product read, store submission or physical-device acceptance is claimed.
+- **Hosted status.** Firebase project `bmstudio-sales-app` uses Spark in Mumbai. Its Web app and custom-token backend were initialized and 16 indexes were ready at FND-05. See FND-07 for the updated count. Hosted Firestore still denies direct client reads. Keep those reads disabled until the REL-01 provider checks. No live OAuth, hosted Product read, store submission or physical-device acceptance is claimed.
 - **Release work.** Verify Google credentials and provider configuration, Apple credentials and HTTPS callbacks, signed app IDs and the `bmstudiosales` callback scheme. Rebuild installations using the previous app ID. Review and remediate dependency findings before release. After the Express dependency updates, `npm audit --omit=dev` still reported 38 findings, including four critical. Retest after remediation. Verify hosted session issuance and revocation and deployed read rules before release.
 
 ### FND-04 — Authorization and route guards

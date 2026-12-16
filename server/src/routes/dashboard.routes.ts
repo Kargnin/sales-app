@@ -2,6 +2,7 @@ import { dashboardMetricsSchema, hasPermission } from '@sales-app/shared';
 import { Router } from 'express';
 import { memberships, shops, tenantRef } from '../db/schema.js';
 import { authenticate, authorize } from '../middleware/index.js';
+import { revenueRef } from '../services/order.service.js';
 
 const router = Router();
 router.use(authenticate);
@@ -9,7 +10,7 @@ router.use(authenticate);
 router.get('/metrics', authorize('dashboard:read'), async (req, res) => {
   const { tenantId, sub, role } = req.user!;
   const tenant = tenantRef(tenantId);
-  let orders = tenant.collection('orders').where('cancelledAt', '==', null);
+  const readAll = hasPermission(role, 'dashboard:read-all');
   let visits = tenant
     .collection('visits')
     .where('reviewStatus', 'in', ['auto_verified', 'admin_accepted']);
@@ -21,27 +22,20 @@ router.get('/metrics', authorize('dashboard:read'), async (req, res) => {
     .where('role', '==', 'salesman')
     .where('status', '==', 'active')
     .where('pendingActivation', '==', false);
-  if (!hasPermission(role, 'dashboard:read-all')) {
-    orders = orders.where('createdByUserId', '==', sub);
+  if (!readAll) {
     visits = visits.where('salesmanId', '==', sub);
     pending = pending.where('registeredByUserId', '==', sub);
     salesmen = salesmen.where('id', '==', sub);
   }
-  const [active, team, queue, accepted] = await Promise.all([
-    orders.select('totalAmount').get(),
+  const [revenue, team, queue, accepted] = await Promise.all([
+    revenueRef(tenantId, readAll ? undefined : sub).get(),
     salesmen.count().get(),
     pending.count().get(),
     visits.count().get(),
   ]);
-  // Firestore numeric aggregates cannot guarantee exact decimal money.
-  const paise = active.docs.reduce(
-    (sum, doc) => sum + BigInt(doc.get('totalAmount').replace('.', '')),
-    0n,
-  );
   res.json(
     dashboardMetricsSchema.parse({
-      totalRevenue:
-        String(paise / 100n) + '.' + String(paise % 100n).padStart(2, '0'),
+      totalRevenue: revenue.exists ? revenue.get('total') : '0.00',
       activeSalesmen: team.data().count,
       pendingApprovals: queue.data().count,
       totalVisits: accepted.data().count,

@@ -14,6 +14,7 @@ import { View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
+import { observeReadLifecycle } from "../src/lib/readLifecycle";
 import { queryClient } from "../src/lib/queryClient";
 import { observeWebSession, useAuthStore } from "../src/stores/authStore";
 import { Button } from "../src/components/ui/button";
@@ -46,6 +47,7 @@ function SessionNavigator() {
     void hydrate();
   }, [hydrate]);
   useEffect(observeWebSession, []);
+  useEffect(observeReadLifecycle, []);
 
   if (!fontsLoaded || status === "loading") return <CheckingSession />;
 

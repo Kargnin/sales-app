@@ -1,13 +1,32 @@
-import { render, screen, userEvent } from "@testing-library/react-native";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  userEvent,
+  waitFor,
+} from "@testing-library/react-native";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
-import type { Product, OrderListItem } from "@sales-app/shared";
+import {
+  createProductCommandSchema,
+  updateProductCommandSchema,
+  type Product,
+  type OrderListItem,
+} from "@sales-app/shared";
 import ProductCatalogScreen from "../../../app/(admin)/products";
 import ProductDetailScreen from "../../../app/(admin)/products/[id]";
 import OrdersScreen from "../../../app/(admin)/orders";
 import { ProductForm } from "../../features/products/ProductForm";
+import {
+  useSaveProduct,
+  usePrefetchProduct,
+} from "../../hooks/queries/useProduct";
+import { queryClient } from "../../lib/queryClient";
 import { MetricsGrid } from "../../features/dashboard/metrics-grid";
 import { useAuthStore } from "../../stores/authStore";
+import { useOrders } from "../../hooks/queries/useOrders";
 import { readProductSnapshot } from "../../lib/firebaseReads";
 
 jest.mock("expo-router", () => ({
@@ -40,12 +59,19 @@ const product: Product = {
   archivedAt: null,
   archivedByUserId: null,
 };
-const pagination = { currentPage: 1, totalPages: 1, limit: 10, totalCount: 1 };
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { retry: false, gcTime: Infinity },
-    mutations: { gcTime: Infinity },
-  },
+const cursor = "c".repeat(80);
+const pagination = {
+  nextCursor: null,
+  currentPage: 1,
+  totalPages: 1,
+  limit: 10,
+  totalCount: 1,
+};
+// Keep the app's cache and auth cleanup, without real five-minute test timers.
+const defaults = queryClient.getDefaultOptions();
+queryClient.setDefaultOptions({
+  queries: { ...defaults.queries, gcTime: Infinity },
+  mutations: { ...defaults.mutations, gcTime: Infinity },
 });
 const fetchMock = jest.fn();
 const originalFetch = globalThis.fetch;
@@ -68,14 +94,57 @@ beforeEach(async () => {
 });
 afterEach(() => {
   queryClient.clear();
+  onlineManager.setOnline(true);
+  jest.mocked(readProductSnapshot).mockReset();
   fetchMock.mockReset();
+  jest.useRealTimers();
   jest.restoreAllMocks();
   globalThis.fetch = originalFetch;
+});
+
+it("coalesces rapid saves, starts a fresh command after acknowledgement and never queues writes", async () => {
+  jest.useFakeTimers();
+  const { result } = await renderHook(() => useSaveProduct(), {
+    wrapper: Wrapper,
+  });
+  const values = { name: product.name, sellingPrice: product.sellingPrice };
+  const save = () => result.current.mutateAsync(values);
+  respond(product, 201);
+  await act(async () => {
+    expect(await Promise.all([save(), save()])).toEqual([product, product]);
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  onlineManager.setOnline(false);
+  await act(async () => {
+    await expect(save()).rejects.toThrow(/connection/i);
+  });
+  onlineManager.setOnline(true);
+  await queryClient.resumePausedMutations();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  respond(product, 201);
+  await act(async () => {
+    await save();
+  });
+  const ids = fetchMock.mock.calls.map(
+    ([, config]) =>
+      createProductCommandSchema.parse(JSON.parse(config.body)).submissionId,
+  );
+  expect(new Set(ids).size).toBe(2);
+  await act(() => jest.runOnlyPendingTimersAsync());
 });
 
 it("keeps the draft and field errors until a valid product receipt arrives", async () => {
   const user = userEvent.setup();
   const saved = jest.fn();
+  const listKey = [
+    admin.tenantId,
+    admin.id,
+    "products",
+    { page: 1, search: "" },
+  ];
+  const unrelated = [admin.tenantId, admin.id, "shops", { page: 1 }];
+  queryClient.setQueryData(listKey, { products: [], pagination });
+  queryClient.setQueryData(unrelated, { shops: [], pagination });
   respond(
     {
       error: "Invalid product",
@@ -110,14 +179,22 @@ it("keeps the draft and field errors until a valid product receipt arrives", asy
     "https://api.test/api/products",
     expect.objectContaining({
       method: "POST",
-      body: JSON.stringify({ name: "Soap", sellingPrice: "25.50" }),
     }),
   );
+  const first = createProductCommandSchema.parse(
+    JSON.parse(fetchMock.mock.calls[0][1].body),
+  );
+  expect(first).toMatchObject({ name: "Soap", sellingPrice: "25.50" });
   await user.press(submit);
-  expect(await screen.findByText("Invalid server response.")).toBeOnTheScreen();
+  expect(
+    await screen.findByText(/Couldn’t confirm the result/),
+  ).toBeOnTheScreen();
   expect(saved).not.toHaveBeenCalled();
   await user.press(submit);
   expect(saved).toHaveBeenCalledWith(product);
+  expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(unrelated)?.isInvalidated).toBe(false);
+  expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual(first);
   expect(
     queryClient.getQueryData([
       admin.tenantId,
@@ -151,13 +228,18 @@ it("sends the original version, preserves edits on conflict and refreshes the de
     `https://api.test/api/products/${product.id}`,
     expect.objectContaining({
       method: "PATCH",
-      body: JSON.stringify({
-        name: product.name,
-        sellingPrice: "29.00",
-        expectedVersion: 3,
-      }),
+      body: expect.any(String),
     }),
   );
+  expect(
+    updateProductCommandSchema.parse(
+      JSON.parse(fetchMock.mock.calls[0][1].body),
+    ),
+  ).toMatchObject({
+    name: product.name,
+    sellingPrice: "29.00",
+    expectedVersion: 3,
+  });
   await user.press(screen.getByRole("button", { name: "Cancel" }));
   await user.press(screen.getByRole("button", { name: "Discard Changes" }));
   expect(await screen.findByText("₹26.00")).toBeOnTheScreen();
@@ -167,7 +249,12 @@ it("uses the server’s pagination and resets to page one on a new product searc
   const user = userEvent.setup();
   respond({
     products: [product],
-    pagination: { ...pagination, totalPages: 2, totalCount: 11 },
+    pagination: {
+      ...pagination,
+      totalPages: 2,
+      totalCount: 11,
+      nextCursor: cursor,
+    },
   });
   respond({
     products: [{ ...product, name: "Soap XL" }],
@@ -189,9 +276,15 @@ it("uses the server’s pagination and resets to page one on a new product searc
   await user.press(screen.getByRole("button", { name: "Next" }));
   expect(await screen.findByText("Soap XL")).toBeOnTheScreen();
   expect(fetchMock).toHaveBeenLastCalledWith(
-    "https://api.test/api/products?page=2&limit=10",
+    `https://api.test/api/products?cursor=${cursor}&limit=10`,
     expect.anything(),
   );
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  await user.press(screen.getByRole("button", { name: "Previous" }));
+  expect(await screen.findByText("Soap")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByText("Soap XL")).toBeOnTheScreen();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
   await user.type(screen.getByLabelText("Search products by name"), "A&B");
   expect(
     await screen.findByText("No products start with that name."),
@@ -247,4 +340,159 @@ it("rejects order lists containing a private link before rendering any rows", as
   await user.press(retry);
   expect(await screen.findByText(order.shopName)).toBeOnTheScreen();
   expect(screen.getByText("₹25.50")).toBeOnTheScreen();
+});
+
+it("warms only the selected Product and reuses that SDK read on navigation", async () => {
+  respond({
+    products: [product, { ...product, id: admin.id, name: "Soap XL" }],
+    pagination,
+  });
+  jest.mocked(useLocalSearchParams).mockReturnValue({ id: product.id });
+  jest
+    .mocked(readProductSnapshot)
+    .mockResolvedValueOnce({ id: product.id, data: () => product });
+  await render(<ProductCatalogScreen />, { wrapper: Wrapper });
+  const row = await screen.findByRole("button", { name: "Soap, ₹25.50" });
+  expect(readProductSnapshot).not.toHaveBeenCalled();
+  await fireEvent(row, "pressIn");
+  expect(readProductSnapshot).toHaveBeenCalledWith(admin, product.id);
+  await screen.rerender(<ProductDetailScreen />);
+  expect(await screen.findByText("₹25.50")).toBeOnTheScreen();
+  expect(readProductSnapshot).toHaveBeenCalledTimes(1);
+});
+
+it("skips offline and foreign products, limits concurrent prefetch, and discards a late result after account change", async () => {
+  let release!: () => void;
+  jest.mocked(readProductSnapshot).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ id: product.id, data: () => product });
+      }),
+  );
+  const hook = await renderHook(usePrefetchProduct, { wrapper: Wrapper });
+  const prefetch = hook.result.current;
+  onlineManager.setOnline(false);
+  prefetch(product);
+  onlineManager.setOnline(true);
+  prefetch({ ...product, tenantId: admin.id });
+  expect(readProductSnapshot).not.toHaveBeenCalled();
+  prefetch(product);
+  prefetch({ ...product, id: admin.id });
+  expect(readProductSnapshot).toHaveBeenCalledTimes(1);
+  await hook.unmount();
+  respond({ ...admin, id: product.id, tenantId: admin.id });
+  await useAuthStore.getState().login("google");
+  release();
+  prefetch(product);
+  expect(readProductSnapshot).toHaveBeenCalledTimes(1);
+  expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+});
+
+it("keeps an old catalog on a network error and refreshes it on retry", async () => {
+  const user = userEvent.setup();
+  queryClient.setQueryData(
+    [admin.tenantId, admin.id, "products", { page: 1, search: "" }],
+    { products: [product], pagination },
+    { updatedAt: Date.now() - 61_000 },
+  );
+  fetchMock.mockRejectedValueOnce(new TypeError("Offline"));
+  respond({ products: [{ ...product, name: "Soap XL" }], pagination });
+  await render(<ProductCatalogScreen />, { wrapper: Wrapper });
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Showing saved products/,
+  );
+  expect(screen.getByText("Soap")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("Soap XL")).toBeOnTheScreen();
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+});
+
+it("preserves status, date and search filters when continuing Orders by cursor", async () => {
+  respond({ orders: [], pagination });
+  const hook = await renderHook(
+    () =>
+      useOrders({
+        cursor,
+        limit: 5,
+        status: "pending_collection",
+        from: "2026-12-01T00:00:00Z",
+        until: "2026-12-02T00:00:00Z",
+        search: " A&B ",
+      }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+  const query = new URL(fetchMock.mock.calls[0][0]).searchParams;
+  expect(Object.fromEntries(query.entries())).toEqual({
+    cursor,
+    limit: "5",
+    status: "pending_collection",
+    from: "2026-12-01T00:00:00.000Z",
+    until: "2026-12-02T00:00:00.000Z",
+    search: "A&B",
+  });
+});
+
+it("removes cached Product details and actions after a confirmed denial", async () => {
+  jest.mocked(useLocalSearchParams).mockReturnValue({ id: product.id });
+  const key = [admin.tenantId, admin.id, "products", product.id];
+  queryClient.setQueryData(key, product, { updatedAt: Date.now() - 61_000 });
+  jest.mocked(readProductSnapshot).mockResolvedValueOnce(null);
+  await render(<ProductDetailScreen />, { wrapper: Wrapper });
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This product is no longer available.",
+  );
+  expect(screen.queryByText(product.name)).not.toBeOnTheScreen();
+  expect(
+    screen.queryByRole("button", { name: "Edit Product" }),
+  ).not.toBeOnTheScreen();
+  expect(queryClient.getQueryData(key)).toBeNull();
+});
+
+it("can go back to the warm page if a continuation fails", async () => {
+  const user = userEvent.setup();
+  respond({
+    products: [product],
+    pagination: {
+      ...pagination,
+      totalPages: 2,
+      totalCount: 11,
+      nextCursor: cursor,
+    },
+  });
+  fetchMock.mockRejectedValueOnce(new TypeError("Offline"));
+  await render(<ProductCatalogScreen />, { wrapper: Wrapper });
+  await user.press(await screen.findByRole("button", { name: "Next" }));
+  await user.press(
+    await screen.findByRole("button", { name: "Back to results" }),
+  );
+  expect(await screen.findByText("Soap")).toBeOnTheScreen();
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it("retains edits through a temporary outage but closes the form when access is denied", async () => {
+  const user = userEvent.setup();
+  jest.mocked(useLocalSearchParams).mockReturnValue({ id: product.id });
+  const key = [admin.tenantId, admin.id, "products", product.id];
+  queryClient.setQueryData(key, product);
+  jest
+    .mocked(readProductSnapshot)
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ id: product.id, data: () => product });
+  await render(<ProductDetailScreen />, { wrapper: Wrapper });
+  await user.press(screen.getByRole("button", { name: "Edit Product" }));
+  await user.type(screen.getByLabelText("Product name"), " XL");
+  await act(() => queryClient.invalidateQueries({ queryKey: key }));
+  expect(screen.getByLabelText("Product name")).toHaveDisplayValue("Soap XL");
+  await act(() => queryClient.invalidateQueries({ queryKey: key }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This product is no longer available.",
+  );
+  expect(screen.queryByLabelText("Product name")).not.toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Retry" }));
+  expect(
+    await screen.findByRole("button", { name: "Edit Product" }),
+  ).toBeOnTheScreen();
 });

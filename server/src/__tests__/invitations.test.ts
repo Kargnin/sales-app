@@ -21,11 +21,20 @@ const nextEmail = () => randomUUID() + '@example.org';
 const post = (cookie: string, path: string, input: object) =>
   request(app).post(path).set('Cookie', cookie).send(input);
 const grant = (admin: Actor, email: string) =>
-  post(admin.cookie, '/api/users/generate-invite', { email });
+  post(admin.cookie, '/api/users/generate-invite', {
+    submissionId: randomUUID(),
+    email,
+  });
 const direct = (admin: Actor, email: string) =>
-  post(admin.cookie, '/api/users', { email, username: randomUUID() });
+  post(admin.cookie, '/api/users', {
+    submissionId: randomUUID(),
+    email,
+    username: randomUUID(),
+  });
 const manage = (actor: Actor, id: string, action: 'resend' | 'revoke') =>
-  post(actor.cookie, '/api/users/invites/' + id + '/' + action, {});
+  post(actor.cookie, '/api/users/invites/' + id + '/' + action, {
+    submissionId: randomUUID(),
+  });
 const changeStatus = (
   admin: Actor,
   id: string,
@@ -34,7 +43,7 @@ const changeStatus = (
   request(app)
     .patch('/api/users/' + id)
     .set('Cookie', admin.cookie)
-    .send({ status });
+    .send({ submissionId: randomUUID(), status });
 const accept = (cookie: string, token: string) =>
   post(cookie, '/auth/register-salesman', { token, username: randomUUID() });
 const tokenFrom = (inviteUrl: string) => new URL(inviteUrl).hash.slice(1);
@@ -54,6 +63,78 @@ async function team(admin: Actor) {
 }
 
 describe('Verified Salesman invitations', () => {
+  it('reconstructs the same current link on retry without storing a bearer token or consuming another seat', async () => {
+    const admin = await registerAdmin();
+    const tenant = tenantRef(admin.tenantId);
+    const input = { email: nextEmail(), submissionId: randomUUID() };
+    const create = () =>
+      post(admin.cookie, '/api/users/generate-invite', input);
+    const [{ body: issued }, retry] = await Promise.all([
+      create().expect(200),
+      create().expect(200),
+    ]);
+    expect(retry.body).toEqual(issued);
+    await post(admin.cookie, '/api/users/generate-invite', {
+      ...input,
+      email: nextEmail(),
+    }).expect(409);
+    const path = '/api/users/invites/' + issued.id;
+    const replacement = { submissionId: randomUUID() };
+    const resend = () => post(admin.cookie, path + '/resend', replacement);
+    const { body: second } = await resend().expect(200);
+    expect(second.inviteUrl).not.toBe(issued.inviteUrl);
+    await resend().expect(200, second);
+    await create().expect(410);
+    expect((await tenant.get()).get('teamVersion')).toBe(2);
+    for (const { submissionId } of [input, replacement]) {
+      const receipt = await tenant
+        .collection('commandReceipts')
+        .doc(submissionId)
+        .get();
+      expect(receipt.get('result')).toEqual({ id: issued.id });
+      const stored = JSON.stringify(receipt.data());
+      expect(stored).not.toContain(input.email);
+      expect(stored).not.toContain(tokenFrom(issued.inviteUrl));
+      expect(stored).not.toContain(tokenFrom(second.inviteUrl));
+    }
+    const removal = { submissionId: randomUUID() };
+    const revoke = () => post(admin.cookie, path + '/revoke', removal);
+    await revoke().expect(200, { success: true });
+    await revoke().expect(200, { success: true });
+    await resend().expect(404);
+    expect((await team(admin)).invitations).toEqual([]);
+  });
+
+  it('does not recreate a member or repeat an old deactivation after access was restored', async () => {
+    const admin = await registerAdmin();
+    const input = {
+      email: nextEmail(),
+      username: randomUUID(),
+      submissionId: randomUUID(),
+    };
+    const create = () => post(admin.cookie, '/api/users', input);
+    const { body: member } = await create().expect(201);
+    await create().expect(201, member);
+    const edit = { submissionId: randomUUID(), status: 'inactive' };
+    const patch = (body: object) =>
+      request(app)
+        .patch('/api/users/' + member.id)
+        .set('Cookie', admin.cookie)
+        .send(body);
+    const { body: inactive } = await patch(edit).expect(200);
+    await patch(edit).expect(200, inactive);
+    await patch({ ...edit, status: 'active' }).expect(409);
+    await changeStatus(admin, member.id, 'active').expect(200);
+    const cookie = await signIn(member.email);
+    const me = () => request(app).get('/api/users/me').set('Cookie', cookie);
+    await me().expect(200);
+    const restored = { ...member, pendingActivation: false };
+    await patch(edit).expect(200, restored);
+    await create().expect(201, restored);
+    await me().expect(200);
+    expect((await team(admin)).salesmen).toEqual([restored]);
+  });
+
   it('keeps only a digest, binds the recipient and consumes the link exactly once under contention', async () => {
     const admin = await registerAdmin();
     const email = nextEmail();
@@ -110,6 +191,11 @@ describe('Verified Salesman invitations', () => {
     expect((await team(admin)).invitations).toEqual([]);
     await post(cookie, '/auth/verify-invite', { token }).expect(410);
     await accept(cookie, token).expect(410);
+    // A lost acknowledgement is reconciled through the verified membership.
+    await request(app)
+      .get('/api/users/me')
+      .set('Cookie', cookie)
+      .expect(200, member);
     await grant(admin, email).expect(409);
   });
 
@@ -125,6 +211,7 @@ describe('Verified Salesman invitations', () => {
       await manage(outsider, id, action).expect(404);
       await manage(seller, id, action).expect(403);
       await post(admin.cookie, '/api/users/invites/' + id + '/' + action, {
+        submissionId: randomUUID(),
         email: outsider.email,
       }).expect(400);
     }

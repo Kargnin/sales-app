@@ -50,7 +50,7 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
     await request(app)
       .patch('/api/users/' + inactive.id)
       .set('Cookie', manager.cookie)
-      .send({ status: 'inactive' })
+      .send({ submissionId: randomUUID(), status: 'inactive' })
       .expect(200);
     await tenantRef(closing.tenantId).update({ status: 'closing' });
 
@@ -84,10 +84,11 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
     await request(app)
       .patch(path + '/' + creator.id)
       .set('Cookie', colleague.cookie)
-      .send({ status: 'inactive' })
+      .send({ submissionId: randomUUID(), status: 'inactive' })
       .expect(403);
     await expect(
       createSalesman(session(colleague, 'salesman'), {
+        submissionId: randomUUID(),
         username: randomUUID(),
         email: randomUUID() + '@example.org',
       }),
@@ -100,7 +101,7 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
       await request(app)
         .patch(path + '/me')
         .set('Cookie', admin.cookie)
-        .send({ phone: null, ...fields })
+        .send({ submissionId: randomUUID(), phone: null, ...fields })
         .expect(400);
     }
     await request(app)
@@ -119,6 +120,7 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
     await get(extra, 'products').expect(401);
     await expect(
       createSalesman(session(extra, 'admin'), {
+        submissionId: randomUUID(),
         username: randomUUID(),
         email: randomUUID() + '@example.org',
       }),
@@ -149,17 +151,23 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
     const foreign = session(outsider, 'admin');
     const path = 'orders/' + order.id;
     const { payment } = await recordPayment(other, order.id, {
+      submissionId: randomUUID(),
       paymentMethod: 'cash',
       amountPaid: '15.00',
       notes: 'Internal note',
     });
     await get(colleague, path).expect(403);
     await correctPayment(owner, order.id, payment.id, {
+      submissionId: randomUUID(),
       effectiveAmount: '12.00',
       reason: 'Private correction',
     });
-    await cancelPublicOrder(publicTokenFrom(order));
+    await cancelPublicOrder({
+      submissionId: randomUUID(),
+      token: publicTokenFrom(order),
+    });
     await recordRefund(other, order.id, {
+      submissionId: randomUUID(),
       amount: '3.00',
       refundMethod: 'cash',
     });
@@ -212,7 +220,10 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
       status: 401,
     });
     await expect(
-      recordPayment(actor, order.id, { paymentMethod: 'cash' }),
+      recordPayment(actor, order.id, {
+        submissionId: randomUUID(),
+        paymentMethod: 'cash',
+      }),
     ).rejects.toMatchObject({ status: 401 });
     expect(
       (await orderDetail(session(manager, 'admin'), order.id)).payments,
@@ -236,7 +247,7 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
     const token = publicTokenFrom(order);
     await request(app)
       .post('/api/orders/public/cancel')
-      .send({ token, ...changes })
+      .send({ submissionId: randomUUID(), token, ...changes })
       .expect(400);
     await request(app)
       .patch('/api/orders/public/' + token)

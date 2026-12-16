@@ -34,8 +34,10 @@ interface AuthStore {
 
 let generation = 0;
 let logoutPending: { userId?: string } | null = null;
+let registration: { owner: number; pending?: Promise<void> } | null = null;
 
 function clearPrivateData() {
+  registration = null;
   queryClient.clear();
   clearVisitPhotoCache();
   useUIStore.getState().closeDrawer();
@@ -127,20 +129,69 @@ async function loadIdentity(attempt: number, signingIn: boolean) {
   }
 }
 
-async function register(
+// A verified identity has at most one membership. If the registration
+// acknowledgement was lost, read it before sending another explicit attempt.
+async function existingMembership(userId: string) {
+  try {
+    return await requestJson("/api/users/me", userSchema, {}, userId);
+  } catch (error) {
+    if (error instanceof ApiError && error.membership?.identityId === userId)
+      return null;
+    throw error;
+  }
+}
+
+function register(
   endpoint: string,
   body: RegisterBusinessInput | RegisterSalesmanInput,
 ) {
-  const user = await withSession((userId) =>
-    requestJson(endpoint, userSchema, { method: "POST", body }, userId),
+  const owner = generation;
+  const retry = registration?.owner === owner;
+  if (retry && registration?.pending) return registration.pending;
+  const pending = withSession(async (userId) => {
+    if (retry) {
+      const existing = await existingMembership(userId);
+      if (existing) return existing;
+      if (owner !== generation) throw accountChanged();
+    }
+    try {
+      return await requestJson(
+        endpoint,
+        userSchema,
+        { method: "POST", body },
+        userId,
+      );
+    } catch (error) {
+      // The original transaction could finish between the check and the POST.
+      if (
+        error instanceof ApiError &&
+        (error.status === 409 || error.status === 410)
+      ) {
+        const existing = await existingMembership(userId);
+        if (existing) return existing;
+      }
+      throw error;
+    }
+  }).then(
+    (user) => {
+      registration = null;
+      generation++;
+      useAuthStore.setState({
+        status: "signedIn",
+        user,
+        identityId: null,
+        authError: null,
+      });
+    },
+    (error) => {
+      if (owner === generation)
+        registration =
+          error instanceof ApiError && error.status < 500 ? null : { owner };
+      throw error;
+    },
   );
-  generation++;
-  useAuthStore.setState({
-    status: "signedIn",
-    user,
-    identityId: null,
-    authError: null,
-  });
+  registration = { owner, pending };
+  return pending;
 }
 
 export const useAuthStore = create<AuthStore>((set, get) => ({

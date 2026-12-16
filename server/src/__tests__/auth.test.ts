@@ -59,6 +59,14 @@ describe.each(['google', 'apple'] as const)(
         tenantName: details.businessName,
       });
       expect((await profile(cookie).expect(200)).body).toEqual(user);
+      // Retrying signup cannot create a second business. Hydration recovers
+      // the original membership even if the first acknowledgement was lost.
+      await request(app)
+        .post('/auth/register')
+        .set('Cookie', cookie)
+        .send(details)
+        .expect(409);
+      await profile(cookie).expect(200, user);
       await signOut(cookie);
       await profile(cookie).expect(401);
       const restored = await signIn(email, provider);
@@ -124,6 +132,25 @@ describe.each(['google', 'apple'] as const)(
 );
 
 describe('Identity and session boundaries', () => {
+  it('does not reapply an old profile edit or recover a phone number after removal', async () => {
+    const admin = await registerAdmin();
+    const edit = { submissionId: randomUUID(), phone: '9999999991' };
+    const patch = (input: object) =>
+      request(app)
+        .patch('/api/users/me')
+        .set('Cookie', admin.cookie)
+        .send(input);
+    const { body } = await patch(edit).expect(200);
+    expect(body.phone).toBe(edit.phone);
+    await patch({ ...edit, phone: null }).expect(409);
+    const cleared = await patch({
+      submissionId: randomUUID(),
+      phone: null,
+    }).expect(200);
+    await patch(edit).expect(200, cleared.body);
+    await profile(admin.cookie).expect(200, cleared.body);
+  });
+
   it('binds onboarding and sign-out to the identity that opened an unregistered tab', async () => {
     const previousCookie = await signIn(address());
     const activeCookie = await signIn(address());
@@ -204,7 +231,7 @@ describe('Identity and session boundaries', () => {
     await request(app)
       .patch('/api/users/me')
       .set(stale)
-      .send({ phone: '9999999991' })
+      .send({ submissionId: randomUUID(), phone: '9999999991' })
       .expect(401);
     await request(app)
       .post('/auth/firebase-token')
@@ -338,7 +365,12 @@ describe('Team isolation', () => {
     const created = await request(app)
       .post('/api/users')
       .set('Cookie', admin.cookie)
-      .send({ username, email, phone: '8888888888' })
+      .send({
+        submissionId: randomUUID(),
+        username,
+        email,
+        phone: '8888888888',
+      })
       .expect(201);
     expect(created.body).toMatchObject({
       username,
@@ -362,7 +394,11 @@ describe('Team isolation', () => {
     await request(app)
       .post('/api/users')
       .set('Cookie', cookie)
-      .send({ username: randomUUID(), email: address() })
+      .send({
+        submissionId: randomUUID(),
+        username: randomUUID(),
+        email: address(),
+      })
       .expect(403);
   });
 
@@ -381,7 +417,7 @@ describe('Team isolation', () => {
     await request(app)
       .patch('/api/users/' + salesman.id)
       .set('Cookie', outsider.cookie)
-      .send({ status: 'inactive' })
+      .send({ submissionId: randomUUID(), status: 'inactive' })
       .expect(404);
     await profile(salesman.cookie).expect(200);
   });

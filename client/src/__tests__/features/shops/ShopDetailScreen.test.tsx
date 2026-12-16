@@ -3,17 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Platform } from "react-native";
 import AllShopsScreen from "../../../../app/(admin)/shops/index";
 import ShopDetailScreen from "../../../../app/(admin)/shops/[id]";
-import { store } from "../../../test/shop-fixtures";
+import { shopAdmin, store } from "../../../test/shop-fixtures";
+import { useAuthStore } from "../../../stores/authStore";
 
 jest.mock("../../../lib/constants", () => ({
   API_BASE_URL: "https://api.test",
-}));
-jest.mock("../../../stores/authStore", () => ({
-  withSession: (send: () => Promise<unknown>) => send(),
-  useAuthStore: (selector: (state: unknown) => unknown) =>
-    selector({
-      user: { role: "admin", id: "admin", tenantId: "business" },
-    }),
 }));
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "4939da4d-19eb-45c1-be3a-fdb311874194" }),
@@ -32,9 +26,10 @@ const fetchMock = jest.fn();
 const originalFetch = globalThis.fetch;
 const response = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status });
-const detailKey = ["business", "admin", "shops", store.id];
+const detailKey = [shopAdmin.tenantId, shopAdmin.id, "shops", store.id];
 
 beforeEach(() => {
+  useAuthStore.setState({ status: "signedIn", user: shopAdmin });
   globalThis.fetch = fetchMock;
   fetchMock.mockResolvedValueOnce(response(store));
 });
@@ -86,6 +81,7 @@ it("clears an address without replacing location and keeps the receipt if refres
   expect(screen.queryByText("12 Market Road")).not.toBeOnTheScreen();
   expect(fetchMock.mock.calls[1][1].method).toBe("PATCH");
   expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    submissionId: expect.any(String),
     expectedVersion: 3,
     addressLine: null,
   });
@@ -95,7 +91,12 @@ it("replaces location only with a complete proposal and preserves the draft on c
   await renderShop();
   const user = userEvent.setup();
   fetchMock
-    .mockResolvedValueOnce(response({ error: "Shop has changed" }, 409))
+    .mockResolvedValueOnce(
+      response(
+        { error: "Shop has changed", current: { ...store, version: 4 } },
+        409,
+      ),
+    )
     .mockResolvedValueOnce(response({ ...store, version: 4 }));
   await user.press(screen.getByRole("button", { name: "Edit shop" }));
   await user.press(screen.getByRole("button", { name: "Replace location" }));
@@ -107,6 +108,7 @@ it("replaces location only with a complete proposal and preserves the draft on c
   expect(await screen.findByText(/This shop has changed/)).toBeOnTheScreen();
   expect(screen.getByLabelText("Latitude")).toHaveDisplayValue("19");
   expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    submissionId: expect.any(String),
     expectedVersion: 3,
     referenceLocation: { source: "manual", latitude: 19, longitude: 72 },
   });
@@ -157,6 +159,7 @@ describe("Android Maps configuration", () => {
         response({
           shops: [store],
           pagination: {
+            nextCursor: null,
             currentPage: 1,
             totalCount: 1,
             totalPages: 1,

@@ -6,14 +6,17 @@ import { formatCurrency } from "../../lib/format";
 
 interface ProductCardProps {
   product: Product;
+  onIntent: () => void;
   onPress: () => void;
 }
 
-export function ProductCard({ product, onPress }: ProductCardProps) {
+export function ProductCard({ product, onIntent, onPress }: ProductCardProps) {
   const price = formatCurrency(product.sellingPrice);
   return (
     <Pressable
       className="flex-1 p-1.5 active:opacity-70"
+      onPressIn={onIntent}
+      onFocus={onIntent}
       onPress={onPress}
       accessibilityLabel={`${product.name}, ${price}`}
       accessibilityRole="button"

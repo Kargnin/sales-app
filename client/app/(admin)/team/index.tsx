@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../../../src/components/ui/text";
 import { Card } from "../../../src/components/ui/card";
 import { LoadError } from "../../../src/components/shared/LoadError";
+import { useCursorPages } from "../../../src/hooks/useCursorPages";
 import { PageControls } from "../../../src/components/shared/PageControls";
 import { AddSalesman } from "../../../src/features/team/add-salesman";
 import {
@@ -20,9 +21,9 @@ import { useEmployees } from "../../../src/hooks/queries/useEmployees";
 
 export default function TeamScreen() {
   const insets = useSafeAreaInsets();
-  const [page, setPage] = useState(1);
+  const pages = useCursorPages();
   const [issued, setIssued] = useState<InvitationLink>();
-  const { data, isPending, error, refetch } = useEmployees(page);
+  const { data, isPending, error, refetch } = useEmployees(pages.position);
 
   const invitations = data?.invitations.filter(
     (invitation) => invitation.id !== issued?.id,
@@ -69,7 +70,14 @@ export default function TeamScreen() {
               <ActivityIndicator accessibilityLabel="Loading team" />
             )}
             {error && (
-              <LoadError message={error.message} onRetry={() => refetch()} />
+              <LoadError
+                message={
+                  data
+                    ? "Couldn’t refresh the team. Showing saved details."
+                    : error.message
+                }
+                onRetry={() => refetch()}
+              />
             )}
             {data && (
               <>
@@ -108,12 +116,11 @@ export default function TeamScreen() {
                       </Card>
                     );
                   })}
-                  <PageControls
-                    pagination={data.pagination}
-                    onPageChange={setPage}
-                  />
                 </View>
               </>
+            )}
+            {(data || error) && (
+              <PageControls pagination={data?.pagination} pages={pages} />
             )}
           </View>
         </View>

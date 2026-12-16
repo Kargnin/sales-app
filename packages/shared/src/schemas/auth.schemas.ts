@@ -3,7 +3,9 @@ import { UserRole, UserStatus } from '../types/enums';
 import {
   entityIdSchema,
   isoDateSchema,
+  listQuery,
   paginationSchema,
+  submissionSchema,
 } from './common.schemas';
 
 const phone = z
@@ -35,6 +37,10 @@ const registration = z
 // address on the live provider session and never accept an identity or role.
 export const createEmployeeSchema = registration.extend({ email });
 export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
+export const createEmployeeCommandSchema = createEmployeeSchema.extend(
+  submissionSchema.shape,
+);
+export type CreateEmployeeCommand = z.infer<typeof createEmployeeCommandSchema>;
 export const registerBusinessSchema = registration.extend({
   businessName: z
     .string()
@@ -45,7 +51,10 @@ export const registerBusinessSchema = registration.extend({
 export type RegisterBusinessInput = z.infer<typeof registerBusinessSchema>;
 
 export const generateInviteSchema = z.object({ email }).strict();
-export const manageInviteSchema = z.object({}).strict();
+export const generateInviteCommandSchema = generateInviteSchema.extend(
+  submissionSchema.shape,
+);
+export const manageInviteSchema = submissionSchema;
 export const invitationSchema = z
   .object({
     id: entityIdSchema,
@@ -77,16 +86,18 @@ export const registerSalesmanSchema = registration.extend(
 );
 export type RegisterSalesmanInput = z.infer<typeof registerSalesmanSchema>;
 
-export const updateProfileSchema = z
-  .object({ phone: phone.nullable() })
-  .strict();
-export const updateEmployeeSchema = z
-  .object({
+export const updateProfileSchema = submissionSchema.extend({
+  phone: phone.nullable(),
+});
+export const updateEmployeeSchema = submissionSchema
+  .extend({
     status: z.nativeEnum(UserStatus).optional(),
     phone: phone.nullable().optional(),
   })
-  .strict()
-  .refine((value) => Object.keys(value).length > 0, 'Provide an employee edit');
+  .refine(
+    ({ status, phone }) => status !== undefined || phone !== undefined,
+    'Provide an employee edit',
+  );
 export type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>;
 
 export const memberSchema = z
@@ -106,6 +117,10 @@ export type Member = z.infer<typeof memberSchema>;
 export const salesmanSchema = memberSchema.extend({
   role: z.literal(UserRole.SALESMAN),
   pendingActivation: z.boolean(),
+});
+export const teamQuerySchema = listQuery({
+  search: z.string().trim().max(100).optional(),
+  status: z.nativeEnum(UserStatus).optional(),
 });
 export const teamSchema = z
   .object({

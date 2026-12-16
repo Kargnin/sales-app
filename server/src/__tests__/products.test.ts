@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, beforeAll, it, expect } from 'vitest';
 import request from 'supertest';
 import {
@@ -78,9 +79,42 @@ describe('Product catalog', () => {
     await request(app)
       .post(catalog)
       .set('Cookie', admin.cookie)
-      .send({ name: ' SOAP ', sellingPrice: '1' })
+      .send({ submissionId: randomUUID(), name: ' SOAP ', sellingPrice: '1' })
       .expect(409);
     await createProduct(outsider);
+  });
+  it('acknowledges repeated Product writes once and binds edits to their target', async () => {
+    const submissionId = randomUUID();
+    const create = (input: object) =>
+      request(app).post(catalog).set('Cookie', admin.cookie).send(input);
+    const item = { name: 'Extra Soap', sellingPrice: '1.00' };
+    await create(item).expect(400);
+    const { body: product } = await create({ ...item, submissionId }).expect(
+      201,
+    );
+    await create({
+      submissionId,
+      name: ' Extra Soap ',
+      sellingPrice: '1',
+    }).expect(201, product);
+    await create({ submissionId, ...item, sellingPrice: '2' }).expect(409);
+    const edit = {
+      submissionId: randomUUID(),
+      expectedVersion: 1,
+      sellingPrice: '12',
+    };
+    const update = (target: string) =>
+      request(app)
+        .patch(catalog + '/' + target)
+        .set('Cookie', admin.cookie)
+        .send(edit);
+    const { body: updated } = await update(product.id).expect(200);
+    await update(product.id).expect(200, updated);
+    await create({ ...item, submissionId }).expect(201, updated);
+    await update(id).expect(409);
+    expect(
+      (await products(admin.tenantId).doc(product.id).get()).data()?.version,
+    ).toBe(2);
   });
   it('requires authentication', async () => {
     await request(app).get(catalog).expect(401);
@@ -90,12 +124,12 @@ describe('Product catalog', () => {
     await request(app)
       .post(catalog)
       .set('Cookie', salesman.cookie)
-      .send({ name: 'Soap', sellingPrice: '2' })
+      .send({ submissionId: randomUUID(), name: 'Soap', sellingPrice: '2' })
       .expect(403);
     await request(app)
       .patch(catalog + '/' + id)
       .set('Cookie', salesman.cookie)
-      .send({ name: 'Edited', expectedVersion: 1 })
+      .send({ submissionId: randomUUID(), name: 'Edited', expectedVersion: 1 })
       .expect(403);
   });
   it('isolates reads and updates between Tenants', async () => {
@@ -113,7 +147,7 @@ describe('Product catalog', () => {
     await request(app)
       .patch(catalog + '/' + id)
       .set('Cookie', outsider.cookie)
-      .send({ name: 'Changed', expectedVersion: 1 })
+      .send({ submissionId: randomUUID(), name: 'Changed', expectedVersion: 1 })
       .expect(404);
   });
   it.each([
@@ -135,7 +169,12 @@ describe('Product catalog', () => {
     await request(app)
       .post(catalog)
       .set('Cookie', admin.cookie)
-      .send({ name: 'Invalid Product', sellingPrice: '2', ...fields })
+      .send({
+        submissionId: randomUUID(),
+        name: 'Invalid Product',
+        sellingPrice: '2',
+        ...fields,
+      })
       .expect(400);
   });
   it('allows partial edits, preserving creator and rejecting stale versions', async () => {
@@ -144,7 +183,11 @@ describe('Product catalog', () => {
     const result = await request(app)
       .patch(path)
       .set('Cookie', admin.cookie)
-      .send({ name: 'Spare 500 g', expectedVersion: 1 })
+      .send({
+        submissionId: randomUUID(),
+        name: 'Spare 500 g',
+        expectedVersion: 1,
+      })
       .expect(200);
     expect(result.body).toMatchObject({
       name: 'Spare 500 g',
@@ -155,18 +198,22 @@ describe('Product catalog', () => {
     const stale = await request(app)
       .patch(path)
       .set('Cookie', admin.cookie)
-      .send({ sellingPrice: '1.00', expectedVersion: 1 })
+      .send({
+        submissionId: randomUUID(),
+        sellingPrice: '1.00',
+        expectedVersion: 1,
+      })
       .expect(409);
     expect(stale.body.current.version).toBe(2);
     await request(app)
       .patch(path)
       .set('Cookie', admin.cookie)
-      .send({ expectedVersion: 2 })
+      .send({ submissionId: randomUUID(), expectedVersion: 2 })
       .expect(400);
     await request(app)
       .patch(path)
       .set('Cookie', admin.cookie)
-      .send({ name: 'Missing version' })
+      .send({ submissionId: randomUUID(), name: 'Missing version' })
       .expect(400);
   });
   it('never exposes hard delete even before an order exists', async () => {
@@ -187,7 +234,11 @@ describe('Product catalog', () => {
     await request(app)
       .patch(path)
       .set('Cookie', admin.cookie)
-      .send({ expectedVersion: 1, name: 'Restored' })
+      .send({
+        submissionId: randomUUID(),
+        expectedVersion: 1,
+        name: 'Restored',
+      })
       .expect(409);
     await request(app).get(path).set('Cookie', salesman.cookie).expect(404);
     const sales = await request(app)

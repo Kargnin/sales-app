@@ -19,7 +19,7 @@ const reviewLabels = {
 };
 
 export function RecentVisitsList() {
-  const { data, isLoading, error, refetch } = useVisits();
+  const { data, isLoading, error, refetch } = useVisits({ page: 1, limit: 5 });
 
   return (
     <View className="px-4 gap-3">
@@ -38,7 +38,11 @@ export function RecentVisitsList() {
         )}
         {error && (
           <>
-            <Text role="alert">{error.message}</Text>
+            <Text role="alert">
+              {data
+                ? "Couldn’t refresh visits. Showing saved visits."
+                : error.message}
+            </Text>
             <Button variant="secondary" onPress={() => refetch()}>
               Retry
             </Button>

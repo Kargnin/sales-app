@@ -28,7 +28,7 @@ import {
   publicOrder,
   recordPayment,
 } from '../services/order.service.js';
-import { readList } from './paging.js';
+import { inDateRange, readList, searchPrefix } from './paging.js';
 
 const router = Router();
 const publicOrderLimiter = rateLimiter({
@@ -56,8 +56,7 @@ router.post(
   publicOrderLimiter,
   validate(cancelOrderSchema),
   async (req, res) => {
-    await cancelPublicOrder(req.body.token);
-    res.json(successSchema.parse({ success: true }));
+    res.json(successSchema.parse(await cancelPublicOrder(req.body)));
   },
 );
 
@@ -65,21 +64,45 @@ router.use(authenticate, apiOrderLimiter);
 
 async function listOrders(req: Request, res: Response) {
   const { tenantId, role, sub } = req.user!;
-  let query = orders(tenantId).orderBy('createdAt', 'desc');
+  const filters = parseQuery(orderQuerySchema, req);
+  let query = inDateRange(orders(tenantId), 'createdAt', filters);
   if (!hasPermission(role, 'orders:read-all'))
     query = query.where('createdByUserId', '==', sub);
-  const filters = parseQuery(orderQuerySchema, req);
-  const shop = req.params.shopId ?? filters.shopId;
-  if (shop !== undefined) {
-    const id = entityId(shop);
+  if (req.params.shopId !== undefined) {
+    if (filters.shopId && filters.shopId !== req.params.shopId)
+      throw new CommandError(400, 'Conflicting Shop filters');
+    filters.shopId = entityId(req.params.shopId);
+  }
+  if (filters.shopId) {
+    const id = filters.shopId;
     const resource = (await shops(tenantId).doc(id).get()).data();
     if (!resource || !canReadShop(req.user!, resource))
       throw new CommandError(404, 'Shop not found');
     query = query.where('shopId', '==', id);
   }
+  if (filters.status === 'pending_collection')
+    query = query.where('statusKeys', 'array-contains-any', [
+      'unpaid',
+      'partially_paid',
+    ]);
+  else if (filters.status)
+    query = query.where('statusKeys', 'array-contains', filters.status);
+  query = searchPrefix(query, 'shopNameKey', filters.search);
   res.json(
     orderListSchema.parse(
-      await readList(query, filters, 'orders', orderListItem),
+      await readList(
+        query,
+        filters,
+        req.user!,
+        'orders',
+        filters.search
+          ? [
+              ['shopNameKey', 'asc'],
+              ['createdAt', 'desc'],
+            ]
+          : [['createdAt', 'desc']],
+        orderListItem,
+      ),
     ),
   );
 }

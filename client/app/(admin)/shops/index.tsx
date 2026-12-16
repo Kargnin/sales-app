@@ -2,6 +2,10 @@ import { useState } from "react";
 import { View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
+import {
+  useCursorPages,
+  useListSearch,
+} from "../../../src/hooks/useCursorPages";
 import { PageControls } from "../../../src/components/shared/PageControls";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
@@ -17,7 +21,7 @@ import {
   type SortOption,
   type FilterOption,
 } from "../../../src/components/shared/FilterToolbar";
-import type { Shop } from "@sales-app/shared";
+import type { Shop, ShopStatus } from "@sales-app/shared";
 
 const sortOptions: SortOption<Shop>[] = [
   {
@@ -49,31 +53,27 @@ const sortOptions: SortOption<Shop>[] = [
   },
 ];
 
-const filterOptions: FilterOption<Shop>[] = [
-  {
-    key: "approved",
-    label: "Approved",
-    predicate: (s) => s.approvalStatus === "approved",
-  },
-  {
-    key: "pending",
-    label: "Pending Approval",
-    predicate: (s) => s.approvalStatus === "pending_approval",
-  },
-  {
-    key: "rejected",
-    label: "Rejected",
-    predicate: (s) => s.approvalStatus === "rejected",
-  },
+const filterOptions: FilterOption<ShopStatus>[] = [
+  { key: "approved", label: "Approved" },
+  { key: "pending_approval", label: "Pending Approval" },
+  { key: "rejected", label: "Rejected" },
 ];
 
-function ErrorState({ onRetry }: { onRetry: () => void }) {
+function ErrorState({
+  onRetry,
+  saved,
+}: {
+  onRetry: () => void;
+  saved: boolean;
+}) {
   return (
     <View className="px-4 pt-4">
       <Card className="items-center gap-3 border-ember-orange bg-surface-recessed">
         <Ionicons name="alert-circle-outline" size={24} color="#ff3e00" />
         <Text variant="body" color="ember" className="text-center">
-          Failed to load shops. Pull down to retry or tap below.
+          {saved
+            ? "Couldn’t refresh shops. Showing saved shops."
+            : "Failed to load shops. Check your connection and retry."}
         </Text>
         <Button variant="secondary" onPress={onRetry}>
           Retry
@@ -85,8 +85,14 @@ function ErrorState({ onRetry }: { onRetry: () => void }) {
 
 export default function AllShopsScreen() {
   const { shopMaps, mapsError } = getShopMaps();
-  const [page, setPage] = useState(1);
-  const { data, isLoading, error, refetch, isRefetching } = useShops(page);
+  const pages = useCursorPages();
+  const { input, setInput, search } = useListSearch(pages.reset);
+  const [approvalStatus, setApprovalStatus] = useState<ShopStatus>();
+  const { data, isLoading, error, refetch, isRefetching } = useShops({
+    ...pages.position,
+    search,
+    approvalStatus,
+  });
   const [viewMode, setViewMode] = useState<"grid" | "map">("grid");
   const openShop = (shop: Shop) => router.push(`/(admin)/shops/${shop.id}`);
 
@@ -104,45 +110,52 @@ export default function AllShopsScreen() {
         </Button>
       </View>
 
-      {error && <ErrorState onRetry={refetch} />}
+      {error && <ErrorState onRetry={refetch} saved={!!data} />}
       {mapsError && (
         <Text role="alert" className="px-4 pt-2">
           {mapsError}
         </Text>
       )}
-      {data && (
+      {(data || error) && (
         <View className="px-4">
-          <PageControls pagination={data.pagination} onPageChange={setPage} />
+          <PageControls pagination={data?.pagination} pages={pages} />
         </View>
       )}
-      {(data || isLoading) && (
-        <FilterToolbar
-          data={data?.shops ?? []}
-          searchPlaceholder="Search this page by name, address or phone"
-          searchKeys={["name", "addressLine", "primaryPhone"]}
-          filterOptions={filterOptions}
-          sortOptions={sortOptions}
-        >
-          {(filteredShops) =>
-            shopMaps && viewMode === "map" && filteredShops.length ? (
-              <shopMaps.ShopMapView
-                key={page}
-                shops={filteredShops}
-                onShopPress={openShop}
-              />
-            ) : (
-              <ShopGridView
-                key={page}
-                shops={filteredShops}
-                isLoading={isLoading}
-                isRefetching={isRefetching}
-                onRefresh={refetch}
-                onShopPress={openShop}
-              />
-            )
-          }
-        </FilterToolbar>
-      )}
+      <FilterToolbar
+        data={data?.shops ?? []}
+        searchPlaceholder="Search by name"
+        search={input}
+        onSearchChange={setInput}
+        searchMaxLength={160}
+        activeFilter={approvalStatus}
+        onFilterChange={(status) => {
+          pages.reset();
+          setApprovalStatus(status);
+        }}
+        filterOptions={filterOptions}
+        sortOptions={sortOptions}
+      >
+        {(filteredShops) =>
+          !data && !isLoading ? null : shopMaps &&
+            viewMode === "map" &&
+            filteredShops.length ? (
+            <shopMaps.ShopMapView
+              key={pages.cursor}
+              shops={filteredShops}
+              onShopPress={openShop}
+            />
+          ) : (
+            <ShopGridView
+              key={pages.cursor}
+              shops={filteredShops}
+              isLoading={isLoading}
+              isRefetching={isRefetching}
+              onRefresh={refetch}
+              onShopPress={openShop}
+            />
+          )
+        }
+      </FilterToolbar>
       {shopMaps && data && data.shops.length > 0 && (
         <ShopViewToggleFAB
           viewMode={viewMode}

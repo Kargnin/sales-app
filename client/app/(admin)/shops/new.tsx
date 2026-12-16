@@ -10,7 +10,7 @@ import {
 } from "../../../src/features/shops";
 import { shopFormSchema } from "../../../src/features/shops/shop-form";
 import { usePrivateKey } from "../../../src/hooks/usePrivateKey";
-import { apiClient } from "../../../src/lib/apiClient";
+import { useCommand } from "../../../src/hooks/useCommand";
 
 const steps: WizardConfig["steps"] = [
   {
@@ -35,6 +35,7 @@ export default function RegisterNewShopScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const key = usePrivateKey("shops");
+  const submit = useCommand(key);
   const [createdShop, setCreatedShop] = useState<Shop | null>(null);
   const submitted = useRef(false);
 
@@ -54,7 +55,7 @@ export default function RegisterNewShopScreen() {
     steps,
     onComplete: async (data) => {
       const { addressLine, ...details } = shopFormSchema.parse(data);
-      const shop = await apiClient("/api/shops", shopSchema, {
+      const shop = await submit("/api/shops", shopSchema, {
         method: "POST",
         body: addressLine ? { ...details, addressLine } : details,
       });

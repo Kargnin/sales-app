@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
 import { FlatList, TextInput, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
 import { LoadError } from "../../../src/components/shared/LoadError";
+import {
+  useCursorPages,
+  useListSearch,
+} from "../../../src/hooks/useCursorPages";
 import { PageControls } from "../../../src/components/shared/PageControls";
+import { usePrefetchProduct } from "../../../src/hooks/queries/useProduct";
 import { useProducts } from "../../../src/hooks/queries/useProducts";
 import { ProductCard } from "../../../src/features/products/ProductCard";
 
@@ -16,22 +20,13 @@ export default function ProductCatalogScreen() {
     1,
     Math.min(4, Math.floor(width / (175 * fontScale))),
   );
-  const [input, setInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const { data, isPending, error, refetch, isRefetching } = useProducts(
-    page,
+  const prefetch = usePrefetchProduct();
+  const pages = useCursorPages();
+  const { input, setInput, search } = useListSearch(pages.reset);
+  const { data, isPending, error, refetch, isRefetching } = useProducts({
+    ...pages.position,
     search,
-  );
-
-  useEffect(() => {
-    if (input.trim() === search) return;
-    const timer = setTimeout(() => {
-      setSearch(input.trim());
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [input, search]);
+  });
 
   return (
     <View className="flex-1 bg-canvas">
@@ -54,7 +49,7 @@ export default function ProductCatalogScreen() {
         </Button>
       </View>
       <FlatList
-        key={`${columns}-${page}-${search}`}
+        key={`${columns}-${pages.cursor}-${search}`}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
@@ -99,17 +94,15 @@ export default function ProductCatalogScreen() {
           <View style={{ width: `${100 / columns}%` }}>
             <ProductCard
               product={item}
+              onIntent={() => prefetch(item)}
               onPress={() => router.push(`/(admin)/products/${item.id}`)}
             />
           </View>
         )}
         ListFooterComponent={
-          data && (
+          (data || error) && (
             <View className="px-1.5 pt-3">
-              <PageControls
-                pagination={data.pagination}
-                onPageChange={setPage}
-              />
+              <PageControls pagination={data?.pagination} pages={pages} />
             </View>
           )
         }

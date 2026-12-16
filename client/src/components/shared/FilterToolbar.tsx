@@ -10,10 +10,9 @@ import {
 import { ReduceMotion, useReducedMotion } from "react-native-reanimated";
 import { Text } from "../ui/text";
 
-export interface FilterOption<T> {
-  key: string;
+export interface FilterOption<K extends string> {
+  key: K;
   label: string;
-  predicate: (item: T) => boolean;
 }
 
 export interface SortOption<T> {
@@ -22,16 +21,16 @@ export interface SortOption<T> {
   compare: (a: T, b: T) => number;
 }
 
-interface FilterToolbarProps<T> {
+interface FilterToolbarProps<T, K extends string> {
   data: T[];
   searchPlaceholder?: string;
-  /** Keys to search within for text matching. Primitive string values only. */
-  searchKeys: (keyof T)[];
-  /** Optional: filter options shown in the bottom sheet. */
-  filterOptions?: FilterOption<T>[];
-  /** Optional: sort options shown in the bottom sheet. */
+  search: string;
+  onSearchChange: (value: string) => void;
+  searchMaxLength: number;
+  filterOptions: FilterOption<K>[];
+  activeFilter?: K;
+  onFilterChange: (value?: K) => void;
   sortOptions?: SortOption<T>[];
-  defaultFilterKey?: string;
   defaultSortKey?: string;
   children: (filteredSorted: T[]) => React.ReactNode;
 }
@@ -48,24 +47,23 @@ function SectionLabel({ children }: { children: string }) {
   );
 }
 
-export function FilterToolbar<T extends Record<string, any>>({
+export function FilterToolbar<T, K extends string>({
   data,
   searchPlaceholder = "Search...",
-  searchKeys,
+  search,
+  onSearchChange,
+  searchMaxLength,
   filterOptions,
   sortOptions,
-  defaultFilterKey,
+  activeFilter,
+  onFilterChange,
   defaultSortKey,
   children,
-}: FilterToolbarProps<T>) {
+}: FilterToolbarProps<T, K>) {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const sheetRef = useRef<BottomSheetModal>(null);
 
-  const [search, setSearch] = useState("");
-  const [activeFilter, setActiveFilter] = useState<string>(
-    defaultFilterKey ?? (filterOptions ? "__all" : ""),
-  );
   const [activeSort, setActiveSort] = useState<string>(
     defaultSortKey ?? sortOptions?.[0]?.key ?? "",
   );
@@ -73,17 +71,12 @@ export function FilterToolbar<T extends Record<string, any>>({
   const snapPoints = useMemo(() => ["50%"], []);
 
   const defaultSort = defaultSortKey ?? sortOptions?.[0]?.key ?? "";
-  const hasActiveFilter = activeFilter !== "__all" && activeFilter !== "";
+  const hasActiveFilter = !!activeFilter;
   const hasNonDefaultSort = activeSort !== defaultSort && activeSort !== "";
   const hasOptions =
     (filterOptions && filterOptions.length > 0) ||
     (sortOptions && sortOptions.length > 1);
   const filterBadge = hasActiveFilter || hasNonDefaultSort;
-
-  // Toggle or deselect filter option (tapping an active filter shifts it back to "__all")
-  const handleFilterPress = useCallback((key: string) => {
-    setActiveFilter((prev) => (prev === key ? "__all" : key));
-  }, []);
 
   // Toggle or deselect sort option (tapping an active sort option deselects it)
   const handleSortPress = useCallback(
@@ -93,48 +86,14 @@ export function FilterToolbar<T extends Record<string, any>>({
     [defaultSort],
   );
 
+  // Search and approval filters run on the server. Sorting is explicitly
+  // scoped to this page and never changes the continuation boundary.
   const result = useMemo(() => {
-    let filtered = data;
+    const sort = sortOptions?.find((option) => option.key === activeSort);
+    return sort ? [...data].sort(sort.compare) : data;
+  }, [data, activeSort, sortOptions]);
 
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      filtered = filtered.filter((item) =>
-        searchKeys.some((key) => {
-          const val = item[key];
-          return typeof val === "string" && val.toLowerCase().includes(q);
-        }),
-      );
-    }
-
-    if (filterOptions && activeFilter !== "__all" && activeFilter !== "") {
-      const filterFn = filterOptions.find((f) => f.key === activeFilter);
-      if (filterFn) filtered = filtered.filter(filterFn.predicate);
-    }
-
-    if (activeSort) {
-      const sortFn = sortOptions?.find((s) => s.key === activeSort);
-      if (sortFn) {
-        filtered = [...filtered].sort(sortFn.compare);
-      }
-    }
-
-    return filtered;
-  }, [
-    data,
-    search,
-    activeFilter,
-    activeSort,
-    searchKeys,
-    filterOptions,
-    sortOptions,
-  ]);
-
-  const allFilterPills = filterOptions
-    ? [
-        { key: "__all", label: "All" },
-        ...filterOptions.map(({ key, label }) => ({ key, label })),
-      ]
-    : [];
+  const allFilterPills = [{ key: undefined, label: "All" }, ...filterOptions];
 
   const openSheet = useCallback(() => {
     sheetRef.current?.present();
@@ -154,14 +113,15 @@ export function FilterToolbar<T extends Record<string, any>>({
             placeholder={searchPlaceholder}
             placeholderTextColor="#848281"
             value={search}
-            onChangeText={setSearch}
+            onChangeText={onSearchChange}
+            maxLength={searchMaxLength}
             className="flex-1 font-body text-[15px] text-charcoal"
             accessibilityLabel={searchPlaceholder}
             autoCorrect={false}
           />
           {search.length > 0 && (
             <TouchableOpacity
-              onPress={() => setSearch("")}
+              onPress={() => onSearchChange("")}
               accessibilityLabel="Clear search"
               accessibilityRole="button"
             >
@@ -229,8 +189,12 @@ export function FilterToolbar<T extends Record<string, any>>({
               <View className="flex-row flex-wrap gap-2">
                 {allFilterPills.map((opt) => (
                   <TouchableOpacity
-                    key={opt.key}
-                    onPress={() => handleFilterPress(opt.key)}
+                    key={opt.key ?? "all"}
+                    onPress={() =>
+                      onFilterChange(
+                        activeFilter === opt.key ? undefined : opt.key,
+                      )
+                    }
                     className={`px-4 py-2 rounded-full border ${
                       activeFilter === opt.key
                         ? "bg-midnight border-midnight shadow-sm"
@@ -255,7 +219,7 @@ export function FilterToolbar<T extends Record<string, any>>({
           {/* Sort Section */}
           {sortOptions && sortOptions.length > 1 && (
             <View className="mb-6">
-              <SectionLabel>Sort by</SectionLabel>
+              <SectionLabel>Sort this page by</SectionLabel>
               <View className="flex-row flex-wrap gap-2">
                 {sortOptions.map((opt) => (
                   <TouchableOpacity

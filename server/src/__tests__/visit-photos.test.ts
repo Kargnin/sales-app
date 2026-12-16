@@ -81,7 +81,7 @@ describe('Private Visit photos', () => {
         request(app)
           .post('/api/visits')
           .set('Cookie', actor.cookie)
-          .send({ shopId, photo, ...changes }),
+          .send({ submissionId: randomUUID(), shopId, photo, ...changes }),
     };
   }
 
@@ -91,6 +91,32 @@ describe('Private Visit photos', () => {
       .set('Cookie', cookie);
   const visitRef = (id: string) =>
     tenantRef(admin.tenantId).collection('visits').doc(id);
+
+  it('reconciles one Visit and attachment after a lost response without starting another Session', async () => {
+    const draft = await capture();
+    await draft.upload().expect(200);
+    const input = { submissionId: randomUUID(), notes: 'Private Visit notes' };
+    const { body: visit } = await draft.start(salesman, input).expect(201);
+    await draft.start(salesman, input).expect(201, visit);
+    await draft.start(salesman, { ...input, notes: 'Changed' }).expect(409);
+    await draft.start(teammate, input).expect(409);
+    const tenant = tenantRef(admin.tenantId);
+    const receipt = await tenant
+      .collection('commandReceipts')
+      .doc(input.submissionId)
+      .get();
+    expect(receipt.get('result')).toEqual({ id: visit.id });
+    const notifications = await tenant
+      .collection('notifications')
+      .where('relatedEntityId', '==', visit.id)
+      .get();
+    expect(notifications.size).toBe(1);
+    expect((await draft.ref.get()).get('visitId')).toBe(visit.id);
+    await visitRef(visit.id).update({ sessionStatus: 'completed' });
+    await draft
+      .start(salesman, input)
+      .expect(201, { ...visit, sessionStatus: 'completed' });
+  });
 
   it('delivers saved bytes to a new session and the Admin, never in the Visit list or to a teammate or another Tenant', async () => {
     const draft = await capture();

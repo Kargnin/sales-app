@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type {
   CollectionReference,
   Transaction,
@@ -6,17 +6,19 @@ import type {
 import {
   FREE_TIER_LIMITS,
   type AuthPayload,
+  type CreateEmployeeCommand,
   type CreateEmployeeInput,
   type Invitation,
   type RegisterBusinessInput,
   type RegisterSalesmanInput,
+  type Submission,
   type UpdateEmployeeInput,
 } from '@sales-app/shared';
 import { config } from '../config.js';
 import { db } from '../db/connection.js';
+import { runCommand } from '../db/commands.js';
 import { CommandError } from '../db/errors.js';
 import {
-  checkActor,
   checkSession,
   identityKey,
   membershipRef,
@@ -174,21 +176,48 @@ function allocateSeat(tx: Transaction, tenant: Tenant) {
   tx.update(tenantRef(tenant.id), { teamVersion: tenant.teamVersion + 1 });
 }
 
+async function tenantSalesman(tx: Transaction, actor: AuthPayload, id: string) {
+  const current = (await tx.get(membershipRef(id))).data();
+  if (current?.tenantId !== actor.tenantId || current.id !== id)
+    throw new CommandError(404, 'Employee not found in this tenant');
+  if (current.role !== 'salesman' || id === actor.sub)
+    throw new CommandError(
+      400,
+      'Administrators cannot deactivate their own accounts',
+    );
+  return current;
+}
+
+function salesmanReceipt(actor: AuthPayload) {
+  return {
+    store: ({ id }: { id: string }) => ({ id }),
+    async replay(tx: Transaction, { id }: { id: string }) {
+      return salesmanProfile(await tenantSalesman(tx, actor, id));
+    },
+  };
+}
+
 export async function createSalesman(
   actor: AuthPayload,
-  input: CreateEmployeeInput,
+  input: CreateEmployeeCommand,
 ) {
-  return db.runTransaction(async (tx) => {
-    const tenant = await checkActor(tx, actor, 'team:create');
-    await requireAvailableEmail(tx, input.email);
-    await requireAvailableUsername(tx, input.username);
-    await requireSeat(tx, tenant.id, input.email);
-    const id = await reserveUserId(tx, input.email);
-    allocateSeat(tx, tenant);
-    return salesmanProfile(
-      createMember(tx, id, tenant.id, input, 'salesman', true),
-    );
-  });
+  return runCommand(
+    actor,
+    'team:create',
+    'team.create',
+    input,
+    async (tx, tenant) => {
+      await requireAvailableEmail(tx, input.email);
+      await requireAvailableUsername(tx, input.username);
+      await requireSeat(tx, tenant.id, input.email);
+      const id = await reserveUserId(tx, input.email);
+      allocateSeat(tx, tenant);
+      return salesmanProfile(
+        createMember(tx, id, tenant.id, input, 'salesman', true),
+      );
+    },
+    salesmanReceipt(actor),
+  );
 }
 
 // A reservation has no access until its verified provider identity signs in.
@@ -219,32 +248,33 @@ export async function activateDirectMember(identity: Identity) {
 export async function updateSalesman(
   actor: AuthPayload,
   id: string,
-  { status, phone }: UpdateEmployeeInput,
+  input: UpdateEmployeeInput,
 ) {
-  return db.runTransaction(async (tx) => {
-    const tenant = await checkActor(tx, actor, 'team:edit');
-    const ref = membershipRef(id);
-    const current = (await tx.get(ref)).data();
-    if (current?.tenantId !== tenant.id || current.id !== id)
-      throw new CommandError(404, 'Employee not found in this tenant');
-    if (current.role !== 'salesman' || id === tenant.adminId)
-      throw new CommandError(
-        400,
-        'Administrators cannot deactivate their own accounts',
-      );
-    const updates: Partial<Membership> = {};
-    if (phone !== undefined) updates.phone = phone;
-    if (status && status !== current.status) {
-      updates.status = status;
-      if (status === 'active') await requireSeat(tx, tenant.id, current.email);
-      // Require fresh sign-in even if a provider session was started while inactive.
-      await removeSessions(tx, id);
-      if (status === 'active') allocateSeat(tx, tenant);
-      else updates.tokenVersion = current.tokenVersion + 1;
-    }
-    if (Object.keys(updates).length) tx.update(ref, updates);
-    return salesmanProfile({ ...current, ...updates });
-  });
+  return runCommand(
+    actor,
+    'team:edit',
+    'team.edit',
+    { ...input, id },
+    async (tx, tenant) => {
+      const { status, phone } = input;
+      const ref = membershipRef(id);
+      const current = await tenantSalesman(tx, actor, id);
+      const updates: Partial<Membership> = {};
+      if (phone !== undefined) updates.phone = phone;
+      if (status && status !== current.status) {
+        updates.status = status;
+        if (status === 'active')
+          await requireSeat(tx, tenant.id, current.email);
+        // Require fresh sign-in even if a provider session was started while inactive.
+        await removeSessions(tx, id);
+        if (status === 'active') allocateSeat(tx, tenant);
+        else updates.tokenVersion = current.tokenVersion + 1;
+      }
+      if (Object.keys(updates).length) tx.update(ref, updates);
+      return salesmanProfile({ ...current, ...updates });
+    },
+    salesmanReceipt(actor),
+  );
 }
 
 async function tenantInvitation(tx: Transaction, tenantId: string, id: string) {
@@ -256,40 +286,76 @@ async function tenantInvitation(tx: Transaction, tenantId: string, id: string) {
 
 export async function issueInvitation(
   actor: AuthPayload,
-  target: { email: string } | { id: string },
+  target: Submission & ({ email: string } | { id: string }),
 ) {
-  const token = randomBytes(32).toString('base64url');
-  const id = 'id' in target ? target.id : randomUUID();
-  return db.runTransaction(async (tx) => {
-    const tenant = await checkActor(tx, actor, 'team:invite');
-    const { email } =
-      'id' in target ? await tenantInvitation(tx, tenant.id, id) : target;
-    await requireAvailableEmail(tx, email);
-    await requireSeat(tx, tenant.id, email, id);
-    const invitation = {
-      id,
-      email,
-      expiresAt: new Date(Date.now() + invitationLifetime).toISOString(),
-    };
-    allocateSeat(tx, tenant);
-    tx.set(invitations.doc(id), {
-      ...invitation,
-      tenantId: tenant.id,
-      tokenHash: tokenHash(token),
-    });
-    return {
-      ...invitation,
-      inviteUrl: config.PUBLIC_APP_ORIGIN + '/invite#' + token,
-    };
-  });
+  // Each explicit issuance has its own token. Retries can reconstruct it
+  // without persisting a bearer credential in the invitation or receipt.
+  const tokenFor = (id: string) =>
+    createHmac('sha256', config.BETTER_AUTH_SECRET)
+      .update(
+        ['team.invite', actor.tenantId, id, target.submissionId].join(':'),
+      )
+      .digest('base64url');
+  const command = 'id' in target ? 'team.resend' : 'team.invite';
+  const invitation = await runCommand(
+    actor,
+    'team:invite',
+    command,
+    target,
+    async (tx, tenant) => {
+      const id = 'id' in target ? target.id : randomUUID();
+      const { email } =
+        'id' in target ? await tenantInvitation(tx, tenant.id, id) : target;
+      await requireAvailableEmail(tx, email);
+      await requireSeat(tx, tenant.id, email, id);
+      const invitation = {
+        id,
+        email,
+        expiresAt: new Date(Date.now() + invitationLifetime).toISOString(),
+      };
+      allocateSeat(tx, tenant);
+      tx.set(invitations.doc(id), {
+        ...invitation,
+        tenantId: tenant.id,
+        tokenHash: tokenHash(tokenFor(id)),
+      });
+      return invitation;
+    },
+    {
+      store: ({ id }) => ({ id }),
+      async replay(tx, { id }) {
+        const current = await tenantInvitation(tx, actor.tenantId, id);
+        if (
+          current.tokenHash !== tokenHash(tokenFor(id)) ||
+          current.expiresAt <= new Date().toISOString()
+        )
+          throw new CommandError(410, 'Invitation is no longer available');
+        return { id, email: current.email, expiresAt: current.expiresAt };
+      },
+    },
+  );
+  return {
+    ...invitation,
+    inviteUrl: config.PUBLIC_APP_ORIGIN + '/invite#' + tokenFor(invitation.id),
+  };
 }
 
-export async function revokeInvitation(actor: AuthPayload, id: string) {
-  await db.runTransaction(async (tx) => {
-    const tenant = await checkActor(tx, actor, 'team:invite');
-    await tenantInvitation(tx, tenant.id, id);
-    tx.delete(invitations.doc(id));
-  });
+export async function revokeInvitation(
+  actor: AuthPayload,
+  id: string,
+  input: Submission,
+) {
+  return runCommand(
+    actor,
+    'team:invite',
+    'team.revoke',
+    { ...input, id },
+    async (tx, tenant) => {
+      await tenantInvitation(tx, tenant.id, id);
+      tx.delete(invitations.doc(id));
+      return { success: true };
+    },
+  );
 }
 
 async function resolveInvitation(

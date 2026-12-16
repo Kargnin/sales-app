@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 export const entityIdSchema = z.string().uuid();
 export const submissionIdSchema = z.string().uuid();
+export const submissionSchema = z
+  .object({ submissionId: submissionIdSchema })
+  .strict();
+export type Submission = z.infer<typeof submissionSchema>;
 export const versionSchema = z.number().int().positive();
 export const isoDateSchema = z.string().datetime();
 export const moneySchema = z
@@ -13,13 +17,53 @@ export const moneySchema = z
 
 const pageNumber = z.number().int().positive();
 const pageSize = pageNumber.max(100);
-export const pageQuerySchema = z
-  .object({
-    page: z.coerce.number().pipe(pageNumber).default(1),
-    limit: z.coerce.number().pipe(pageSize).default(10),
-  })
-  .strict();
+const pageParameter = z
+  .union([
+    z.number(),
+    z
+      .string()
+      .regex(/^[1-9]\d*$/)
+      .transform(Number),
+  ])
+  .pipe(pageSize);
+const cursor = z
+  .string()
+  .min(40)
+  .max(2048)
+  .regex(/^[\w-]+$/);
+
+// Cap direct jumps (and their skipped reads). Continue past page 100 with
+// the server's cursor, keeping the same filters and limit.
+export function listQuery<T extends z.ZodRawShape>(filters: T) {
+  return z
+    .object({
+      ...filters,
+      page: pageParameter.optional(),
+      limit: pageParameter.default(10),
+      cursor: cursor.optional(),
+    })
+    .strict()
+    .refine((q) => !q.page || !q.cursor, {
+      path: ['page'],
+      message: 'Use either page or cursor',
+    })
+    .transform((q) => ({ ...q, page: q.page ?? 1 }));
+}
+export const pageQuerySchema = listQuery({});
 export type PageQuery = z.infer<typeof pageQuerySchema>;
+
+// All timestamps in Firestore use the canonical UTC millisecond representation.
+const bound = isoDateSchema.transform((value) => new Date(value).toISOString());
+export const dateFilters = { from: bound.optional(), until: bound.optional() };
+export function validDateRange({
+  from,
+  until,
+}: {
+  from?: string;
+  until?: string;
+}) {
+  return !from || !until || from < until;
+}
 
 export const paginationSchema = z
   .object({
@@ -27,6 +71,7 @@ export const paginationSchema = z
     totalPages: z.number().int().nonnegative(),
     currentPage: pageNumber,
     limit: pageSize,
+    nextCursor: cursor.nullable(),
   })
   .strict();
 export type Pagination = z.infer<typeof paginationSchema>;

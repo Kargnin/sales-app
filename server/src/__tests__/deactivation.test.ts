@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { app } from './helpers/http.js';
@@ -9,7 +10,7 @@ describe('Membership deactivation', () => {
     await request(app)
       .patch('/api/users/' + admin.id)
       .set('Cookie', admin.cookie)
-      .send({ status: 'inactive' })
+      .send({ submissionId: randomUUID(), status: 'inactive' })
       .expect(400);
     const { body } = await request(app)
       .get('/api/users/me')
@@ -30,7 +31,7 @@ describe('Membership deactivation', () => {
       request(app)
         .patch('/api/users/' + salesman.id)
         .set('Cookie', admin.cookie)
-        .send({ status })
+        .send({ submissionId: randomUUID(), status })
         .expect(200);
     const profile = (cookie: string) =>
       request(app).get('/api/users/me').set('Cookie', cookie);

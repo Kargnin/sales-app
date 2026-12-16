@@ -27,7 +27,13 @@ jest.mock("../../../features/shops/maps", () =>
 const fetchMock = jest.fn();
 const originalFetch = globalThis.fetch;
 const response = (data: unknown) => new Response(JSON.stringify(data));
-const pagination = { currentPage: 1, totalCount: 1, totalPages: 1, limit: 5 };
+const pagination = {
+  nextCursor: null,
+  currentPage: 1,
+  totalCount: 1,
+  totalPages: 1,
+  limit: 5,
+};
 
 beforeEach(() => {
   globalThis.fetch = fetchMock;
@@ -49,11 +55,21 @@ async function renderScreen(element: React.ReactElement) {
 
 it("consumes paged shop lists and hides embedded map controls for web", async () => {
   const user = userEvent.setup();
-  const page = { currentPage: 1, totalCount: 11, totalPages: 2, limit: 10 };
+  const cursor = "s".repeat(80);
+  const page = {
+    nextCursor: cursor,
+    currentPage: 1,
+    totalCount: 11,
+    totalPages: 2,
+    limit: 10,
+  };
   fetchMock
     .mockResolvedValueOnce(response({ shops: [store], pagination: page }))
     .mockResolvedValueOnce(
-      response({ shops: [bakery], pagination: { ...page, currentPage: 2 } }),
+      response({
+        shops: [bakery],
+        pagination: { ...page, currentPage: 2, nextCursor: null },
+      }),
     );
   await renderScreen(<AllShopsScreen />);
   expect(await screen.findByText(store.name)).toBeOnTheScreen();
@@ -61,7 +77,7 @@ it("consumes paged shop lists and hides embedded map controls for web", async ()
   await user.press(screen.getByRole("button", { name: "Next" }));
   expect(await screen.findByText(bakery.name)).toBeOnTheScreen();
   expect(fetchMock.mock.calls[1][0]).toEqual(
-    "https://api.test/api/shops?page=2&limit=10",
+    `https://api.test/api/shops?cursor=${cursor}&limit=10`,
   );
 });
 
@@ -109,4 +125,49 @@ it("rejects invalid visit lists and shows session and review separately after re
   expect(
     client.getQueryData(["business", "admin", "visits", { page: 1, limit: 5 }]),
   ).toEqual({ visits, pagination });
+});
+
+it("starts a new server search from page one and combines it with the approval filter", async () => {
+  const user = userEvent.setup();
+  const page = {
+    ...pagination,
+    totalPages: 2,
+    totalCount: 11,
+    limit: 10,
+    nextCursor: "s".repeat(80),
+  };
+  fetchMock
+    .mockResolvedValueOnce(response({ shops: [bakery], pagination: page }))
+    .mockResolvedValueOnce(
+      response({
+        shops: [store],
+        pagination: { ...page, currentPage: 2, nextCursor: null },
+      }),
+    )
+    .mockResolvedValueOnce(response({ shops: [bakery], pagination }))
+    .mockResolvedValueOnce(
+      response({
+        shops: [],
+        pagination: { ...pagination, totalCount: 0, totalPages: 0 },
+      }),
+    );
+  await renderScreen(<AllShopsScreen />);
+  await user.press(await screen.findByRole("button", { name: "Next" }));
+  expect(await screen.findByText(store.name)).toBeOnTheScreen();
+  await user.type(screen.getByLabelText("Search by name"), "Corner");
+  expect(await screen.findByText(bakery.name)).toBeOnTheScreen();
+  expect(fetchMock.mock.calls[2][0]).toBe(
+    "https://api.test/api/shops?page=1&limit=10&search=Corner",
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Filter and sort options" }),
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Filter Pending Approval" }),
+  );
+  await user.press(screen.getByRole("button", { name: "Apply filters" }));
+  expect(await screen.findByText("No shops found")).toBeOnTheScreen();
+  expect(fetchMock.mock.calls[3][0]).toBe(
+    "https://api.test/api/shops?page=1&limit=10&search=Corner&approvalStatus=pending_approval",
+  );
 });

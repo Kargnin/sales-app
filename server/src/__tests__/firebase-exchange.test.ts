@@ -146,7 +146,7 @@ describe('Live Firebase read sessions', () => {
             await request(app)
               .patch('/api/users/' + actor.id)
               .set('Cookie', admin.cookie)
-              .send({ status: 'inactive' })
+              .send({ submissionId: randomUUID(), status: 'inactive' })
               .expect(200);
             expect((await session.get()).exists).toBe(false);
             break;
@@ -168,7 +168,11 @@ describe('Live Firebase read sessions', () => {
         await request(app)
           .post('/api/products')
           .set('Cookie', actor.cookie)
-          .send({ name: 'New product', sellingPrice: '10.00' })
+          .send({
+            submissionId: randomUUID(),
+            name: 'New product',
+            sellingPrice: '10.00',
+          })
           .expect(401);
       } finally {
         await deleteApp(client);

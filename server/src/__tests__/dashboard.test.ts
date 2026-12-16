@@ -28,7 +28,11 @@ describe('Dashboard metrics', () => {
     const { body } = await request(app)
       .post('/api/visits')
       .set('Cookie', salesman.cookie)
-      .send({ shopId: shop.id, photo: missingPhoto })
+      .send({
+        submissionId: randomUUID(),
+        shopId: shop.id,
+        photo: missingPhoto,
+      })
       .expect(201);
     await tenantRef(admin.tenantId)
       .collection('visits')
@@ -37,7 +41,11 @@ describe('Dashboard metrics', () => {
     await request(app)
       .post('/api/visits')
       .set('Cookie', other.cookie)
-      .send({ shopId: (await createShop(admin)).id, photo: missingPhoto })
+      .send({
+        submissionId: randomUUID(),
+        shopId: (await createShop(admin)).id,
+        photo: missingPhoto,
+      })
       .expect(201);
     const first = await createProduct(admin, 'Soap', '1250.50');
     const second = await createProduct(admin, 'Laundry', '500.00');
@@ -46,7 +54,7 @@ describe('Dashboard metrics', () => {
     const cancelled = await createOrder(salesman, shop.id, second.id);
     await request(app)
       .post('/api/orders/public/cancel')
-      .send({ token: publicTokenFrom(cancelled) })
+      .send({ submissionId: randomUUID(), token: publicTokenFrom(cancelled) })
       .expect(200);
   });
 
@@ -71,7 +79,7 @@ describe('Dashboard metrics', () => {
     const { body: seller } = await request(app)
       .post('/api/users')
       .set('Cookie', owner.cookie)
-      .send({ username: randomUUID(), email })
+      .send({ submissionId: randomUUID(), username: randomUUID(), email })
       .expect(201);
     expect((await metrics(owner)).body.activeSalesmen).toBe(0);
 
@@ -84,7 +92,7 @@ describe('Dashboard metrics', () => {
     await request(app)
       .patch('/api/users/' + seller.id)
       .set('Cookie', owner.cookie)
-      .send({ status: 'inactive' })
+      .send({ submissionId: randomUUID(), status: 'inactive' })
       .expect(200);
     expect((await metrics(owner)).body.activeSalesmen).toBe(0);
   });

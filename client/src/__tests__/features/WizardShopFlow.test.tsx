@@ -5,9 +5,11 @@ import {
   fireEvent,
 } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createShopCommandSchema } from "@sales-app/shared";
 import * as Location from "expo-location";
 import RegisterNewShopScreen from "../../../app/(admin)/shops/new";
-import { store } from "../../test/shop-fixtures";
+import { shopAdmin, store } from "../../test/shop-fixtures";
+import { useAuthStore } from "../../stores/authStore";
 
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: jest.fn(), back: jest.fn() }),
@@ -19,14 +21,11 @@ jest.mock("expo-location", () => ({
   getCurrentPositionAsync: jest.fn(),
 }));
 jest.mock("../../lib/constants", () => ({ API_BASE_URL: "https://api.test" }));
-jest.mock("../../stores/authStore", () => ({
-  withSession: (send: () => Promise<unknown>) => send(),
-  useAuthStore: () => ({ id: "admin", tenantId: "business" }),
-}));
 
 const fetchMock = jest.fn();
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
+  useAuthStore.setState({ status: "signedIn", user: shopAdmin });
   globalThis.fetch = fetchMock;
 });
 afterEach(() => {
@@ -52,7 +51,9 @@ async function startRegistration() {
 }
 
 it("requires a location and sends only explicit coordinates when there is no address", async () => {
-  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(store)));
+  fetchMock
+    .mockRejectedValueOnce(new Error("lost response"))
+    .mockResolvedValueOnce(new Response(JSON.stringify(store)));
   const user = await startRegistration();
   const submit = screen.getByRole("button", { name: "Submit" });
   await user.press(submit);
@@ -60,12 +61,21 @@ it("requires a location and sends only explicit coordinates when there is no add
   await user.type(screen.getByLabelText("Latitude"), "0");
   await user.type(screen.getByLabelText("Longitude"), "-40.5");
   await user.press(submit);
+  expect(
+    await screen.findByText(/Couldn’t confirm the result/),
+  ).toBeOnTheScreen();
+  await user.press(submit);
   expect(await screen.findByText("Shop Registered!")).toBeOnTheScreen();
-  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+  const first = createShopCommandSchema.parse(
+    JSON.parse(fetchMock.mock.calls[0][1].body),
+  );
+  expect(first).toMatchObject({
     name: store.name,
     primaryPhone: store.primaryPhone,
     referenceLocation: { source: "manual", latitude: 0, longitude: -40.5 },
   });
+  expect(first).not.toHaveProperty("addressLine");
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual(first);
 });
 
 it("does not accept invalid current location evidence or save a fabricated pin", async () => {
@@ -139,7 +149,13 @@ it("preserves provenance and the draft when the server flags an earlier field", 
   await user.press(screen.getByRole("button", { name: "Continue" }));
   await user.press(screen.getByRole("button", { name: "Submit" }));
   expect(await screen.findByText("Shop Registered!")).toBeOnTheScreen();
-  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+  const edited = createShopCommandSchema.parse(
+    JSON.parse(fetchMock.mock.calls[1][1].body),
+  );
+  expect(edited.submissionId).not.toEqual(
+    JSON.parse(fetchMock.mock.calls[0][1].body).submissionId,
+  );
+  expect(edited).toMatchObject({
     name: store.name,
     primaryPhone: store.primaryPhone + "5",
     addressLine: "Main Road",

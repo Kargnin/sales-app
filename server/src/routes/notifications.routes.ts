@@ -2,27 +2,34 @@ import { Router } from 'express';
 import {
   notificationListSchema,
   notificationSchema,
-  pageQuerySchema,
+  notificationQuerySchema,
   successSchema,
 } from '@sales-app/shared';
 import { db } from '../db/connection.js';
 import { checkActor, entityId, tenantRef } from '../db/schema.js';
 import { authenticate, parseQuery, authorize } from '../middleware/index.js';
-import { readList } from './paging.js';
+import { inDateRange, readList } from './paging.js';
 
 const router = Router();
 router.use(authenticate);
 
 router.get('/', authorize('notifications:read'), async (req, res) => {
   const { tenantId, sub } = req.user!;
-  const query = tenantRef(tenantId)
+  const filters = parseQuery(notificationQuerySchema, req);
+  let query = tenantRef(tenantId)
     .collection('notifications')
-    .where('userId', '==', sub)
-    .orderBy('createdAt', 'desc')
-    .select(...Object.keys(notificationSchema.shape));
-  const page = parseQuery(pageQuerySchema, req);
+    .where('userId', '==', sub);
+  if (filters.isRead !== undefined)
+    query = query.where('isRead', '==', filters.isRead === 'true');
+  query = inDateRange(query, 'createdAt', filters).select(
+    ...Object.keys(notificationSchema.shape),
+  );
   res.json(
-    notificationListSchema.parse(await readList(query, page, 'notifications')),
+    notificationListSchema.parse(
+      await readList(query, filters, req.user!, 'notifications', [
+        ['createdAt', 'desc'],
+      ]),
+    ),
   );
 });
 

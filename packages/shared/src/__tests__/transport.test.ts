@@ -70,7 +70,9 @@ describe('Membership and session contracts', () => {
       expect(generateInviteSchema.safeParse({ email, role }).success).toBe(
         false,
       );
-      expect(manageInviteSchema.safeParse({ role }).success).toBe(false);
+      expect(
+        manageInviteSchema.safeParse({ submissionId: user.id, role }).success,
+      ).toBe(false);
       expect(
         registerSalesmanSchema.safeParse({
           username,
@@ -96,7 +98,10 @@ describe('Membership and session contracts', () => {
       false,
     );
     expect(generateInviteSchema.safeParse({}).success).toBe(false);
-    expect(manageInviteSchema.safeParse({}).success).toBe(true);
+    expect(manageInviteSchema.safeParse({}).success).toBe(false);
+    expect(
+      manageInviteSchema.safeParse({ submissionId: user.id }).success,
+    ).toBe(true);
   });
 
   it('requires the verified identity on an unbound session without granting a member profile', () => {

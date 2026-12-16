@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  cancelOrderSchema,
   correctPaymentSchema,
+  createPaymentBodySchema,
+  markAsPaidSchema,
   createOrderSchema,
   createRefundSchema,
   orderDraftSchema,
@@ -47,6 +50,32 @@ const summary = {
 };
 
 describe('Order wire boundaries', () => {
+  it('requires a submission UUID on each mutation, including quick pay and public cancellation', () => {
+    for (const [schema, input] of [
+      [createOrderSchema, draft],
+      [createPaymentBodySchema, { amountPaid: '1.00', paymentMethod: 'cash' }],
+      [markAsPaidSchema, { paymentMethod: 'cash' }],
+      [
+        correctPaymentSchema,
+        {
+          paymentId: randomUUID(),
+          reason: 'Wrong amount',
+          effectiveAmount: '0.00',
+        },
+      ],
+      [createRefundSchema, { amount: '1.00', refundMethod: 'cash' }],
+      [cancelOrderSchema, { token: 'private' }],
+    ] as const) {
+      expect(
+        schema.safeParse({ ...input, submissionId: randomUUID() }).success,
+      ).toBe(true);
+      expect(schema.safeParse(input).success).toBe(false);
+      expect(
+        schema.safeParse({ ...input, submissionId: 'invalid/key' }).success,
+      ).toBe(false);
+    }
+  });
+
   it('keeps saved quantities distinct from submission intent and server confirmation', () => {
     expect(orderDraftSchema.parse(draft)).toEqual(draft);
     expect(createOrderSchema.safeParse(draft).success).toBe(false);
@@ -95,6 +124,7 @@ describe('Order wire boundaries', () => {
 
   it('allows zero only in a reasoned correction and does not accept claimed ledger actors', () => {
     const correction = {
+      submissionId: randomUUID(),
       paymentId: randomUUID(),
       effectiveAmount: '0.00',
       reason: 'Wrong payment',
@@ -109,7 +139,11 @@ describe('Order wire boundaries', () => {
         correctPaymentSchema.safeParse({ ...correction, ...added }).success,
       ).toBe(false);
     }
-    const refund = { amount: '0.2', refundMethod: 'upi' };
+    const refund = {
+      submissionId: randomUUID(),
+      amount: '0.2',
+      refundMethod: 'upi',
+    };
     expect(createRefundSchema.parse(refund).amount).toBe('0.20');
     for (const added of [
       { amount: '0.00' },

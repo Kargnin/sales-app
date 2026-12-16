@@ -61,6 +61,7 @@ describe('Notification delivery and read state', () => {
         .post('/api/shops/' + shop.id + '/' + action)
         .set('Cookie', admin.cookie)
         .send({
+          submissionId: randomUUID(),
           expectedVersion: 1,
           ...(action === 'reject' ? { reason: 'Wrong address' } : {}),
         })
@@ -94,7 +95,11 @@ describe('Notification delivery and read state', () => {
     const { body: visit } = await request(app)
       .post('/api/visits')
       .set('Cookie', salesman.cookie)
-      .send({ shopId: shop.id, photo: missingPhoto })
+      .send({
+        submissionId: randomUUID(),
+        shopId: shop.id,
+        photo: missingPhoto,
+      })
       .expect(201);
     const notice = (await list(admin)).find(
       (n) => n.relatedEntityId === visit.id,
@@ -114,7 +119,7 @@ describe('Notification delivery and read state', () => {
     );
     await request(app)
       .post('/api/orders/public/cancel')
-      .send({ token: publicTokenFrom(order) })
+      .send({ submissionId: randomUUID(), token: publicTokenFrom(order) })
       .expect(200);
     for (const actor of [admin, salesman]) {
       const notice = (await list(actor)).filter(

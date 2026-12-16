@@ -90,10 +90,15 @@ describe('Firestore Security Rules', () => {
     expect((await db.doc(path).get()).data()).toEqual(product);
     expect((await read()).status).toBe(200);
     expect((await read(salesman.headers)).status).toBe(200);
+    const submissionId = randomUUID();
     const edit = await request(app)
       .patch('/api/products/' + product.id)
       .set('Cookie', admin.cookie)
-      .send({ expectedVersion: 1, sellingPrice: '20' })
+      .send({
+        submissionId,
+        expectedVersion: 1,
+        sellingPrice: '20',
+      })
       .expect(200);
     expect((await db.doc(path).get()).data()).toEqual(
       productSchema.parse(edit.body),
@@ -101,6 +106,18 @@ describe('Firestore Security Rules', () => {
     const result = await read(salesman.headers);
     expect(result.status).toBe(200);
     expect((await result.json()).fields.sellingPrice.stringValue).toBe('20.00');
+    const receipt = `${tenant}/commandReceipts/${submissionId}`;
+    expect((await db.doc(receipt).get()).exists).toBe(true);
+    for (const headers of [access.headers, salesman.headers])
+      expect((await fetch(`${docs}/${receipt}`, { headers })).status).toBe(403);
+    expect(
+      (
+        await fetch(`${docs}/${receipt}`, {
+          headers: access.headers,
+          method: 'DELETE',
+        })
+      ).status,
+    ).toBe(403);
   });
 
   it('denies unsigned requests and Firebase identities without a read grant', async () => {
@@ -239,6 +256,7 @@ describe('Firestore Security Rules', () => {
       `${tenant}/activeProducts/${randomUUID()}`,
       `${tenant}/products/${product.id}`,
       `${tenant}/visitPhotos/${randomUUID()}`,
+      `${tenant}/commandReceipts/${randomUUID()}`,
       `memberships/${admin.id}`,
       `memberships/${randomUUID()}`,
       access.session.path,

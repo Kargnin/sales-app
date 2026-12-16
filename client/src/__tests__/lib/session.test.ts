@@ -148,6 +148,67 @@ it("registers with a verified identity and no client-controlled role or email", 
   expect(auth()).toMatchObject({ status: "signedIn", user });
 });
 
+const membershipRequired = () =>
+  response(
+    {
+      error: "Membership required",
+      code: "MEMBERSHIP_REQUIRED",
+      identityId: user.id,
+    },
+    403,
+  );
+
+it("checks the verified membership after a lost signup receipt before another business can be created", async () => {
+  fetchMock
+    .mockResolvedValueOnce(membershipRequired())
+    .mockRejectedValueOnce(new Error("lost receipt"))
+    .mockResolvedValueOnce(response(user));
+  await auth().hydrate();
+  const input = { businessName: "Business", username: "Owner" };
+  const first = auth().register(input);
+  const duplicate = auth().register(input);
+  await expect(first).rejects.toThrow(/connection/);
+  await expect(duplicate).rejects.toThrow(/connection/);
+  expect(auth().status).toBe("membershipRequired");
+  await auth().register(input);
+  expect(fetchMock.mock.calls.map(([, options]) => options.method)).toEqual([
+    "GET",
+    "POST",
+    "GET",
+  ]);
+  expect(fetchMock).toHaveBeenLastCalledWith(
+    "https://api.test/api/users/me",
+    expect.objectContaining({
+      headers: expect.objectContaining({ "X-Expected-User": user.id }),
+    }),
+  );
+  expect(auth().user).toEqual(user);
+});
+
+it("rechecks membership when an invitation was accepted during a retry", async () => {
+  const salesman = { ...user, role: "salesman" };
+  fetchMock
+    .mockResolvedValueOnce(membershipRequired())
+    .mockRejectedValueOnce(new Error("lost receipt"))
+    .mockResolvedValueOnce(membershipRequired())
+    .mockResolvedValueOnce(
+      response({ error: "Invitation is no longer available" }, 410),
+    )
+    .mockResolvedValueOnce(response(salesman));
+  await auth().hydrate();
+  const input = { token: "a".repeat(43), username: "rep" };
+  await expect(auth().registerSalesman(input)).rejects.toThrow(/connection/);
+  await auth().registerSalesman(input);
+  expect(fetchMock.mock.calls.map(([, options]) => options.method)).toEqual([
+    "GET",
+    "POST",
+    "GET",
+    "POST",
+    "GET",
+  ]);
+  expect(auth().user).toEqual(salesman);
+});
+
 it("refuses a web signup after the verified cookie changed before membership", async () => {
   jest
     .mocked(getProviderCookie)

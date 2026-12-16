@@ -4,8 +4,9 @@ import { catalogEntrySchema } from './catalog.schemas';
 import {
   entityIdSchema,
   isoDateSchema,
-  pageQuerySchema,
+  listQuery,
   paginationSchema,
+  submissionSchema,
   versionSchema,
 } from './common.schemas';
 
@@ -52,22 +53,34 @@ export const createShopSchema = z
   })
   .strict();
 export type CreateShopInput = z.infer<typeof createShopSchema>;
+export const createShopCommandSchema = createShopSchema.extend(
+  submissionSchema.shape,
+);
 
-export const updateShopSchema = createShopSchema
-  .partial()
-  .extend({
-    expectedVersion: versionSchema,
-    addressLine: createShopSchema.shape.addressLine.nullable(),
-  })
-  .refine(
-    ({ expectedVersion, ...fields }) => Object.keys(fields).length > 0,
-    'Provide a shop edit',
-  );
+const shopEdit = createShopSchema.partial().extend({
+  expectedVersion: versionSchema,
+  addressLine: createShopSchema.shape.addressLine.nullable(),
+});
+const hasEdit = ({
+  name,
+  primaryPhone,
+  addressLine,
+  referenceLocation,
+}: z.infer<typeof shopEdit>) =>
+  name !== undefined ||
+  primaryPhone !== undefined ||
+  addressLine !== undefined ||
+  referenceLocation !== undefined;
+export const updateShopSchema = shopEdit.refine(hasEdit, 'Provide a shop edit');
 export type UpdateShopInput = z.infer<typeof updateShopSchema>;
+export const updateShopCommandSchema = shopEdit
+  .extend(submissionSchema.shape)
+  .refine(hasEdit, 'Provide a shop edit');
+export type UpdateShopCommand = z.infer<typeof updateShopCommandSchema>;
 
-export const approveShopSchema = z
-  .object({ expectedVersion: versionSchema })
-  .strict();
+export const approveShopSchema = submissionSchema.extend({
+  expectedVersion: versionSchema,
+});
 export const rejectShopSchema = approveShopSchema.extend({
   reason: z.string().trim().min(1).max(500),
 });
@@ -132,7 +145,11 @@ export const shopSchema = catalogEntrySchema
   );
 export type Shop = z.infer<typeof shopSchema>;
 
-export const shopQuerySchema = pageQuerySchema;
+export const shopQuerySchema = listQuery({
+  search: z.string().trim().max(160).optional(),
+  approvalStatus: z.nativeEnum(ShopStatus).optional(),
+  includeArchived: z.enum(['true', 'false']).optional(),
+});
 export const shopListSchema = z
   .object({
     shops: z.array(shopSchema),
