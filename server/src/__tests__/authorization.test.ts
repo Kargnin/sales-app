@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { AuthPayload } from '@sales-app/shared';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { app } from '../app.js';
+import { app } from './helpers/http.js';
 import { db } from '../db/connection.js';
 import { membershipRef, shops, tenantRef } from '../db/schema.js';
-import { registerMembership } from '../services/membership.service.js';
+import { createSalesman } from '../services/membership.service.js';
 import {
   cancelPublicOrder,
   correctPayment,
@@ -22,11 +22,8 @@ import {
   publicTokenFrom,
   registerAdmin,
   registerSalesman,
+  session,
 } from './helpers/fixtures.js';
-
-function session(user: Actor, role: AuthPayload['role']): AuthPayload {
-  return { sub: user.id, tenantId: user.tenantId, role, tokenVersion: 0 };
-}
 
 describe('Live authorization at the HTTP and transaction boundaries', () => {
   let admin: Actor, creator: Actor, colleague: Actor, outsider: Actor;
@@ -44,14 +41,15 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
   const get = (actor: Actor, path: string) =>
     request(app)
       .get('/api/' + path)
-      .set('Authorization', actor.token);
+      .set('Cookie', actor.cookie);
 
   it('rejects an inactive member and a closing Tenant across all protected route families', async () => {
-    const inactive = await registerSalesman(admin);
+    const manager = await registerAdmin();
+    const inactive = await registerSalesman(manager);
     const closing = await registerAdmin();
     await request(app)
       .patch('/api/users/' + inactive.id)
-      .set('Authorization', admin.token)
+      .set('Cookie', manager.cookie)
       .send({ status: 'inactive' })
       .expect(200);
     await tenantRef(closing.tenantId).update({ status: 'closing' });
@@ -71,7 +69,7 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
       }
       await request(app)
         .patch('/api/notifications/mark-all-read')
-        .set('Authorization', actor.token)
+        .set('Cookie', actor.cookie)
         .expect(401);
     }
   });
@@ -81,18 +79,18 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
     await get(colleague, 'users').expect(403);
     await request(app)
       .post(path + '/generate-invite')
-      .set('Authorization', colleague.token)
+      .set('Cookie', colleague.cookie)
       .expect(403);
     await request(app)
       .patch(path + '/' + creator.id)
-      .set('Authorization', colleague.token)
+      .set('Cookie', colleague.cookie)
       .send({ status: 'inactive' })
       .expect(403);
     await expect(
-      registerMembership(
-        { username: randomUUID(), password: 'fixture-only' },
-        { actor: session(colleague, 'salesman') },
-      ),
+      createSalesman(session(colleague, 'salesman'), {
+        username: randomUUID(),
+        email: randomUUID() + '@example.org',
+      }),
     ).rejects.toMatchObject({ status: 403 });
     for (const fields of [
       { role: 'salesman' },
@@ -101,13 +99,13 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
     ]) {
       await request(app)
         .patch(path + '/me')
-        .set('Authorization', admin.token)
-        .send(fields)
+        .set('Cookie', admin.cookie)
+        .send({ phone: null, ...fields })
         .expect(400);
     }
     await request(app)
       .delete(path + '/' + admin.id)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .expect(404);
     expect((await get(admin, 'users').expect(200)).body.admin).toMatchObject({
       id: admin.id,
@@ -116,14 +114,14 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
   });
 
   it('does not accept a second Admin membership as the Tenant Admin', async () => {
-    const extra = await registerSalesman(admin);
+    const extra = await registerSalesman(await registerAdmin());
     await membershipRef(extra.id).update({ role: 'admin' });
     await get(extra, 'products').expect(401);
     await expect(
-      registerMembership(
-        { username: randomUUID(), password: 'fixture-only' },
-        { actor: session(extra, 'admin') },
-      ),
+      createSalesman(session(extra, 'admin'), {
+        username: randomUUID(),
+        email: randomUUID() + '@example.org',
+      }),
     ).rejects.toMatchObject({ status: 401 });
   });
 
@@ -194,15 +192,20 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
       }
       await expect(access(other)).rejects.toMatchObject({ status: 403 });
       await expect(access(foreign)).rejects.toMatchObject({ status: 404 });
-      await expect(
-        access({ ...seller, tokenVersion: 3 }),
-      ).rejects.toMatchObject({ status: 401 });
+      for (const invalid of [{ tokenVersion: 3 }, { sid: other.sid }]) {
+        await expect(access({ ...seller, ...invalid })).rejects.toMatchObject({
+          status: 401,
+        });
+      }
     }
   });
 
   it('checks live membership in the Order transaction even without the HTTP middleware', async () => {
-    const staff = await registerSalesman(admin);
-    const order = await createOrder(staff, shopId, productId);
+    const manager = await registerAdmin();
+    const staff = await registerSalesman(manager);
+    const shop = await createShop(manager);
+    const product = await createProduct(manager);
+    const order = await createOrder(staff, shop.id, product.id);
     const actor = session(staff, 'salesman');
     await membershipRef(staff.id).update({ status: 'inactive' });
     await expect(orderDetail(actor, order.id)).rejects.toMatchObject({
@@ -212,7 +215,7 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
       recordPayment(actor, order.id, { paymentMethod: 'cash' }),
     ).rejects.toMatchObject({ status: 401 });
     expect(
-      (await orderDetail(session(admin, 'admin'), order.id)).payments,
+      (await orderDetail(session(manager, 'admin'), order.id)).payments,
     ).toHaveLength(0);
   });
 
@@ -226,7 +229,7 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
     for (const actor of [admin, creator]) {
       await request(app)
         .patch('/api/orders/' + order.id)
-        .set('Authorization', actor.token)
+        .set('Cookie', actor.cookie)
         .send(changes)
         .expect(404);
     }

@@ -10,7 +10,7 @@ export function apiClient<S extends z.ZodTypeAny>(
   schema: S,
   config?: RequestConfig,
 ): Promise<z.output<S>> {
-  return withSession((token) => requestJson(endpoint, schema, config, token));
+  return withSession((userId) => requestJson(endpoint, schema, config, userId));
 }
 
 export function setApiErrors<T extends FieldValues>(

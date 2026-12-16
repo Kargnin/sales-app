@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { beforeAll, it, describe, expect } from 'vitest';
 import request from 'supertest';
 import {
+  session,
   registerAdmin,
   registerSalesman,
   createProduct,
@@ -11,7 +12,7 @@ import {
   publicTokenFrom,
   type Actor,
 } from './helpers/fixtures.js';
-import { app } from '../app.js';
+import { app } from './helpers/http.js';
 import { products, shops } from '../db/schema.js';
 import {
   correctPayment,
@@ -41,15 +42,15 @@ describe('Order persistence, Retailer access and payments', () => {
   const pay = (id: string, amountPaid: unknown, who = admin) =>
     request(app)
       .post(path(id) + '/payments')
-      .set('Authorization', who.token)
+      .set('Cookie', who.cookie)
       .send({ paymentMethod: 'upi', amountPaid });
   const quickPay = (id: string) =>
     request(app)
       .post(path(id) + '/mark-paid')
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ paymentMethod: 'cash' });
   const submit = (input: object) =>
-    request(app).post(base).set('Authorization', salesman.token).send(input);
+    request(app).post(base).set('Cookie', salesman.cookie).send(input);
   const newOrder = () => createOrder(salesman, shopId, productId);
 
   beforeAll(async () => {
@@ -140,7 +141,7 @@ describe('Order persistence, Retailer access and payments', () => {
       expect(order).not.toHaveProperty('salesmanId');
       await request(app)
         .get(path(order.id))
-        .set('Authorization', salesman.token)
+        .set('Cookie', salesman.cookie)
         .expect(403);
     });
     it('lists only scoped orders for each role and denies cross-Tenant reads', async () => {
@@ -149,14 +150,14 @@ describe('Order persistence, Retailer access and payments', () => {
       const other = await createOrder(admin, otherShop.id, productId);
       const list = await request(app)
         .get(base + '/shop/' + otherShop.id)
-        .set('Authorization', salesman.token)
+        .set('Cookie', salesman.cookie)
         .expect(200);
       expect(list.body.orders.map((order: { id: string }) => order.id)).toEqual(
         [own.id],
       );
       const page = await request(app)
         .get(base + '?page=1&limit=1&shopId=' + otherShop.id)
-        .set('Authorization', admin.token)
+        .set('Cookie', admin.cookie)
         .expect(200);
       expect(page.body.pagination).toMatchObject({
         totalCount: 2,
@@ -165,11 +166,11 @@ describe('Order persistence, Retailer access and payments', () => {
       expect(page.body.orders).toHaveLength(1);
       await request(app)
         .get(path(other.id))
-        .set('Authorization', outsider.token)
+        .set('Cookie', outsider.cookie)
         .expect(404);
       await request(app)
         .get(base + '/shop/' + otherShop.id)
-        .set('Authorization', outsider.token)
+        .set('Cookie', outsider.cookie)
         .expect(404);
     });
     it('computes exact totals and snapshots across multiple Products', async () => {
@@ -181,7 +182,7 @@ describe('Order persistence, Retailer access and payments', () => {
       expect(order.createdByUserId).toBe(salesman.id);
       const detail = await request(app)
         .get(path(order.id))
-        .set('Authorization', salesman.token)
+        .set('Cookie', salesman.cookie)
         .expect(200);
       expect(detail.body.items).toContainEqual({
         productId: second.id,
@@ -196,7 +197,7 @@ describe('Order persistence, Retailer access and payments', () => {
       const order = await createOrder(salesman, shopId, product.id, 3);
       await request(app)
         .patch('/api/products/' + product.id)
-        .set('Authorization', admin.token)
+        .set('Cookie', admin.cookie)
         .send({ expectedVersion: 1, name: 'New Name', sellingPrice: '35.00' })
         .expect(200);
       await products(admin.tenantId).doc(product.id).update({
@@ -219,13 +220,13 @@ describe('Order persistence, Retailer access and payments', () => {
       for (const who of [admin, salesman]) {
         await request(app)
           .patch(path(order.id) + '/status')
-          .set('Authorization', who.token)
+          .set('Cookie', who.cookie)
           .send({ status: 'delivered' })
           .expect(404);
       }
       const result = await request(app)
         .get(path(order.id))
-        .set('Authorization', admin.token)
+        .set('Cookie', admin.cookie)
         .expect(200);
       expect(result.body.fulfilmentStage).toBe('not_started');
     });
@@ -273,7 +274,7 @@ describe('Order persistence, Retailer access and payments', () => {
         await cancel(publicTokenFrom(order)).expect(404);
         const { body } = await request(app)
           .get(path(order.id))
-          .set('Authorization', admin.token)
+          .set('Cookie', admin.cookie)
           .expect(200);
         expect(body.shareUrl).toBeNull();
       },
@@ -329,12 +330,7 @@ describe('Order persistence, Retailer access and payments', () => {
   describe('Payments', () => {
     it('projects effective collections to field staff, protects correction history, and shows only totals publicly', async () => {
       const order = await newOrder();
-      const actor = {
-        tenantId: admin.tenantId,
-        sub: admin.id,
-        role: 'admin' as const,
-        tokenVersion: 0,
-      };
+      const actor = session(admin, 'admin');
       const { body: first } = await pay(order.id, '10.10').expect(201);
       expect(first).toMatchObject({
         outstandingAmount: '15.40',
@@ -351,10 +347,7 @@ describe('Order persistence, Retailer access and payments', () => {
         paidAmount: '9.12',
       });
       const detail = (who: Actor) =>
-        request(app)
-          .get(path(order.id))
-          .set('Authorization', who.token)
-          .expect(200);
+        request(app).get(path(order.id)).set('Cookie', who.cookie).expect(200);
       const { body: adminView } = await detail(admin);
       expect(adminView.canCorrectPayments).toBe(true);
       expect(adminView.payments[0]).toMatchObject({
@@ -416,7 +409,7 @@ describe('Order persistence, Retailer access and payments', () => {
       expect(second.body.paymentStatus).toBe('paid');
       const { body } = await request(app)
         .get(path(order.id))
-        .set('Authorization', admin.token)
+        .set('Cookie', admin.cookie)
         .expect(200);
       expect(body.paidAmount).toBe('25.50');
       expect(body.payments).toHaveLength(2);
@@ -457,17 +450,10 @@ describe('Order persistence, Retailer access and payments', () => {
       await pay(order.id, '10.00').expect(201);
       const [payment] = await payments(order.id);
       for (const effectiveAmount of ['9.00', '7.25']) {
-        await correctPayment(
-          {
-            tenantId: admin.tenantId,
-            sub: admin.id,
-            role: 'admin',
-            tokenVersion: 0,
-          },
-          order.id,
-          payment.id,
-          { effectiveAmount, reason: 'Wrong amount' },
-        );
+        await correctPayment(session(admin, 'admin'), order.id, payment.id, {
+          effectiveAmount,
+          reason: 'Wrong amount',
+        });
       }
       const result = await quickPay(order.id).expect(201);
       expect(result.body).toMatchObject({
@@ -521,7 +507,7 @@ describe('Order persistence, Retailer access and payments', () => {
       for (const actor of [admin, salesman]) {
         const response = await request(app)
           .get(path(id))
-          .set('Authorization', actor.token)
+          .set('Cookie', actor.cookie)
           .expect(200);
         expect(response.body.shareUrl).toBe(shareUrl);
         expect(response.headers['cache-control']).toBe('no-store');
@@ -529,11 +515,11 @@ describe('Order persistence, Retailer access and payments', () => {
       const otherSalesman = await registerSalesman(admin);
       await request(app)
         .get(path(id))
-        .set('Authorization', otherSalesman.token)
+        .set('Cookie', otherSalesman.cookie)
         .expect(403);
       await request(app)
         .get(path(id))
-        .set('Authorization', outsider.token)
+        .set('Cookie', outsider.cookie)
         .expect(404);
     });
     it('omits tokens from list, Shop, pagination and payment responses', async () => {
@@ -546,10 +532,7 @@ describe('Order persistence, Retailer access and payments', () => {
         base + '?page=1&limit=5',
       ]) {
         responses.push(
-          await request(app)
-            .get(url)
-            .set('Authorization', admin.token)
-            .expect(200),
+          await request(app).get(url).set('Cookie', admin.cookie).expect(200),
         );
       }
       for (const { body } of responses) {

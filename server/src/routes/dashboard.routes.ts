@@ -19,7 +19,8 @@ router.get('/metrics', authorize('dashboard:read'), async (req, res) => {
   let salesmen = memberships
     .where('tenantId', '==', tenantId)
     .where('role', '==', 'salesman')
-    .where('status', '==', 'active');
+    .where('status', '==', 'active')
+    .where('pendingActivation', '==', false);
   if (!hasPermission(role, 'dashboard:read-all')) {
     orders = orders.where('createdByUserId', '==', sub);
     visits = visits.where('salesmanId', '==', sub);

@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, it, expect } from 'vitest';
 import request from 'supertest';
-import { app } from '../app.js';
+import { app } from './helpers/http.js';
 import { tenantRef } from '../db/schema.js';
 import {
   type Actor,
   registerAdmin,
   registerSalesman,
+  signIn,
   createShop,
   createProduct,
   createOrder,
@@ -24,7 +26,7 @@ describe('Dashboard metrics', () => {
     await createShop(other);
     const { body } = await request(app)
       .post('/api/visits')
-      .set('Authorization', salesman.token)
+      .set('Cookie', salesman.cookie)
       .send({ shopId: shop.id })
       .expect(201);
     await tenantRef(admin.tenantId)
@@ -33,7 +35,7 @@ describe('Dashboard metrics', () => {
       .update({ reviewStatus: 'admin_accepted' });
     await request(app)
       .post('/api/visits')
-      .set('Authorization', other.token)
+      .set('Cookie', other.cookie)
       .send({ shopId: (await createShop(admin)).id })
       .expect(201);
     const first = await createProduct(admin, 'Soap', '1250.50');
@@ -50,7 +52,7 @@ describe('Dashboard metrics', () => {
   const metrics = (actor: Actor) =>
     request(app)
       .get('/api/dashboard/metrics')
-      .set('Authorization', actor.token)
+      .set('Cookie', actor.cookie)
       .expect(200);
 
   it('counts only active Orders and accepted Visits across the Admin’s Tenant', async () => {
@@ -61,6 +63,29 @@ describe('Dashboard metrics', () => {
       totalVisits: 1,
       pendingApprovals: 1,
     });
+  });
+  it('counts a direct Salesman only after verified activation and until deactivation', async () => {
+    const owner = await registerAdmin();
+    const email = randomUUID() + '@example.org';
+    const { body: seller } = await request(app)
+      .post('/api/users')
+      .set('Cookie', owner.cookie)
+      .send({ username: randomUUID(), email })
+      .expect(201);
+    expect((await metrics(owner)).body.activeSalesmen).toBe(0);
+
+    await request(app)
+      .get('/api/users/me')
+      .set('Cookie', await signIn(email))
+      .expect(200);
+    expect((await metrics(owner)).body.activeSalesmen).toBe(1);
+
+    await request(app)
+      .patch('/api/users/' + seller.id)
+      .set('Cookie', owner.cookie)
+      .send({ status: 'inactive' })
+      .expect(200);
+    expect((await metrics(owner)).body.activeSalesmen).toBe(0);
   });
   it('scopes a Salesman to their own Orders, Visits and Shop submissions', async () => {
     expect((await metrics(salesman)).body).toMatchObject({

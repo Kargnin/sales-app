@@ -4,6 +4,10 @@ import {
   authStateSchema,
   createEmployeeSchema,
   generateInviteSchema,
+  inviteResponseSchema,
+  invitationSchema,
+  manageInviteSchema,
+  verifyInviteSchema,
   isoDateSchema,
   moneySchema,
   pageQuerySchema,
@@ -58,20 +62,65 @@ describe('Membership and session contracts', () => {
   it.each(['admin', 'salesman'])(
     'rejects a %s role in member and invitation inputs',
     (role) => {
-      const member = {
-        username: 'employee',
-        password: 'privatepassword',
-        role,
-      };
-      expect(createEmployeeSchema.safeParse(member).success).toBe(false);
-      expect(generateInviteSchema.safeParse({ role }).success).toBe(false);
+      const username = 'employee';
+      const email = 'employee@example.org';
       expect(
-        registerSalesmanSchema.safeParse({ ...member, token: 'test' }).success,
+        createEmployeeSchema.safeParse({ username, email, role }).success,
+      ).toBe(false);
+      expect(generateInviteSchema.safeParse({ email, role }).success).toBe(
+        false,
+      );
+      expect(manageInviteSchema.safeParse({ role }).success).toBe(false);
+      expect(
+        registerSalesmanSchema.safeParse({
+          username,
+          token: 'x'.repeat(43),
+          role,
+        }).success,
       ).toBe(false);
     },
   );
 
+  it('keeps the one-time link out of invitation listings', () => {
+    const token = 'x'.repeat(43);
+    const reply = {
+      id: user.id,
+      email: user.email,
+      expiresAt: user.createdAt,
+      inviteUrl: 'https://test.example.org/invite#' + token,
+    };
+    expect(inviteResponseSchema.parse(reply)).toEqual(reply);
+    expect(invitationSchema.safeParse(reply).success).toBe(false);
+    expect(verifyInviteSchema.safeParse({ token }).success).toBe(true);
+    expect(verifyInviteSchema.safeParse({ token: 'not-a-token' }).success).toBe(
+      false,
+    );
+    expect(generateInviteSchema.safeParse({}).success).toBe(false);
+    expect(manageInviteSchema.safeParse({}).success).toBe(true);
+  });
+
+  it('requires the verified identity on an unbound session without granting a member profile', () => {
+    const error = { error: 'Membership required', code: 'MEMBERSHIP_REQUIRED' };
+    const state = { status: 'membershipRequired', identityId: user.id };
+    expect(
+      apiErrorSchema.parse({ ...error, identityId: user.id }),
+    ).toMatchObject(error);
+    expect(apiErrorSchema.safeParse(error).success).toBe(false);
+    expect(
+      apiErrorSchema.safeParse({ ...error, identityId: user.email }).success,
+    ).toBe(false);
+    expect(
+      apiErrorSchema.safeParse({ error: 'Other', identityId: user.id }).success,
+    ).toBe(false);
+    expect(authStateSchema.parse(state)).toEqual(state);
+    expect(
+      authStateSchema.safeParse({ status: 'membershipRequired' }).success,
+    ).toBe(false);
+    expect(authStateSchema.safeParse({ ...state, user }).success).toBe(false);
+  });
+
   it('keeps credentials and inactive members out of the authorized profile', () => {
+    expect(userSchema.safeParse({ ...user, email: null }).success).toBe(false);
     expect(userSchema.safeParse({ ...user, tokenVersion: 3 }).success).toBe(
       false,
     );

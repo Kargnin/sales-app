@@ -1,6 +1,7 @@
 import { apiErrorSchema, type ApiError as ErrorBody } from "@sales-app/shared";
 import type { z } from "zod";
 import { API_BASE_URL } from "./constants";
+import { getProviderCookie } from "./provider";
 
 export interface RequestConfig {
   method?: "GET" | "POST" | "PATCH";
@@ -11,6 +12,7 @@ export interface RequestConfig {
 export class ApiError extends Error {
   readonly fields?: ErrorBody["fields"];
   readonly current?: unknown;
+  readonly membership?: Extract<ErrorBody, { code: "MEMBERSHIP_REQUIRED" }>;
 
   constructor(
     readonly status: number,
@@ -19,6 +21,9 @@ export class ApiError extends Error {
     super(body.error);
     this.fields = body.fields;
     this.current = body.current;
+    if ("code" in body && body.code === "MEMBERSHIP_REQUIRED") {
+      this.membership = body;
+    }
   }
 }
 
@@ -26,9 +31,10 @@ export async function requestJson<S extends z.ZodTypeAny>(
   endpoint: string,
   schema: S,
   { method = "GET", body, signal }: RequestConfig = {},
-  accessToken?: string,
+  expectedUser?: string,
 ): Promise<z.output<S>> {
   if (!API_BASE_URL) throw new Error("The server address is missing.");
+  const cookie = await getProviderCookie();
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
@@ -39,9 +45,11 @@ export async function requestJson<S extends z.ZodTypeAny>(
   try {
     response = await fetch(`${API_BASE_URL}${endpoint}`, {
       method,
+      credentials: cookie === undefined ? "include" : "omit",
       headers: {
         "Content-Type": "application/json",
-        ...(accessToken && { Authorization: `Bearer ${accessToken}` }),
+        ...(cookie && { Cookie: cookie }),
+        ...(expectedUser && { "X-Expected-User": expectedUser }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,

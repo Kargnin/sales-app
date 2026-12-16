@@ -7,16 +7,22 @@ import {
   type Product,
 } from "@sales-app/shared";
 import { apiClient, ApiError } from "../../lib/apiClient";
+import { readProductSnapshot } from "../../lib/firebaseReads";
+import { decodeProductSnapshot } from "../../lib/productSnapshot";
+import { withSession, useAuthStore } from "../../stores/authStore";
 import { usePrivateKey } from "../usePrivateKey";
 
 export function useProduct(id: string) {
   const key = usePrivateKey("products");
+  const user = useAuthStore((s) => s.user);
   return useQuery({
     queryKey: [...key, id],
-    queryFn: ({ signal }) => {
+    queryFn: async () => {
       if (!entityIdSchema.safeParse(id).success)
         throw new Error("Invalid product link.");
-      return apiClient(`/api/products/${id}`, productSchema, { signal });
+      if (!user) throw new Error("Please sign in.");
+      const snapshot = await withSession(() => readProductSnapshot(user, id));
+      return decodeProductSnapshot(snapshot);
     },
   });
 }

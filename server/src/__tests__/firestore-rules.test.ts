@@ -4,13 +4,14 @@ import { getAuth } from 'firebase-admin/auth';
 import { Timestamp } from 'firebase-admin/firestore';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { app } from '../app.js';
+import { app } from './helpers/http.js';
 import { config } from '../config.js';
 import { db, firebaseApp } from '../db/connection.js';
 import {
   createProduct,
   registerAdmin,
   registerSalesman,
+  signIn,
   type Actor,
 } from './helpers/fixtures.js';
 
@@ -19,8 +20,7 @@ import {
 const docs = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${config.GCLOUD_PROJECT}/databases/(default)/documents`;
 const auth = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`;
 
-async function signIn(uid: string, claims: Record<string, unknown>) {
-  const token = await getAuth(firebaseApp).createCustomToken(uid, claims);
+async function exchange(uid: string, token: string) {
   const login = await fetch(
     `${auth}/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=demo`,
     {
@@ -31,26 +31,40 @@ async function signIn(uid: string, claims: Record<string, unknown>) {
   );
   expect(login.status).toBe(200);
   const { idToken, refreshToken } = await login.json();
-  expect((await getAuth(firebaseApp).verifyIdToken(idToken)).uid).toBe(uid);
-  return { headers: { Authorization: `Bearer ${idToken}` }, refreshToken };
+  const claims = await getAuth(firebaseApp).verifyIdToken(idToken);
+  expect(claims.uid).toBe(uid);
+  return {
+    headers: { Authorization: `Bearer ${idToken}` },
+    refreshToken,
+    claims,
+  };
 }
 
-// FND-05 owns provider sign-in and token exchange. Model its private Better
-// Auth session document here, including Firestore's native timestamp.
-async function grant(actor: Actor, role: 'admin' | 'salesman') {
-  const session = db.collection('sessions').doc(randomUUID());
-  await session.create({
-    userId: actor.id,
-    token: randomUUID(),
-    expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000),
-  });
-  const claims = {
-    sid: session.id,
-    tenantId: actor.tenantId,
-    role,
-    tokenVersion: 0,
+// Issue inconsistent claims only in negative rules tests. Positive grants
+// always come from the same live Better Auth session as the API calls.
+async function invalidGrant(uid: string, claims: Record<string, unknown>) {
+  const token = await getAuth(firebaseApp).createCustomToken(uid, claims);
+  return exchange(uid, token);
+}
+
+async function grant(actor: Actor, cookie = actor.cookie) {
+  const { body } = await request(app)
+    .post('/auth/firebase-token')
+    .set('Cookie', cookie)
+    .send({})
+    .expect(200);
+  const { headers, refreshToken, claims } = await exchange(
+    actor.id,
+    body.token,
+  );
+  const { sid, tenantId, role, tokenVersion } = claims;
+  const session = db.collection('sessions').doc(sid);
+  return {
+    session,
+    headers,
+    refreshToken,
+    claims: { sid, tenantId, role, tokenVersion },
   };
-  return { session, claims, ...(await signIn(actor.id, claims)) };
 }
 
 describe('Firestore Security Rules', () => {
@@ -65,19 +79,20 @@ describe('Firestore Security Rules', () => {
   beforeEach(async () => {
     admin = await registerAdmin();
     product = productSchema.parse(await createProduct(admin));
-    access = await grant(admin, 'admin');
+    access = await grant(admin);
+    expect(access.session.id).toBe(admin.sessionId);
     tenant = `tenants/${admin.tenantId}`;
     path = `${tenant}/activeProducts/${product.id}`;
   });
 
   it('publishes exactly the acknowledged Product on create and edit for both roles', async () => {
-    const salesman = await grant(await registerSalesman(admin), 'salesman');
+    const salesman = await grant(await registerSalesman(admin));
     expect((await db.doc(path).get()).data()).toEqual(product);
     expect((await read()).status).toBe(200);
     expect((await read(salesman.headers)).status).toBe(200);
     const edit = await request(app)
       .patch('/api/products/' + product.id)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ expectedVersion: 1, sellingPrice: '20' })
       .expect(200);
     expect((await db.doc(path).get()).data()).toEqual(
@@ -91,11 +106,13 @@ describe('Firestore Security Rules', () => {
   it('denies unsigned requests and Firebase identities without a read grant', async () => {
     expect((await fetch(`${docs}/${path}`)).status).toBe(403);
     expect((await fetch(`${docs}/${tenant}/activeProducts`)).status).toBe(403);
-    expect((await read((await signIn(admin.id, {})).headers)).status).toBe(403);
+    expect(
+      (await read((await invalidGrant(admin.id, {})).headers)).status,
+    ).toBe(403);
   });
 
   it('denies another Tenant, mismatched claims and a session belonging to someone else', async () => {
-    const outsider = await grant(await registerAdmin(), 'admin');
+    const outsider = await grant(await registerAdmin());
     expect((await read(outsider.headers)).status).toBe(403);
     for (const invalid of [
       { sid: outsider.session.id },
@@ -104,7 +121,7 @@ describe('Firestore Security Rules', () => {
       { role: 'salesman' },
       { role: 'owner' },
     ]) {
-      const { headers } = await signIn(admin.id, {
+      const { headers } = await invalidGrant(admin.id, {
         ...access.claims,
         ...invalid,
       });
@@ -116,7 +133,7 @@ describe('Firestore Security Rules', () => {
     expect((await read()).status).toBe(200);
     await access.session.delete();
     expect((await read()).status).toBe(403);
-    const otherDevice = await grant(admin, 'admin');
+    const otherDevice = await grant(admin, await signIn(admin.email));
     expect((await read(otherDevice.headers)).status).toBe(200);
     const refresh = await fetch(
       `${auth}/securetoken.googleapis.com/v1/token?key=demo`,
@@ -152,6 +169,7 @@ describe('Firestore Security Rules', () => {
 
   it.each([
     { status: 'inactive' },
+    { pendingActivation: true },
     { tokenVersion: 1 },
     { tenantId: randomUUID() },
     { id: randomUUID() },
@@ -189,6 +207,7 @@ describe('Firestore Security Rules', () => {
     for (const denied of [
       tenant,
       `memberships/${admin.id}`,
+      `users/${admin.id}`,
       access.session.path,
       `${tenant}/products/${product.id}`,
       `${tenant}/shops/${randomUUID()}`,

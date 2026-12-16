@@ -1,117 +1,79 @@
 import { describe, it, expect } from 'vitest';
 import {
   registerBusinessSchema,
-  loginSchema,
   createShopSchema,
   createOrderSchema,
   createProductSchema,
   createVisitSchema,
   createPaymentSchema,
   createEmployeeSchema,
+  registerSalesmanSchema,
+  updateProfileSchema,
 } from '../schemas/index';
 
-describe('Auth Schemas', () => {
-  describe('registerBusinessSchema', () => {
-    it('accepts valid registration input', () => {
-      const input = {
-        businessName: 'Test Corp',
-        username: 'admin1',
-        email: 'admin@test.com',
-        password: 'securepass123',
-      };
-      expect(registerBusinessSchema.safeParse(input).success).toBe(true);
-    });
+describe('Verified membership inputs', () => {
+  const signup = { businessName: 'Soap Co', username: 'owner' };
+  const employee = { username: 'seller', email: ' Sales@Example.org ' };
+  const token = 'x'.repeat(43);
 
-    it('rejects short business name', () => {
-      const input = {
-        businessName: 'A',
-        username: 'admin1',
-        email: 'admin@test.com',
-        password: 'securepass123',
-      };
-      expect(registerBusinessSchema.safeParse(input).success).toBe(false);
-    });
-
-    it('rejects short password', () => {
-      const input = {
-        businessName: 'Test Corp',
-        username: 'admin1',
-        email: 'admin@test.com',
-        password: '123',
-      };
-      expect(registerBusinessSchema.safeParse(input).success).toBe(false);
-    });
-
-    it('rejects invalid email', () => {
-      const input = {
-        businessName: 'Test Corp',
-        username: 'admin1',
-        email: 'not-an-email',
-        password: 'securepass123',
-      };
-      expect(registerBusinessSchema.safeParse(input).success).toBe(false);
-    });
+  it('collects a business profile without provider credentials', () => {
+    expect(registerBusinessSchema.parse(signup)).toEqual(signup);
+    expect(
+      registerBusinessSchema.safeParse({ ...signup, businessName: 'X' })
+        .success,
+    ).toBe(false);
+    expect(
+      registerBusinessSchema.safeParse({ ...signup, username: 'ab' }).success,
+    ).toBe(false);
+    expect(registerSalesmanSchema.parse({ username: 'seller', token })).toEqual(
+      { username: 'seller', token },
+    );
   });
 
-  describe('loginSchema', () => {
-    it('accepts valid login input', () => {
-      const input = { username: 'admin1', password: 'securepass123' };
-      expect(loginSchema.safeParse(input).success).toBe(true);
-    });
-
-    it('rejects empty username', () => {
-      const input = { username: '', password: 'securepass123' };
-      expect(loginSchema.safeParse(input).success).toBe(false);
-    });
+  it.each([
+    { email: 'other@example.org' },
+    { password: 'testvalue' },
+    { role: 'admin' },
+    { tenantId: 'another' },
+  ])('rejects overposted identity or authority %o', (extra) => {
+    expect(
+      registerBusinessSchema.safeParse({ ...signup, ...extra }).success,
+    ).toBe(false);
+    expect(
+      registerSalesmanSchema.safeParse({ username: 'seller', token, ...extra })
+        .success,
+    ).toBe(false);
   });
 
-  describe('createEmployeeSchema', () => {
-    it('accepts valid employee input', () => {
-      const input = {
-        username: 'salesman1',
-        password: 'temppass123',
-        phone: '9876543210',
-      };
-      expect(createEmployeeSchema.safeParse(input).success).toBe(true);
+  it('requires and normalizes the direct recipient email', () => {
+    expect(createEmployeeSchema.parse(employee)).toEqual({
+      username: 'seller',
+      email: 'sales@example.org',
     });
+    expect(createEmployeeSchema.safeParse({ username: 'seller' }).success).toBe(
+      false,
+    );
+    expect(
+      createEmployeeSchema.safeParse({ ...employee, email: 'invalid' }).success,
+    ).toBe(false);
+    expect(
+      createEmployeeSchema.safeParse({ ...employee, password: 'testvalue' })
+        .success,
+    ).toBe(false);
+  });
 
-    it('requires the server to set the role', () => {
-      const input = {
-        username: 'salesman1',
-        password: 'temppass123',
-      };
-      const result = createEmployeeSchema.safeParse(input);
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data).not.toHaveProperty('role');
-      }
-    });
+  it('limits self-service edits to the phone number', () => {
+    expect(updateProfileSchema.parse({ phone: null })).toEqual({ phone: null });
+    expect(
+      updateProfileSchema.safeParse({ phone: null, newPassword: 'testvalue' })
+        .success,
+    ).toBe(false);
+    expect(updateProfileSchema.safeParse({}).success).toBe(false);
   });
 });
 
 const shopId = '550e8400-e29b-41d4-a716-446655440000';
 const productId = '550e8400-e29b-41d4-a716-446655440001';
-
-describe('Sole Admin', () => {
-  it('requires a recovery email for registration', () => {
-    expect(
-      registerBusinessSchema.safeParse({
-        businessName: 'Sales',
-        username: 'owner',
-        password: 'password123',
-      }).success,
-    ).toBe(false);
-  });
-  it('rejects a second Admin', () => {
-    expect(
-      createEmployeeSchema.safeParse({
-        username: 'owner',
-        password: 'password123',
-        role: 'admin',
-      }).success,
-    ).toBe(false);
-  });
-});
 
 describe('Shop registration', () => {
   const referenceLocation = {

@@ -1,221 +1,123 @@
 import { useState } from "react";
 import {
-  View,
-  ScrollView,
-  TouchableOpacity,
   ActivityIndicator,
-  Clipboard,
+  KeyboardAvoidingView,
+  ScrollView,
+  View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../../../src/components/ui/text";
-import { Button } from "../../../src/components/ui/button";
-import { apiClient } from "../../../src/lib/apiClient";
-import { createURL } from "expo-linking";
-import { inviteResponseSchema } from "@sales-app/shared";
+import { Card } from "../../../src/components/ui/card";
+import { LoadError } from "../../../src/components/shared/LoadError";
 import { PageControls } from "../../../src/components/shared/PageControls";
+import { AddSalesman } from "../../../src/features/team/add-salesman";
+import {
+  InvitationReceipt,
+  PendingInvitation,
+  type InvitationLink,
+} from "../../../src/features/team/invitation";
 import { useEmployees } from "../../../src/hooks/queries/useEmployees";
 
 export default function TeamScreen() {
+  const insets = useSafeAreaInsets();
   const [page, setPage] = useState(1);
+  const [issued, setIssued] = useState<InvitationLink>();
   const { data, isPending, error, refetch } = useEmployees(page);
-  const [inviteError, setInviteError] = useState<string | null>(null);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [inviteLink, setInviteLink] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
-  const handleGenerateInvite = async () => {
-    setInviteError(null);
-    setIsGenerating(true);
-    try {
-      const { inviteToken } = await apiClient(
-        "/api/users/generate-invite",
-        inviteResponseSchema,
-        { method: "POST" },
-      );
-      setInviteLink(createURL(`/invite/${inviteToken}`));
-      setCopied(false);
-    } catch (error) {
-      setInviteError(
-        error instanceof Error
-          ? error.message
-          : "Couldn’t generate the invitation.",
-      );
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  const handleCopyLink = () => {
-    if (inviteLink) {
-      Clipboard.setString(inviteLink);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
+  const invitations = data?.invitations.filter(
+    (invitation) => invitation.id !== issued?.id,
+  );
 
   return (
-    <ScrollView
-      contentContainerStyle={{ flexGrow: 1, padding: 24, paddingBottom: 120 }}
-      className="bg-canvas"
-      showsVerticalScrollIndicator={false}
+    <KeyboardAvoidingView
+      className="flex-1 bg-canvas"
+      behavior={process.env.EXPO_OS === "ios" ? "padding" : "height"}
     >
-      <View className="flex-col gap-6">
-        {/* Header */}
-        <View className="flex-row items-center justify-between">
-          <View>
-            <Text variant="heading" color="charcoal">
-              Team Management
-            </Text>
-            <Text variant="caption" color="ash">
-              Manage and invite your field representatives.
-            </Text>
-          </View>
-          <View className="w-10 h-10 rounded-full bg-surface border border-stone-border items-center justify-center">
-            <Ionicons name="people" size={20} color="#1c1b1b" />
-          </View>
-        </View>
-
-        {/* Generate Invitation Card */}
-        <View
-          className="bg-surface border border-stone-border rounded-2xl p-6 gap-4"
-          style={{
-            shadowColor: "#000",
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.02,
-            shadowRadius: 6,
-            elevation: 2,
-          }}
-        >
-          <View className="flex-row items-center gap-3">
-            <View className="w-10 h-10 rounded-xl bg-ember-orange/10 border border-ember-orange/20 items-center justify-center">
-              <Ionicons name="mail-open-outline" size={20} color="#ff3e00" />
-            </View>
-            <View className="flex-1">
-              <Text variant="label-medium" color="charcoal">
-                Invite Field Salesman
-              </Text>
-              <Text variant="caption" color="ash">
-                Generate a link valid for 7 days.
-              </Text>
-            </View>
-          </View>
-
-          {inviteError && <Text accessibilityRole="alert">{inviteError}</Text>}
-          {inviteLink ? (
-            <View className="gap-3 mt-2">
-              <View className="bg-surface-recessed border border-stone-border rounded-xl p-3 flex-row items-center justify-between">
-                <Text
-                  variant="caption"
-                  color="charcoal"
-                  className="flex-1 mr-4"
-                  numberOfLines={1}
-                  ellipsizeMode="middle"
-                >
-                  {inviteLink}
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: insets.bottom + 88 }}
+      >
+        <View className="w-full max-w-5xl self-center gap-6 p-4 md:flex-row md:p-6">
+          <View className="gap-5 md:flex-1">
+            {issued ? (
+              <Card>
+                <InvitationReceipt
+                  link={issued}
+                  onDone={() => setIssued(undefined)}
+                />
+              </Card>
+            ) : (
+              <AddSalesman onInvite={setIssued} />
+            )}
+            {invitations && invitations.length > 0 && (
+              <View className="gap-3">
+                <Text variant="heading-sm" color="charcoal" role="heading">
+                  Pending invitations ({invitations.length})
                 </Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel="Copy invitation link"
-                  hitSlop={10}
-                  onPress={handleCopyLink}
-                  className={`px-3 py-1.5 rounded-lg flex-row items-center gap-1.5 ${
-                    copied
-                      ? "bg-success/15 border border-success/30"
-                      : "bg-midnight"
-                  }`}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons
-                    name={copied ? "checkmark" : "copy-outline"}
-                    size={14}
-                    color={copied ? "#00ca48" : "#ffffff"}
+                {invitations.map((invitation) => (
+                  <PendingInvitation
+                    key={invitation.id}
+                    invitation={invitation}
                   />
-                  <Text
-                    variant="caption"
-                    color={copied ? "success" : "surface"}
-                  >
-                    {copied ? "Copied" : "Copy"}
-                  </Text>
-                </TouchableOpacity>
+                ))}
               </View>
-              <TouchableOpacity
-                accessibilityRole="button"
-                onPress={() => setInviteLink(null)}
-                className="items-center py-1"
-                activeOpacity={0.7}
-              >
-                <Text variant="caption" color="ash" className="underline">
-                  Generate another invite link
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <Button
-              variant="secondary"
-              loading={isGenerating}
-              onPress={handleGenerateInvite}
-              className="mt-2"
-              accessibilityRole="button"
-              accessibilityLabel="Generate invitation link"
-            >
-              Generate Invite Link
-            </Button>
-          )}
-        </View>
-
-        {isPending && <ActivityIndicator accessibilityLabel="Loading team" />}
-        {error && (
-          <View className="gap-3">
-            <Text accessibilityRole="alert">{error.message}</Text>
-            <Button
-              variant="secondary"
-              accessibilityRole="button"
-              onPress={() => refetch()}
-            >
-              Retry
-            </Button>
+            )}
           </View>
-        )}
-        {data && (
-          <>
-            <View className="gap-1">
-              <Text variant="label-medium" color="charcoal">
-                Administrator
-              </Text>
-              <Text>{data.admin.username}</Text>
-            </View>
-            <View className="gap-3">
-              <Text variant="label-medium" color="charcoal">
-                Salesmen ({data.pagination.totalCount})
-              </Text>
-              {data.salesmen.length === 0 && (
-                <Text>No Salesmen have joined yet.</Text>
-              )}
-              {data.salesmen.map((member) => (
-                <View
-                  key={member.id}
-                  className="bg-surface border border-stone-border rounded-xl p-4 flex-row items-center gap-2"
-                >
-                  <Text
-                    variant="label-medium"
-                    color="charcoal"
-                    className="flex-1"
-                  >
-                    {member.username}
+          <View className="gap-5 md:flex-1">
+            {isPending && (
+              <ActivityIndicator accessibilityLabel="Loading team" />
+            )}
+            {error && (
+              <LoadError message={error.message} onRetry={() => refetch()} />
+            )}
+            {data && (
+              <>
+                <View className="gap-1">
+                  <Text variant="heading-sm" color="charcoal" role="heading">
+                    Administrator
                   </Text>
-                  <Text>
-                    {member.status === "active" ? "Active" : "Inactive"}
-                  </Text>
+                  <Text>{data.admin.username}</Text>
                 </View>
-              ))}
-              <PageControls
-                pagination={data.pagination}
-                onPageChange={setPage}
-              />
-            </View>
-          </>
-        )}
-      </View>
-    </ScrollView>
+                <View className="gap-3">
+                  <Text variant="heading-sm" color="charcoal" role="heading">
+                    Salesmen ({data.pagination.totalCount})
+                  </Text>
+                  {data.salesmen.length === 0 && (
+                    <Text>No Salesmen have joined yet.</Text>
+                  )}
+                  {data.salesmen.map((member) => {
+                    const [status, indicator] =
+                      member.status !== "active"
+                        ? ["Inactive", "bg-ash"]
+                        : member.pendingActivation
+                          ? ["Awaiting first sign-in", "bg-warning"]
+                          : ["Active", "bg-success"];
+                    return (
+                      <Card key={member.id} className="gap-1">
+                        <Text variant="label-medium" color="charcoal">
+                          {member.username}
+                        </Text>
+                        <Text>{member.email}</Text>
+                        <View className="flex-row items-center gap-2">
+                          <View
+                            className={`w-2 h-2 rounded-full ${indicator}`}
+                          />
+                          <Text variant="caption">{status}</Text>
+                        </View>
+                      </Card>
+                    );
+                  })}
+                  <PageControls
+                    pagination={data.pagination}
+                    onPageChange={setPage}
+                  />
+                </View>
+              </>
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }

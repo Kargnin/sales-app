@@ -1,8 +1,15 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import { apiErrorSchema } from '@sales-app/shared';
-import { InvalidInput } from './middleware/validate.js';
+import { toNodeHandler } from 'better-auth/node';
+import { getAuth } from 'firebase-admin/auth';
+import { z } from 'zod';
+import { apiErrorSchema, firebaseTokenSchema } from '@sales-app/shared';
+import { auth } from './auth.js';
+import { db, firebaseApp } from './db/connection.js';
+import { checkActor } from './db/schema.js';
+import { authenticate, identify } from './middleware/authenticate.js';
+import { InvalidInput, validate } from './middleware/validate.js';
 import { requestError } from './db/errors.js';
 import { config } from './config.js';
 import { requestId } from './middleware/requestId.js';
@@ -20,20 +27,63 @@ export const app = express();
 
 // ─── Global Middleware ───────────────────────────────
 app.use(helmet());
-app.use(
-  cors({
-    origin:
-      config.CORS_ORIGIN === '*'
-        ? true
-        : config.CORS_ORIGIN.split(',').map((s) => s.trim()),
-    credentials: true,
-  }),
-);
-app.use(express.json({ limit: '1mb' }));
+app.use(cors({ origin: config.PUBLIC_APP_ORIGIN, credentials: true }));
 app.use(requestId);
 app.use(requestLogger);
+app.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+// Better Auth consumes the raw request, including Apple's form POST.
+// Publish only the provider, session and Expo browser endpoints we use.
+const handleAuth = toNodeHandler(auth);
+for (const path of [
+  '/api/auth/sign-in/social',
+  '/api/auth/callback/google',
+  '/api/auth/callback/apple',
+  '/api/auth/expo-authorization-proxy',
+])
+  app.all(path, handleAuth);
+
+// Refuse a stale tab before Better Auth can revoke or replace the new cookie.
+app.all(
+  ['/api/auth/get-session', '/api/auth/sign-out'],
+  (req, res, next) =>
+    req.get('X-Expected-User') === undefined
+      ? next()
+      : identify(req, res, next),
+  handleAuth,
+);
+
+// CORS alone cannot stop a browser submitting a cookie-bearing form.
+app.use((req, res, next) => {
+  if (req.headers.origin && req.headers.origin !== config.PUBLIC_APP_ORIGIN) {
+    res.status(403).json({ error: 'Untrusted request origin' });
+    return;
+  }
+  next();
+});
+app.use(express.json({ limit: '1mb' }));
 
 // ─── Routes ──────────────────────────────────────────
+app.post(
+  '/auth/firebase-token',
+  authenticate,
+  validate(z.object({}).strict().optional()),
+  async (req, res) => {
+    const actor = req.user!;
+    await db.runTransaction((tx) => checkActor(tx, actor), { readOnly: true });
+    const { sub, sid, tenantId, role, tokenVersion } = actor;
+    const token = await getAuth(firebaseApp).createCustomToken(sub, {
+      sid,
+      tenantId,
+      role,
+      tokenVersion,
+    });
+    res.json(firebaseTokenSchema.parse({ token }));
+  },
+);
 app.use('/auth', authRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/shops', shopsRouter);

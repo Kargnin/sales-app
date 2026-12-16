@@ -2,13 +2,22 @@
 
 ## Current status — 17 December 2026
 
-**FND-03 passed. FND-04 awaits CI.** Begin FND-05 after all three CI jobs pass. See the [execution plan](./final-implementation-plan.md).
+**FND-04 passed. FND-05 awaits CI.** Start FND-06 after Client, Server and Shared CI pass. See the [execution plan](./final-implementation-plan.md).
+
+### FND-05 — Better Auth and Firebase read access
+
+- **Working locally.** Better Auth and its Firestore adapter handle Google and Apple sign-in. The API links a verified identity to one business, a matching invitation or a directly created Salesman profile. Active members can exchange a live session for a memory-only Firebase grant for individual active Product reads. All business writes use the API.
+- **Independent verification.** A clean install passed 450 distinct tests across 44 suites without skips. These include 260 Server, 64 Shared and 126 Client tests. Workspace typecheck, server build, compiled health and shutdown, Android and web exports passed. The [controlled provider tests](../../onboarding-gotchas.md#verify-without-live-credentials) substitute the external OAuth responses. They exercise registration, provider recovery, invitation consumption, session revocation and Firebase emulator access.
+- **Android emulator.** On a disposable Pixel 7 running API 34, the system browser returned controlled Google GET and Apple form POST callbacks. Cancellation, signup with a synthetic identity, Team, a ₹85.50 Product via the Firebase JavaScript SDK against emulators, SecureStore recovery after restart, sign-outs and wrong-role denial passed.
+- **Regression checks.** A stale browser tab received HTTP 401 on registration and sign-out after a verified account change. The new account retained its session. A directly added Salesman occupied a plan seat while awaiting activation. The compiled API reported zero active Salesmen before sign-in, one after verification and zero after deactivation.
+- **Hosted status.** Firebase project `bmstudio-sales-app` uses Spark in Mumbai. Its Web app and custom-token backend were initialized and 16 indexes were ready at the time of this check. Hosted Firestore still denies direct client reads. Keep those reads disabled until the REL-01 provider checks. No live OAuth, hosted Product read, store submission or physical-device acceptance is claimed.
+- **Release work.** Verify Google credentials and provider configuration, Apple credentials and HTTPS callbacks, signed app IDs and the `bmstudiosales` callback scheme. Rebuild installations using the previous app ID. Review and remediate dependency findings before release. After the Express dependency updates, `npm audit --omit=dev` still reported 38 findings, including four critical. Retest after remediation. Verify hosted session issuance and revocation and deployed read rules before release.
 
 ### FND-04 — Authorization and route guards
 
 - Admin and Salesman routes check permissions before mounting private views. Server commands check membership, Tenant and resource access. Order sharing and signing require the Admin or the Order Creator even when a colleague can record a Refund.
-- Independent review and local checks passed. All 405 tests ran without skips across 40 suites, including 240 server, 65 Shared and 100 Client tests. Typecheck, server build, compiled startup and shutdown, Android and web exports passed. One HTTP failure did not recur on repeated runs. The [demo](./admin-first-backlog.md#fnd-04--implement-consistent-authorization-and-role-safe-route-guards) covers revocation and role boundaries.
-- [Firestore rules](../../../firestore.rules) allow only a single active Product by ID under a valid session grant. The [emulator checks](../../../server/README.md#firebase-product-read-contract) use synthetic sessions. Keep hosted reads locked until FND-05 verifies the actual exchange and revocation. Deploy and verify the [Shop index](../../../firestore.indexes.json) on `registeredByUserId`, `archivedAt` and `name` before live queries.
+- Independent review, local checks and [Client, Server and Shared CI at `837ffaa`](https://github.com/Kargnin/sales-app/actions/runs/49912895692) passed. All 405 tests ran without skips across 40 suites, including 240 server, 65 Shared and 100 Client tests. Typecheck, server build, compiled startup and shutdown, Android and web exports passed. One HTTP failure did not recur on repeated runs. The [demo](./admin-first-backlog.md#fnd-04--implement-consistent-authorization-and-role-safe-route-guards) covers revocation and role boundaries.
+- [Firestore rules](../../../firestore.rules) allow only a single active Product by ID under a valid session grant. At this stage the [emulator checks](../../../server/README.md#firebase-product-read-contract) used synthetic sessions. Verify the [Shop index](../../../firestore.indexes.json) on `registeredByUserId`, `archivedAt` and `name` with a protected hosted query at REL-01.
 - Android smoke testing confirmed the Dashboard and Shop detail render without the previous map crash. The signed build still needs [map configuration and tile verification](../../../client/README.md#android-shop-maps). Web exposes no embedded map. Physical Android acceptance remains at SAL-09.
 
 ### FND-03 — Contracts and session state
@@ -17,13 +26,13 @@
 - **Independent local checks.** 370 distinct tests passed across 38 suites with zero skips. These include 214 server tests with Firebase emulators, 61 Shared tests and 95 Client tests. Workspace typecheck, server build, compiled health checks and shutdown on both SIGINT and SIGTERM, and Expo exports for Android and web passed.
 - **Read projections.** The eight [Product snapshot tests](../../../client/src/__tests__/lib/productSnapshot.test.ts) passed in isolation and in the full Client suite. The client decoder checks active sign-in, document ID, Tenant and schema using fixtures. No direct read grant was issued.
 - **HTTP smoke.** The client session store and API client ran against the compiled server and isolated emulators with simulated web platform and storage. The check covered synthetic registration, edit readback and stale-version 409, a restart without credential loss, refresh rejection, private notifications, cross-Tenant denial, ignored late responses after an account change and one-time cleanup for revoked sessions.
-- Client, Server and Shared passed [CI at `28ae3d3`](https://github.com/Kargnin/sales-app/actions/runs/49906474967). Current sign-in uses server-issued tokens. The Salesman destination is a placeholder. Provider integrations and the complete workflows remain with their named tasks.
+- Client, Server and Shared passed [CI at `28ae3d3`](https://github.com/Kargnin/sales-app/actions/runs/49906474967). FND-03 tested the earlier server-token flow. FND-05 replaces it with provider sessions. The Salesman destination remains a placeholder until the Admin gate passes.
 
 ### FND-02 — Firestore foundation
 
 - **CI.** Client, Server and Shared passed at `e267f50` for [PR #20](https://github.com/Kargnin/sales-app/pull/20) in [run 49893461456](https://github.com/Kargnin/sales-app/actions/runs/49893461456).
 - **Local verification.** All 332 tests passed without skips. The 200-test Firebase emulator suite passed twice, with 46 Shared and 86 Client tests counted once. Typecheck, server build, Android export, compiled server restart and health checks, and a concurrent payment HTTP smoke test passed. See the [FND-02 demonstration](./admin-first-backlog.md#fnd-02--establish-the-firestore-foundation).
-- **Hosted Firestore.** The free project `bmstudio-sales-app` in Mumbai has no app data. A hosted probe returned HTTP 403 under default-deny rules. Authorized hosted reads, index coverage, contention and release provider checks remain pending.
+- **Hosted Firestore.** At FND-02 the free project `bmstudio-sales-app` in Mumbai had no app data. A hosted probe returned HTTP 403 under default-deny rules. Authorized hosted reads, index coverage, contention and release provider checks remain pending.
 
 ### Upcoming acceptance
 

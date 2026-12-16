@@ -1,159 +1,211 @@
 import { create } from "zustand";
+import { Platform } from "react-native";
+import type { z } from "zod";
 import {
-  loginResponseSchema,
-  logoutResponseSchema,
-  tokenPairSchema,
   userSchema,
+  type authProviderSchema,
   type AuthState,
-  type LoginResponse,
-  type LoginInput,
   type RegisterBusinessInput,
   type RegisterSalesmanInput,
   type User,
 } from "@sales-app/shared";
-import { storage } from "../lib/storage";
 import { ApiError, requestJson } from "../lib/http";
+import {
+  clearProviderCookie,
+  signInProvider,
+  signOutProvider,
+} from "../lib/provider";
+import { closeFirebaseReads } from "../lib/firebaseReads";
 import { queryClient } from "../lib/queryClient";
 import { useUIStore } from "./uiStore";
 
 interface AuthStore {
   status: AuthState["status"];
   user: User | null;
-  login: (input: LoginInput) => Promise<void>;
+  identityId: string | null;
+  authError: string | null;
+  login: (provider: z.infer<typeof authProviderSchema>) => Promise<void>;
   register: (input: RegisterBusinessInput) => Promise<void>;
   registerSalesman: (input: RegisterSalesmanInput) => Promise<void>;
   logout: () => Promise<void>;
   hydrate: () => Promise<void>;
 }
 
-type Tokens = Omit<LoginResponse, "user">;
-type Session = { tokens: Tokens; refreshing?: Promise<void> };
-const storageKey = "sales.session";
-let session: Session | null = null;
-// Login, registration and hydration compete for one identity on this device.
-let currentAttempt = 0;
+let generation = 0;
+let logoutPending: { userId?: string } | null = null;
 
 function clearPrivateData() {
   queryClient.clear();
   useUIStore.getState().closeDrawer();
+  return closeFirebaseReads();
 }
 
-async function endSession() {
-  currentAttempt++;
-  session = null;
-  useAuthStore.setState({ status: "signedOut", user: null });
-  clearPrivateData();
-  await storage.deleteItem(storageKey);
-}
-
-async function signIn(path: string, body: unknown) {
-  const attempt = ++currentAttempt;
-  const { user, ...tokens } = await requestJson(path, loginResponseSchema, {
-    method: "POST",
-    body,
+async function expire(message: string | null) {
+  generation++;
+  useAuthStore.setState({
+    status: "signedOut",
+    user: null,
+    identityId: null,
+    authError: message,
   });
-  if (attempt !== currentAttempt) return;
-  await storage.setItem(storageKey, JSON.stringify(tokens));
-  if (attempt !== currentAttempt) return;
-  session = { tokens };
-  clearPrivateData();
-  useAuthStore.setState({ status: "signedIn", user });
+  await Promise.all([clearPrivateData(), clearProviderCookie()]);
 }
 
-async function refresh(owner: Session) {
-  const tokens = await requestJson("/auth/refresh", tokenPairSchema, {
-    method: "POST",
-    body: { refreshToken: owner.tokens.refreshToken },
-  });
-  if (session !== owner) return;
-  await storage.setItem(storageKey, JSON.stringify(tokens));
-  owner.tokens = tokens;
+function accountChanged() {
+  return new Error("Account changed. Please try again.");
 }
 
-function unauthorized(error: unknown) {
-  return error instanceof ApiError && error.status === 401;
+function expectedUser({ status, user, identityId }: AuthStore) {
+  if (status === "signedIn") return user?.id;
+  if (status === "membershipRequired" && identityId) return identityId;
 }
 
-// The owner object changes on sign-in and logout. A late response from a
-// previous account must never retry a command using the next account's token.
+// Every API command and SDK read belongs to the session that started it.
 export async function withSession<T>(
-  send: (token: string) => Promise<T>,
+  send: (userId: string) => Promise<T>,
 ): Promise<T> {
-  const owner = session;
-  if (!owner) throw new ApiError(401, { error: "Please sign in." });
-  const { tokens } = owner;
-
-  let result: T;
+  const state = useAuthStore.getState();
+  const userId = expectedUser(state);
+  if (!userId) {
+    throw new ApiError(401, { error: "Please sign in." });
+  }
+  const owner = generation;
   try {
-    result = await send(tokens.accessToken);
+    const result = await send(userId);
+    if (owner !== generation) throw accountChanged();
+    return result;
   } catch (error) {
-    if (!unauthorized(error) || session !== owner) throw error;
-    try {
-      if (tokens === owner.tokens) {
-        owner.refreshing ??= refresh(owner).finally(() => {
-          owner.refreshing = undefined;
-        });
-        await owner.refreshing;
-      }
-      if (session !== owner) throw error;
-      result = await send(owner.tokens.accessToken);
-    } catch (retryError) {
-      if (unauthorized(retryError) && session === owner) await endSession();
-      throw retryError;
+    if (
+      owner === generation &&
+      error instanceof ApiError &&
+      (error.status === 401 ||
+        (error.membership && state.status === "signedIn"))
+    ) {
+      await expire("Your session is no longer active. Please sign in again.");
+    }
+    throw error;
+  }
+}
+
+async function loadIdentity(attempt: number, signingIn: boolean) {
+  if (attempt !== generation) return;
+  try {
+    const user = await requestJson("/api/users/me", userSchema);
+    if (attempt === generation)
+      useAuthStore.setState({
+        status: "signedIn",
+        user,
+        identityId: null,
+        authError: null,
+      });
+  } catch (error) {
+    if (attempt !== generation) return;
+    if (error instanceof ApiError && error.status === 403 && error.membership) {
+      useAuthStore.setState({
+        status: "membershipRequired",
+        user: null,
+        identityId: error.membership.identityId,
+        authError: null,
+      });
+    } else if (error instanceof ApiError && error.status === 401) {
+      await expire(
+        signingIn
+          ? "This account couldn’t sign in. Please check your access and try again."
+          : null,
+      );
+    } else {
+      // Network failure cannot establish access or invalidate a cookie.
+      useAuthStore.setState({
+        status: "offline",
+        user: null,
+        identityId: null,
+        authError: null,
+      });
     }
   }
-  if (session !== owner) throw new Error("Account changed.");
-  return result;
 }
 
-export const useAuthStore = create<AuthStore>((set) => ({
+async function register(
+  endpoint: string,
+  body: RegisterBusinessInput | RegisterSalesmanInput,
+) {
+  const user = await withSession((userId) =>
+    requestJson(endpoint, userSchema, { method: "POST", body }, userId),
+  );
+  generation++;
+  useAuthStore.setState({
+    status: "signedIn",
+    user,
+    identityId: null,
+    authError: null,
+  });
+}
+
+export const useAuthStore = create<AuthStore>((set, get) => ({
   status: "loading",
   user: null,
-  login: (input) => signIn("/auth/login", input),
-  register: (input) => signIn("/auth/register", input),
-  registerSalesman: (input) => signIn("/auth/register-salesman", input),
+  identityId: null,
+  authError: null,
+
+  login: async (provider) => {
+    const attempt = ++generation;
+    set({ authError: null });
+    const result = await signInProvider(provider);
+    if (attempt !== generation) {
+      if (get().status === "signedOut") await clearProviderCookie();
+      return;
+    }
+    if (result === "redirect") return;
+    await clearPrivateData();
+    await loadIdentity(attempt, true);
+  },
+
+  register: (input) => register("/auth/register", input),
+  registerSalesman: (input) => register("/auth/register-salesman", input),
 
   logout: async () => {
-    const refreshToken = session?.tokens.refreshToken;
-    await endSession();
-    if (refreshToken) {
-      // Local logout is immediate, even if the server is unreachable.
-      void requestJson("/auth/logout", logoutResponseSchema, {
-        method: "POST",
-        body: { refreshToken },
-      }).catch(() => {});
+    const attempt = ++generation;
+    logoutPending ??= { userId: expectedUser(get()) };
+    set({ status: "loading", user: null, identityId: null, authError: null });
+    try {
+      await Promise.all([
+        clearPrivateData(),
+        signOutProvider(logoutPending.userId),
+      ]);
+      if (attempt !== generation) return;
+      logoutPending = null;
+      set({ status: "signedOut" });
+    } catch {
+      if (attempt === generation)
+        set({
+          status: "offline",
+          authError:
+            "Couldn’t confirm sign-out. Reconnect and retry before leaving this device.",
+        });
     }
   },
 
   hydrate: async () => {
-    const attempt = ++currentAttempt;
-    set({ status: "loading", user: null });
-    try {
-      const saved = await storage.getItem(storageKey);
-      if (attempt !== currentAttempt) return;
-      if (!saved) {
-        session = null;
-        set({ status: "signedOut" });
-        return;
-      }
-      let tokens: Tokens;
-      try {
-        tokens = tokenPairSchema.parse(JSON.parse(saved));
-      } catch {
-        await endSession();
-        return;
-      }
-      const owner = { tokens };
-      session = owner;
-      const user = await withSession((token) =>
-        requestJson("/api/users/me", userSchema, {}, token),
-      );
-      if (attempt === currentAttempt) set({ status: "signedIn", user });
-    } catch (error) {
-      // A rejected refresh already cleared the session. Transport errors and
-      // malformed server responses cannot establish access or revoke credentials.
-      if (attempt === currentAttempt && !unauthorized(error))
-        set({ status: "offline", user: null });
-    }
+    if (logoutPending) return get().logout();
+    const attempt = ++generation;
+    set({ status: "loading", user: null, identityId: null, authError: null });
+    await clearPrivateData();
+    await loadIdentity(attempt, false);
   },
 }));
+
+// Browser cookies are shared by tabs. Recheck on focus without discarding
+// unsaved forms during a temporary outage or a normal return to the same user.
+export function observeWebSession() {
+  if (Platform.OS !== "web") return;
+  function onFocus() {
+    if (!expectedUser(useAuthStore.getState())) return;
+    void withSession((userId) =>
+      requestJson("/api/users/me", userSchema, {}, userId),
+    ).catch(() => {
+      /* withSession already invalidates terminal errors. */
+    });
+  }
+  window.addEventListener("focus", onFocus);
+  return () => window.removeEventListener("focus", onFocus);
+}

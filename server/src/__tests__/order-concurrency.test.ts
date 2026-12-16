@@ -12,17 +12,13 @@ import {
   recordRefund,
 } from '../services/order.service.js';
 import {
-  type Actor,
+  session,
   publicTokenFrom,
   createProduct,
   createShop,
   registerAdmin,
   registerSalesman,
 } from './helpers/fixtures.js';
-
-function actor(user: Actor, role: AuthPayload['role']): AuthPayload {
-  return { sub: user.id, role, tenantId: user.tenantId, tokenVersion: 0 };
-}
 
 async function expectOneCommit(
   first: Promise<unknown>,
@@ -49,9 +45,9 @@ describe('Order persistence under concurrent writes', () => {
       registerAdmin(),
       registerAdmin(),
     ]);
-    admin = actor(owner, 'admin');
-    outsider = actor(other, 'admin');
-    salesman = actor(await registerSalesman(owner), 'salesman');
+    admin = session(owner, 'admin');
+    outsider = session(other, 'admin');
+    salesman = session(await registerSalesman(owner), 'salesman');
     shopId = (await createShop(owner)).id;
     productId = (await createProduct(owner, 'Hand Soap', '25.50')).id;
   });

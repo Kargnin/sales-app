@@ -15,7 +15,7 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { queryClient } from "../src/lib/queryClient";
-import { useAuthStore } from "../src/stores/authStore";
+import { observeWebSession, useAuthStore } from "../src/stores/authStore";
 import { Button } from "../src/components/ui/button";
 import { Text } from "../src/components/ui/text";
 import { CheckingSession } from "../src/components/layout/route-guard";
@@ -40,10 +40,12 @@ function SessionNavigator() {
   const user = useAuthStore((state) => state.user);
   const hydrate = useAuthStore((state) => state.hydrate);
   const logout = useAuthStore((state) => state.logout);
+  const authError = useAuthStore((state) => state.authError);
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+  useEffect(observeWebSession, []);
 
   if (!fontsLoaded || status === "loading") return <CheckingSession />;
 
@@ -55,8 +57,7 @@ function SessionNavigator() {
             Can’t verify your session
           </Text>
           <Text accessibilityRole="alert">
-            Check your connection and try again. Your sign-in details are still
-            saved on this device.
+            {authError ?? "Check your connection and try again."}
           </Text>
           <Button onPress={hydrate} accessibilityRole="button">
             Try again
@@ -75,15 +76,14 @@ function SessionNavigator() {
 
   return (
     <QueryClientProvider
-      key={user ? `${user.tenantId}:${user.id}` : "signedOut"}
+      key={user ? `${user.tenantId}:${user.id}` : status}
       client={queryClient}
     >
       <BottomSheetModalProvider>
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="index" />
-          <Stack.Protected guard={status === "signedOut"}>
-            <Stack.Screen name="(auth)" />
-          </Stack.Protected>
+          {/* Invitation links may arrive while a different account is active. */}
+          <Stack.Screen name="(auth)" />
           {/* Each group checks its permission before mounting its navigator.
                 A signed-in deep link can therefore explain a denied request. */}
           <Stack.Protected guard={status === "signedIn" && !!user}>

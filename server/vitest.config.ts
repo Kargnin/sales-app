@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import { defineConfig } from 'vitest/config';
 import type { Reporter } from 'vitest/reporters';
+import { testEnvironment } from './src/__tests__/helpers/environment.js';
 
 if (
   process.env.GCLOUD_PROJECT !== 'demo-sales-app' ||
@@ -18,7 +19,10 @@ const fullRun =
 const databaseCoverage: Reporter = {
   onTestRunEnd(modules) {
     const missing = new Set([
+      'auth.test.ts',
       'authorization.test.ts',
+      'firebase-exchange.test.ts',
+      'invitations.test.ts',
       'firestore-rules.test.ts',
       'database-lifecycle.test.ts',
       'firestore-invariants.test.ts',
@@ -49,14 +53,11 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     setupFiles: ['./src/__tests__/helpers/setup.ts'],
-    env: {
-      NODE_ENV: 'test',
-      PUBLIC_APP_ORIGIN: 'http://localhost:8081',
-      ORDER_LINK_SECRET: 'local-test-only-link-key-123456789',
-      JWT_SECRET: 'test-access-only',
-      JWT_REFRESH_SECRET: 'test-refresh-only',
-      REDIS_URL: '',
-    },
+    env: testEnvironment,
+    // Suites share one emulator. Limit simultaneous suites while retaining
+    // the concurrent commands inside each transaction and authorization test.
+    minWorkers: 1,
+    maxWorkers: 3,
     // Competing Firestore emulator transactions can take several seconds to retry.
     testTimeout: 30000,
     hookTimeout: 30000,

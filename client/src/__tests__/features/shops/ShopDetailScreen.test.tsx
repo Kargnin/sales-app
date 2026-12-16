@@ -9,7 +9,7 @@ jest.mock("../../../lib/constants", () => ({
   API_BASE_URL: "https://api.test",
 }));
 jest.mock("../../../stores/authStore", () => ({
-  withSession: (send: (token: string) => Promise<unknown>) => send("token"),
+  withSession: (send: () => Promise<unknown>) => send(),
   useAuthStore: (selector: (state: unknown) => unknown) =>
     selector({
       user: { role: "admin", id: "admin", tenantId: "business" },

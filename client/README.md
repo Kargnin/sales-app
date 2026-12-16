@@ -1,14 +1,21 @@
 # Sales client development
 
-Use Node.js 24.12 or newer. Run `npm ci` in the repository root and start the [local API and Firebase emulators](../server/README.md#run-locally). Use a development build of the Expo SDK 56 client.
+Use Node.js 24.12 or newer. Run `npm ci` in the repository root. Start the [API and Firebase emulators](../server/README.md#run-locally) separately. Copy the [client environment example](.env.example) to `client/.env.local`. Restart Metro after changing public settings and rebuild exported bundles.
 
-Copy [the client environment example](.env.example) to `client/.env.local` for local testing. Set `EXPO_PUBLIC_API_URL` to the reachable API origin including the port, without `/api`. Android Emulator uses `http://10.0.2.2:3001` for the host. For a USB-connected Android device, `adb reverse tcp:3001 tcp:3001` allows `http://127.0.0.1:3001`. On web, use the local host API and set the server's `CORS_ORIGIN` to match the web app origin. Use HTTPS for deployed servers. Never put credentials in public environment variables.
+## Configure development and sign-in
 
-Start Metro from this directory with `npm start`. Restart Metro after changing public environment values and rebuild exported bundles. Run `npm run typecheck` and `npm test -- --runInBand` here for client checks.
+- `EXPO_PUBLIC_API_URL` is the API origin, including any port, without a path. Better Auth uses `/api/auth`. Set the server's `BETTER_AUTH_URL` to its browser-reachable origin and `PUBLIC_APP_ORIGIN` to the exact web app origin. In hosted deployments use HTTPS and keep the web app and API on the same site so the browser accepts session cookies.
+- The Android Emulator example targets the host API on port 3001, Auth on 19089 and Firestore on 18180. For local OAuth on a USB-connected Android device, forward all three ports with `adb reverse tcp:3001 tcp:3001`, `adb reverse tcp:19089 tcp:19089` and `adb reverse tcp:18180 tcp:18180`.
+- For USB OAuth, set both the client's `EXPO_PUBLIC_API_URL` and the server's `BETTER_AUTH_URL` to exactly `http://localhost:3001`. Mixing `localhost` and `127.0.0.1` breaks the browser cookie handoff. Set `EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:19089` and `EXPO_PUBLIC_FIRESTORE_EMULATOR_HOST=127.0.0.1:18180` for the separate Firebase emulator connections. Device-only addresses are unsuitable as hosted OAuth redirects.
+- Use the [Expo SDK 56 development build](https://docs.expo.dev/versions/v56.0.0/sdk/webbrowser/) with app ID `com.bmstudio.salesapp` and scheme `bmstudiosales`. Regenerate the Android project with `npx expo prebuild --platform android` and run `npm run android` after changing the native ID, scheme or plugins. An old installation with the previous scheme cannot handle the callback. Use `npm start` for later JavaScript changes or `npm run web` for web.
+- Configure Google and Apple to return to the server at `/api/auth/callback/google` and `/api/auth/callback/apple` respectively. Better Auth then returns to `bmstudiosales://auth/callback` on native or `/auth/callback` on the configured web origin. The [Better Auth Expo plugin](https://better-auth.com/docs/integrations/expo) manages native cookies with SecureStore. The web browser manages its own HttpOnly cookie. The Firebase emulators do not emulate these external sign-in providers.
+- For hosted builds use the Firebase **Web** app's public project ID, app ID and API key in the corresponding `EXPO_PUBLIC_FIREBASE_*` variables. Remove both emulator host variables. Keep service credentials, provider secrets and signing keys exclusively on the server.
 
-## Session checks
+## Check a session
 
-Sign in against a local test account. Stop the API and restart the app while keeping the emulator database running. The app must show the connection prompt and keep private views hidden. Restart the API, then choose **Try again**. The original account should reopen. Sign out and sign in with another tenant to verify that its Team page only shows the new tenant's Admin and Salesmen.
+Run `npm run typecheck` and `npm test -- --runInBand` in this directory. Tests use controlled provider responses. When providers are configured, sign in with a verified account. Create a business or accept the matching invitation. Opening a Product exchanges the live Better Auth session for an in-memory Firebase grant and reads its authorized Firestore projection from the server.
+
+Stop the API and restart the client while the emulators remain running. Confirm that private views stay hidden. Restart the API and choose **Try again**. Verify that the same account returns. Sign out, then use a different tenant and confirm the first account's Team and Products do not appear. If sign-out cannot be confirmed, reconnect and retry before leaving a shared device.
 
 ## Android shop maps
 

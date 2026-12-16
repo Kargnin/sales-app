@@ -31,7 +31,7 @@ export const paginationSchema = z
   .strict();
 export type Pagination = z.infer<typeof paginationSchema>;
 
-export const apiErrorSchema = z
+const requestErrorSchema = z
   .object({
     error: z.string().min(1),
     // Nested paths use a dot per segment, e.g. items.0.quantity.
@@ -39,6 +39,14 @@ export const apiErrorSchema = z
     current: z.unknown().optional(),
   })
   .strict();
+export const membershipRequiredSchema = requestErrorSchema.extend({
+  code: z.literal('MEMBERSHIP_REQUIRED'),
+  identityId: entityIdSchema,
+});
+export const apiErrorSchema = z.union([
+  membershipRequiredSchema,
+  requestErrorSchema,
+]);
 export type ApiError = z.infer<typeof apiErrorSchema>;
 
 export const successSchema = z.object({ success: z.literal(true) }).strict();

@@ -9,9 +9,3 @@ export const FREE_TIER_LIMITS = {
   maxAdmins: 1,
   maxSalesmen: 2,
 } as const;
-
-/** JWT token expiry durations */
-export const TOKEN_EXPIRY = {
-  accessToken: '15m',
-  refreshToken: '7d',
-} as const;

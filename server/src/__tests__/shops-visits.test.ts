@@ -9,7 +9,7 @@ import {
   orderBody,
   type Actor,
 } from './helpers/fixtures.js';
-import { app } from '../app.js';
+import { app } from './helpers/http.js';
 import { shops, tenantRef } from '../db/schema.js';
 
 describe('Shop registration, review and Visit Sessions', () => {
@@ -26,12 +26,12 @@ describe('Shop registration, review and Visit Sessions', () => {
   const checkIn = (who: Actor, id: string) =>
     request(app)
       .post('/api/visits')
-      .set('Authorization', who.token)
+      .set('Cookie', who.cookie)
       .send({ shopId: id });
   const approve = (who: Actor, id: string) =>
     request(app)
       .post('/api/shops/' + id + '/approve')
-      .set('Authorization', who.token)
+      .set('Cookie', who.cookie)
       .send({ expectedVersion: 1 });
 
   it('starts an Admin Shop approved but untrusted', async () => {
@@ -52,7 +52,7 @@ describe('Shop registration, review and Visit Sessions', () => {
     for (const actor of [admin, salesman]) {
       const list = await request(app)
         .get('/api/shops')
-        .set('Authorization', actor.token)
+        .set('Cookie', actor.cookie)
         .expect(200);
       expect(list.body.shops).toContainEqual(
         expect.objectContaining({ id: created.id }),
@@ -60,11 +60,11 @@ describe('Shop registration, review and Visit Sessions', () => {
     }
     await request(app)
       .get('/api/shops/' + created.id)
-      .set('Authorization', teammate.token)
+      .set('Cookie', teammate.cookie)
       .expect(404);
     const page = await request(app)
       .get('/api/shops?page=1')
-      .set('Authorization', teammate.token)
+      .set('Cookie', teammate.cookie)
       .expect(200);
     expect(page.body.shops).not.toContainEqual(
       expect.objectContaining({ id: created.id }),
@@ -86,7 +86,7 @@ describe('Shop registration, review and Visit Sessions', () => {
     async (fields) => {
       await request(app)
         .post('/api/shops')
-        .set('Authorization', salesman.token)
+        .set('Cookie', salesman.cookie)
         .send({ ...shopInput, ...fields })
         .expect(400);
     },
@@ -94,7 +94,7 @@ describe('Shop registration, review and Visit Sessions', () => {
   it('identifies nested fields when a reference proposal is invalid', async () => {
     const { body } = await request(app)
       .post('/api/shops')
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({
         ...shopInput,
         referenceLocation: { ...shopInput.referenceLocation, latitude: 95 },
@@ -118,7 +118,7 @@ describe('Shop registration, review and Visit Sessions', () => {
       if (state === 'rejected')
         await request(app)
           .post('/api/shops/' + shop.id + '/reject')
-          .set('Authorization', admin.token)
+          .set('Cookie', admin.cookie)
           .send({ expectedVersion: 1, reason: 'Wrong location' })
           .expect(200);
       if (state === 'archived')
@@ -129,7 +129,7 @@ describe('Shop registration, review and Visit Sessions', () => {
       await checkIn(salesman, shop.id).expect(409);
       await request(app)
         .post('/api/orders')
-        .set('Authorization', salesman.token)
+        .set('Cookie', salesman.cookie)
         .send(orderBody(shop.id, productId))
         .expect(409);
     },
@@ -142,7 +142,7 @@ describe('Shop registration, review and Visit Sessions', () => {
     ]) {
       await request(app)
         .post('/api/visits')
-        .set('Authorization', salesman.token)
+        .set('Cookie', salesman.cookie)
         .send({ shopId, ...fields })
         .expect(400);
     }
@@ -170,7 +170,7 @@ describe('Shop registration, review and Visit Sessions', () => {
     );
     const edited = await request(app)
       .patch('/api/shops/' + shop.id)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({
         expectedVersion: 1,
         referenceLocation: { ...shopInput.referenceLocation, latitude: 18 },
@@ -192,7 +192,7 @@ describe('Shop registration, review and Visit Sessions', () => {
     const { body } = await request(app)
       .get('/api/visits')
       .query({ shopName: shop.name })
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .expect(200);
     expect(body.visits).toHaveLength(1);
     expect(body.visits[0].id).toBe(visit.id);
@@ -204,7 +204,7 @@ describe('Shop registration, review and Visit Sessions', () => {
     for (const actor of [admin, salesman, teammate, outsider]) {
       const { body } = await request(app)
         .get('/api/visits?shopId=' + shopId + '&page=1')
-        .set('Authorization', actor.token)
+        .set('Cookie', actor.cookie)
         .expect(200);
       const allowed = actor === admin || actor === salesman;
       expect(body.pagination.totalCount).toBe(allowed ? 1 : 0);

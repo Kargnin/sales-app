@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   Pressable,
   type PressableProps,
@@ -10,7 +11,7 @@ interface ButtonProps extends PressableProps {
   variant?: "primary" | "secondary";
   loading?: boolean;
   className?: string;
-  children: string;
+  children: ReactNode;
 }
 
 const variantClasses: Record<"primary" | "secondary", string> = {
@@ -45,9 +46,17 @@ export function Button({
       {loading && (
         <ActivityIndicator color={isPrimary ? "#ffffff" : "#474645"} />
       )}
-      <Text variant="label-medium" color={isPrimary ? "surface" : "graphite"}>
-        {children}
-      </Text>
+      {typeof children === "string" ? (
+        <Text
+          variant="label-medium"
+          color={isPrimary ? "surface" : "graphite"}
+          className="shrink text-center"
+        >
+          {children}
+        </Text>
+      ) : (
+        children
+      )}
     </Pressable>
   );
 }

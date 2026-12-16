@@ -7,6 +7,15 @@ import { requestId } from '../middleware/requestId.js';
 import { validate } from '../middleware/validate.js';
 import { z } from 'zod';
 
+const admin = {
+  sub: 'u1',
+  sid: 's1',
+  tenantId: 't1',
+  role: 'admin',
+  tokenVersion: 0,
+} as const;
+const salesman = { ...admin, role: 'salesman' } as const;
+
 function mockReq(overrides: Partial<Request> = {}): Request {
   return {
     headers: {},
@@ -32,7 +41,7 @@ function mockNext(): NextFunction {
 describe('authorize middleware', () => {
   it('calls next() with the required permission', () => {
     const req = mockReq({
-      user: { sub: 'u1', tenantId: 't1', role: 'admin', tokenVersion: 0 },
+      user: admin,
     });
     const res = mockRes();
     const next = mockNext();
@@ -59,7 +68,7 @@ describe('authorize middleware', () => {
 
   it('returns 403 without the required permission', () => {
     const req = mockReq({
-      user: { sub: 'u1', tenantId: 't1', role: 'salesman', tokenVersion: 0 },
+      user: salesman,
     });
     const res = mockRes();
     const next = mockNext();
@@ -74,7 +83,7 @@ describe('authorize middleware', () => {
 
   it('grants shared permissions across roles', () => {
     const req = mockReq({
-      user: { sub: 'u1', tenantId: 't1', role: 'salesman', tokenVersion: 0 },
+      user: salesman,
     });
     const res = mockRes();
     const next = mockNext();
@@ -88,7 +97,7 @@ describe('authorize middleware', () => {
 describe('fieldGuard middleware', () => {
   it('strips forbidden fields from body', () => {
     const req = mockReq({
-      user: { sub: 'u1', tenantId: 't1', role: 'admin', tokenVersion: 0 },
+      user: admin,
       body: { name: 'Test', tenantId: 'hacked-tenant' },
     });
     const res = mockRes();
@@ -103,7 +112,7 @@ describe('fieldGuard middleware', () => {
 
   it('rejects request with forbidden fields', () => {
     const req = mockReq({
-      user: { sub: 'u1', tenantId: 't1', role: 'salesman', tokenVersion: 0 },
+      user: salesman,
       body: { name: 'Test', status: 'approved' },
     });
     const res = mockRes();
@@ -117,7 +126,7 @@ describe('fieldGuard middleware', () => {
 
   it('calls next when user role has no rules', () => {
     const req = mockReq({
-      user: { sub: 'u1', tenantId: 't1', role: 'admin', tokenVersion: 0 },
+      user: admin,
       body: { name: 'Test' },
     });
     const res = mockRes();
@@ -140,7 +149,7 @@ describe('fieldGuard middleware', () => {
 
   it('does not reject when forbidden field is undefined in body', () => {
     const req = mockReq({
-      user: { sub: 'u1', tenantId: 't1', role: 'salesman', tokenVersion: 0 },
+      user: salesman,
       body: { name: 'Test' },
     });
     const res = mockRes();
@@ -234,16 +243,18 @@ describe('validate middleware', () => {
 });
 
 describe('authenticate middleware', () => {
-  it.each([undefined, 'Basic abc123'])(
-    'rejects a missing or unsupported header %s',
-    async (authorization) => {
-      const req = mockReq({ headers: { authorization } });
-      const res = mockRes();
+  it.each([
+    {},
+    { authorization: 'Bearer unsupported' },
+    { cookie: 'better-auth.session_token=invalid' },
+  ])(
+    'rejects requests without a valid Better Auth session (%#)',
+    async (headers) => {
+      const req = mockReq({ headers });
       const next = mockNext();
-
-      await authenticate(req, res, next);
-
-      expect(res.status).toHaveBeenCalledWith(401);
+      await expect(authenticate(req, mockRes(), next)).rejects.toMatchObject({
+        status: 401,
+      });
       expect(next).not.toHaveBeenCalled();
     },
   );

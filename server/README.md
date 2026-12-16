@@ -18,16 +18,26 @@ Each test command starts Firestore and Auth under `demo-sales-app`, runs the che
 For focused tests, use the same isolated environment. For example, run this from the server directory.
 
 ```sh
-npm exec -- firebase emulators:exec --project demo-sales-app --only firestore,auth "npm exec -- vitest run firestore-rules.test.ts"
+npm exec -- firebase emulators:exec --project demo-sales-app --only firestore,auth "npm exec -- vitest run auth.test.ts firebase-exchange.test.ts firestore-rules.test.ts"
 ```
 
 ## Run locally
 
-Use the variables in [the environment example](.env.example) in your local `server/.env`. Set separate random values for `JWT_SECRET`, `JWT_REFRESH_SECRET` and `ORDER_LINK_SECRET` (at least 32 characters). Set `PUBLIC_APP_ORIGIN` to the Retailer web origin, including the scheme and port with no path. Production requires HTTPS. Keep existing secrets and other local project settings private.
+Use [the environment example](.env.example) for `server/.env`. Set separate random values of at least 32 characters for `BETTER_AUTH_SECRET` and `ORDER_LINK_SECRET`. Configure both providers below. These secrets belong only on the server. The automated checks supply their own isolated configuration and intercept the providers’ code exchanges in tests.
 
 1. Run `npm run emulators --workspace=server` from the repository root.
 2. In another terminal run `npm run dev:server`. The health endpoint is `GET /api/health` on port 3001 by default.
 3. Stop the development emulators before running the automated checks. Both use the loopback ports configured in [firebase.json](../firebase.json), including 18180 for Firestore and 19089 for Auth.
+
+## Provider setup
+
+Use one configuration per environment. `PUBLIC_APP_ORIGIN` is the web origin for Admin, invitation and Retailer links. `BETTER_AUTH_URL` is the externally reachable API origin. Include the scheme and port, without a path. Use HTTPS in production and keep web and API on the same site so browsers send the session cookie. Web requests include credentials.
+
+- Register the [Google web client](https://better-auth.com/docs/authentication/google) with redirect URI `${BETTER_AUTH_URL}/api/auth/callback/google`. Supply its client ID and secret.
+- Configure the [Apple Services ID](https://better-auth.com/docs/authentication/apple) for the primary App ID and the HTTPS return URL `${BETTER_AUTH_URL}/api/auth/callback/apple`. Apple requires a registered domain for real callbacks. Put the Services ID in `APPLE_CLIENT_ID`. Use the Team ID, key ID and private signing key to generate the ES256 client secret in a secure environment. Store the result in `APPLE_CLIENT_SECRET` and rotate before expiry, at most six months. Keep the signing key out of the app and repository.
+- Both platforms use the provider browser flow. Set `callbackURL` and `errorCallbackURL` to `${PUBLIC_APP_ORIGIN}/auth/callback` on web or `bmstudiosales://auth/callback` in the [Expo development or release build](https://better-auth.com/docs/integrations/expo). Keep query strings, callback URLs carrying cookies, request bodies and headers out of proxy logs and analytics.
+- Better Auth checks fresh provider verification on each sign-in. Recovery requires the linked provider and the same verified email. A new verified identity gets `403 MEMBERSHIP_REQUIRED` from `GET /api/users/me` until signup, invitation acceptance or direct activation. A reserved email maps to a stable UUID through `identityIds/{emailHash}`. The reservation alone grants no access.
+- After identifying the signed-in User, send `X-Expected-User` with that User’s ID on protected requests and sign-out. If another browser tab switches the cookie to a different account, a mismatch returns `401` before the action or cookie change. The header never grants access.
 
 ## Database boundary
 
@@ -40,12 +50,10 @@ Use the variables in [the environment example](.env.example) in your local `serv
 
 An active Admin or Salesman can get a single `tenants/{tenantId}/activeProducts/{id}` document by ID. The [Product routes](src/routes/products.routes.ts) publish exactly the shared `productSchema` response in the same transaction as the private catalog entry. Keep `nameKey` private. When ADM-05 adds archival and restore, delete the projection on archive and republish it on restore in the same transaction. Archived detail stays behind the Admin API. No composite index is needed for this read.
 
-The [rules tests](src/__tests__/firestore-rules.test.ts) use synthetic Better Auth session documents and Firebase Auth emulator credentials. Run the focused test above to check create and edit, both roles, Tenant isolation, session expiry and revocation, and rejection of private fields, lists and writes. FND-04 does not issue grants from the app.
+A signed-in member posts an empty object to `/auth/firebase-token`. The server checks the [Better Auth session](src/auth.ts) and active membership, then issues a [Firebase custom token](https://firebase.google.com/docs/auth/admin/create-custom-tokens) for the Better Auth User UUID. Grant the hosted runtime signing permission only on the intended service account. The token carries `sid`, `tenantId`, `role` and `tokenVersion`. Each allowed read checks three private documents.
 
-For FND-05, use [Better Auth UUID generation](https://better-auth.com/docs/concepts/database#uuids) and the [Firestore adapter](https://github.com/yultyyev/better-auth-firestore) with its default field and collection names. Set the Firebase UID to the Better Auth User ID used by `memberships/{uid}`. Exchange a [live session](https://better-auth.com/docs/concepts/session-management) for a [custom token](https://firebase.google.com/docs/auth/admin/create-custom-tokens) carrying `sid` (session ID), `tenantId`, `role` and membership `tokenVersion`. Keep session credentials out of claims. Each allowed read checks three private documents.
+- `sessions/{sid}` must belong to the UID and contain a nonempty token and an unexpired Firestore timestamp. The [Firestore adapter](https://github.com/yultyyev/better-auth-firestore) owns these documents. Sign-out waits for session deletion.
+- `memberships/{uid}` must be active, have completed activation and match the UID, Tenant, role and version. Deactivation revokes the member’s sessions transactionally.
+- `tenants/{tenantId}` must be active with the designated Admin matching the Admin role. Closing and closed Tenants cannot receive grants or perform normal actions. FND-08 owns the grace-period cancellation command. That command must authenticate the provider session, recheck it with `checkSession` in the transaction, verify the designated active Admin and enforce the 30-day deadline without reopening normal access.
 
-- `sessions/{sid}` must belong to the UID and contain a nonempty token and an unexpired Firestore `expiresAt` timestamp. Delete the session on revocation.
-- `memberships/{uid}` must be active and match the UID, Tenant, role and version.
-- `tenants/{tenantId}` must be active with the designated Admin matching the Admin role.
-
-On 17 December 2026 a separate local emulator check used Better Auth 1.7.30, better-auth-firestore 1.3.6 and Firebase JS 13.5.1. A synthetic user and session created through Better Auth produced the expected document. SDK reads succeeded before and after a token refresh. Deleting that session through Better Auth denied both existing and refreshed Firebase credentials. Recheck with the integrated provider and app flows in FND-05 and hosted rules in REL-01.
+The focused tests above exercise Google and Apple callbacks, cancellation, provider recovery, SDK Product reads and access denial after session or membership changes, including after Firebase refresh. REL-01 still requires hosted provider, device, rules and signing checks.

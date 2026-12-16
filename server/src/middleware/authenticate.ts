@@ -1,51 +1,88 @@
-import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import { AuthPayload } from '@sales-app/shared';
-import { config } from '../config.js';
-import { db } from '../db/connection.js';
-import { checkActor } from '../db/schema.js';
+import type { Request, Response, NextFunction } from 'express';
+import { fromNodeHeaders } from 'better-auth/node';
+import { membershipRequiredSchema, type AuthPayload } from '@sales-app/shared';
+import { auth } from '../auth.js';
+import { CommandError } from '../db/errors.js';
+import {
+  activeTenant,
+  membershipRef,
+  tenantRef,
+  type Identity,
+} from '../db/schema.js';
+import { activateDirectMember } from '../services/membership.service.js';
 
 declare global {
   namespace Express {
     interface Request {
+      identity?: Identity;
       user?: AuthPayload;
     }
   }
 }
 
-export const authenticate = async (
+async function verifiedIdentity(req: Request): Promise<Identity> {
+  const result = await auth.api.getSession({
+    headers: fromNodeHeaders(req.headers),
+    query: { disableCookieCache: true, disableRefresh: true },
+  });
+  if (!result?.user.emailVerified || result.user.id !== result.session.userId)
+    throw new CommandError(401, 'A verified sign-in is required');
+
+  // Browser tabs share cookies. The caller's last known identity can veto a
+  // request after an account switch, but can never select the actor.
+  const expected = req.get('X-Expected-User');
+  if (expected !== undefined && expected !== result.user.id)
+    throw new CommandError(401, 'The signed-in account has changed');
+
+  return {
+    id: result.user.id,
+    email: result.user.email,
+    sid: result.session.id,
+  };
+}
+
+// Onboarding routes accept a verified identity before membership exists.
+export async function identify(
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+) {
+  req.identity = await verifiedIdentity(req);
+  next();
+}
+
+export async function authenticate(
   req: Request,
   res: Response,
   next: NextFunction,
-): Promise<void> => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res
-      .status(401)
-      .json({ error: 'Unauthorized: Missing or invalid token format' });
+) {
+  const identity = await verifiedIdentity(req);
+  const ref = membershipRef(identity.id);
+  let member = (await ref.get()).data();
+  if (member?.pendingActivation) {
+    await activateDirectMember(identity);
+    member = (await ref.get()).data();
+  }
+  if (!member) {
+    res.status(403).json(
+      membershipRequiredSchema.parse({
+        error: 'A verified account needs a membership',
+        code: 'MEMBERSHIP_REQUIRED',
+        identityId: identity.id,
+      }),
+    );
     return;
   }
-
-  const token = authHeader.split(' ')[1];
-
-  try {
-    const decoded = jwt.verify(token, config.JWT_SECRET) as AuthPayload;
-
-    if (!decoded.sub || !decoded.tenantId || !decoded.role) {
-      res.status(401).json({ error: 'Invalid access token' });
-      return;
-    }
-    await db.runTransaction((tx) => checkActor(tx, decoded), {
-      readOnly: true,
-    });
-
-    req.user = decoded;
-    next();
-  } catch (error) {
-    if (error instanceof jwt.JsonWebTokenError) {
-      res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
-      return;
-    }
-    next(error);
-  }
-};
+  if (member.email !== identity.email)
+    throw new CommandError(401, 'Session is no longer active');
+  const actor: AuthPayload = {
+    sub: identity.id,
+    sid: identity.sid,
+    tenantId: member.tenantId,
+    role: member.role,
+    tokenVersion: member.tokenVersion,
+  };
+  activeTenant(actor, member, (await tenantRef(actor.tenantId).get()).data());
+  req.user = actor;
+  next();
+}

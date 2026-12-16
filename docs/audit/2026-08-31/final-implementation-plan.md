@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. FND-03 passed [CI at `28ae3d3`](https://github.com/Kargnin/sales-app/actions/runs/49906474967). **FND-04** passed independent review and local checks. Start FND-05 after Client, Server and Shared CI pass for [FND-04](./admin-first-backlog.md#fnd-04--implement-consistent-authorization-and-role-safe-route-guards).
+Updated 17 December 2026. FND-04 passed [CI at `837ffaa`](https://github.com/Kargnin/sales-app/actions/runs/49912895692). **FND-05** passed local checks with controlled providers. Verify [Client, Server and Shared CI](./admin-first-backlog.md#fnd-05--integrate-better-auth-google-and-apple) before starting FND-06. REL-01 owns live Google and Apple sign-in and hosted read verification.
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 

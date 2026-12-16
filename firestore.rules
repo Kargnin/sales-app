@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Server-owned documents. The Firebase UID is the Better Auth User ID.
 // sessions/{sid} is the Better Auth session itself. Revocation deletes it.
-// memberships/{uid} and tenants/{tenantId} determine current access.
+// memberships/{uid} must have completed activation and match the active Tenant.
 // Only an active Product snapshot, with the shared productSchema fields,
 // is readable by ID. Catalog records, lists and all writes stay private.
 service cloud.firestore {
@@ -24,6 +24,7 @@ service cloud.firestore {
       let tenant = get(/databases/$(database)/documents/tenants/$(tenantId)).data;
       return tenant.id == tenantId && tenant.status == 'active' &&
         member.id == uid && member.tenantId == tenantId && member.status == 'active' &&
+        member.pendingActivation == false &&
         member.tokenVersion is int && member.tokenVersion == claims.tokenVersion &&
         member.role == claims.role && member.role in ['admin', 'salesman'] &&
         isId(tenant.adminId) && (member.role == 'admin') == (tenant.adminId == uid);

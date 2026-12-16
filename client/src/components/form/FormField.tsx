@@ -10,32 +10,27 @@ import {
   type TextInputProps,
   type KeyboardTypeOptions,
 } from "react-native";
-import type { ReactNode } from "react";
 import { Text } from "../ui/text";
 
-interface FormFieldProps<T extends FieldValues> {
+interface FormFieldProps<T extends FieldValues, Output> {
   name: Path<T>;
-  control: Control<T>;
+  control: Control<T, unknown, Output>;
   label: string;
-  placeholder?: string;
   keyboardType?: KeyboardTypeOptions;
-  secureTextEntry?: boolean;
+  editable?: boolean;
   autoCapitalize?: TextInputProps["autoCapitalize"];
   autoCorrect?: boolean;
-  rightIcon?: ReactNode;
 }
 
-export function FormField<T extends FieldValues>({
+export function FormField<T extends FieldValues, Output>({
   name,
   control,
   label,
-  placeholder,
   keyboardType,
-  secureTextEntry,
+  editable,
   autoCapitalize,
   autoCorrect,
-  rightIcon,
-}: FormFieldProps<T>) {
+}: FormFieldProps<T, Output>) {
   return (
     <Controller
       name={name}
@@ -49,24 +44,21 @@ export function FormField<T extends FieldValues>({
             {label}
           </Text>
           <View
-            className={`flex-row items-center bg-surface border rounded-10 h-14 px-4 ${
-              error ? "border-ember-orange" : "border-stone-border"
+            className={`flex-row items-center bg-surface border rounded-10 min-h-12 px-4 focus-within:border-midnight ${
+              error ? "border-ember-orange" : "border-ash"
             }`}
           >
             <TextInput
-              className="flex-1 font-body text-[15px] text-charcoal h-full"
+              className="flex-1 font-body text-[15px] text-charcoal py-3"
               accessibilityLabel={label}
-              placeholder={placeholder}
-              placeholderTextColor="#848281"
               value={value}
               onChangeText={onChange}
               onBlur={onBlur}
               keyboardType={keyboardType}
-              secureTextEntry={secureTextEntry}
+              editable={editable}
               autoCapitalize={autoCapitalize}
               autoCorrect={autoCorrect}
             />
-            {rightIcon}
           </View>
           {error && (
             <Text variant="caption" color="charcoal" accessibilityRole="alert">

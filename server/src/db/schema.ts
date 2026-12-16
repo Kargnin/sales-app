@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { Timestamp } from 'firebase-admin/firestore';
 import type {
   CollectionReference,
   Transaction,
@@ -20,7 +21,14 @@ export interface Tenant {
   adminId: string;
   status: 'active' | 'closing' | 'closed';
   visitTimeoutMinutes: number;
+  teamVersion: number;
   createdAt: string;
+}
+
+export interface Identity {
+  id: string;
+  email: string;
+  sid: string;
 }
 
 export interface Membership {
@@ -28,11 +36,11 @@ export interface Membership {
   tenantId: string;
   role: AuthPayload['role'];
   username: string;
-  email: string | null;
+  email: string;
   phone: string | null;
   status: 'active' | 'inactive';
   tokenVersion: number;
-  passwordHash: string;
+  pendingActivation: boolean;
   createdAt: string;
 }
 
@@ -52,6 +60,52 @@ export function entityId(value: unknown) {
 
 export const identityKey = (value: string) =>
   createHash('sha256').update(value.trim().toLowerCase()).digest('hex');
+
+// Both provider provisioning and direct creation need the same stable UUID.
+// A reservation alone conveys no membership and cannot start a session.
+export async function reserveUserId(tx: Transaction, email: string) {
+  const ref = db.collection('identityIds').doc(identityKey(email));
+  const reservation = await tx.get(ref);
+  if (reservation.exists) return entityId(reservation.get('id'));
+  const id = randomUUID();
+  tx.create(ref, { id });
+  return id;
+}
+
+const sessions = db.collection('sessions');
+
+// Deactivate membership and revoke the same sessions used by the Firebase
+// rules atomically. Call after all other transaction reads.
+export async function removeSessions(tx: Transaction, id: string) {
+  const owned = await tx.get(sessions.where('userId', '==', id));
+  for (const session of owned.docs) tx.delete(session.ref);
+}
+
+async function checkLiveSession(tx: Transaction, id: string, sid: string) {
+  const session = (await tx.get(sessions.doc(sid))).data();
+  if (
+    session?.userId !== id ||
+    typeof session.token !== 'string' ||
+    !session.token ||
+    !(session.expiresAt instanceof Timestamp) ||
+    session.expiresAt.toMillis() <= Date.now()
+  )
+    throw new CommandError(401, 'Session is no longer active');
+}
+
+// Registration has a provider identity but no active membership yet.
+export async function checkSession(tx: Transaction, identity: Identity) {
+  const [user] = await Promise.all([
+    tx.get(db.collection('users').doc(identity.id)),
+    checkLiveSession(tx, identity.id, identity.sid),
+  ]);
+  if (
+    user.get('emailVerified') !== true ||
+    user.get('email') !== identity.email
+  )
+    throw new CommandError(401, 'Verified account required');
+}
+
 export const memberships = db.collection(
   'memberships',
 ) as CollectionReference<Membership>;
@@ -71,6 +125,7 @@ export function activeTenant(
   if (
     user?.id !== actor.sub ||
     user.status !== 'active' ||
+    user.pendingActivation !== false ||
     user.tenantId !== actor.tenantId ||
     user.role !== actor.role ||
     !Number.isInteger(user.tokenVersion) ||
@@ -86,7 +141,7 @@ export function activeTenant(
   return tenant;
 }
 
-// Recheck membership in the same transaction as each business mutation.
+// Recheck session and membership in the same transaction as each mutation.
 // A concurrent revocation or closure must prevent the mutation from committing.
 export async function checkActor(
   tx: Transaction,
@@ -96,6 +151,7 @@ export async function checkActor(
   const [user, tenant] = await Promise.all([
     tx.get(membershipRef(actor.sub)),
     tx.get(tenantRef(actor.tenantId)),
+    checkLiveSession(tx, actor.sub, actor.sid),
   ]);
   const current = activeTenant(actor, user.data(), tenant.data());
   if (permission && !hasPermission(actor.role, permission))

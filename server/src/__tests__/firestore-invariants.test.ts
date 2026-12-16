@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { app } from '../app.js';
+import { app } from './helpers/http.js';
 import { db } from '../db/connection.js';
 import {
   identityKey,
@@ -15,6 +15,7 @@ import {
   createShop,
   registerAdmin,
   registerSalesman,
+  signIn,
 } from './helpers/fixtures.js';
 
 describe('Firestore command invariants', () => {
@@ -33,16 +34,16 @@ describe('Firestore command invariants', () => {
   it('reserves a normalized email once and rolls back the losing signup', async () => {
     const email = randomUUID() + '@example.org';
     const businessName = randomUUID();
-    const register = (address: string) =>
-      request(app).post('/auth/register').send({
+    const firstCookie = await signIn(email.toUpperCase());
+    const secondCookie = await signIn(email);
+    const register = (cookie: string) =>
+      request(app).post('/auth/register').set('Cookie', cookie).send({
         businessName,
         username: randomUUID(),
-        email: address,
-        password: 'signup-test',
       });
     const responses = await Promise.all([
-      register(email),
-      register(email.toUpperCase()),
+      register(firstCookie),
+      register(secondCookie),
     ]);
     expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
     const tenants = await db
@@ -60,7 +61,7 @@ describe('Firestore command invariants', () => {
     const update = (user: Actor, fields: object) =>
       request(app)
         .patch('/api/users/' + user.id)
-        .set('Authorization', admin.token)
+        .set('Cookie', admin.cookie)
         .send(fields);
     const replies = await Promise.all([
       update(first, { role: 'admin' }),
@@ -84,11 +85,11 @@ describe('Firestore command invariants', () => {
     const reviews = await Promise.all([
       request(app)
         .post(`/api/shops/${shop.id}/approve`)
-        .set('Authorization', admin.token)
+        .set('Cookie', admin.cookie)
         .send({ expectedVersion: shop.version }),
       request(app)
         .post(`/api/shops/${shop.id}/reject`)
-        .set('Authorization', admin.token)
+        .set('Cookie', admin.cookie)
         .send({
           expectedVersion: shop.version,
           reason: 'Address needs correction',
@@ -123,14 +124,14 @@ describe('Firestore command invariants', () => {
     const start = (user: Actor) =>
       request(app)
         .post('/api/visits')
-        .set('Authorization', user.token)
+        .set('Cookie', user.cookie)
         .send({ shopId: shop.id });
     const starts = await Promise.all([start(first), start(second)]);
     expect(starts.map((r) => r.status).sort()).toEqual([201, 409]);
 
     const change = await request(app)
       .patch('/api/shops/' + shop.id)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({
         expectedVersion: shop.version,
         referenceLocation: {
@@ -185,7 +186,7 @@ describe('Firestore command invariants', () => {
     ]) {
       await request(app)
         .patch('/api/shops/' + shop.id)
-        .set('Authorization', admin.token)
+        .set('Cookie', admin.cookie)
         .send({ expectedVersion: shop.version, ...fields })
         .expect(400);
     }
@@ -202,7 +203,7 @@ describe('Firestore command invariants', () => {
     const create = (name: string) =>
       request(app)
         .post('/api/products')
-        .set('Authorization', admin.token)
+        .set('Cookie', admin.cookie)
         .send({ name, sellingPrice: '12.50' });
     const replies = await Promise.all([create('Soap'), create(' SOAP ')]);
     expect(replies.map((r) => r.status).sort()).toEqual([201, 409]);

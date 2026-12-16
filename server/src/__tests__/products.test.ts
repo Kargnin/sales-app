@@ -8,7 +8,7 @@ import {
   createShop,
   type Actor,
 } from './helpers/fixtures.js';
-import { app } from '../app.js';
+import { app } from './helpers/http.js';
 import { products } from '../db/schema.js';
 
 describe('Product catalog', () => {
@@ -39,17 +39,17 @@ describe('Product catalog', () => {
   it.each(['admin', 'salesman'])(
     'allows catalog and detail reads by %s',
     async (role) => {
-      const { token } = role === 'admin' ? admin : salesman;
+      const { cookie } = role === 'admin' ? admin : salesman;
       const list = await request(app)
         .get(catalog)
-        .set('Authorization', token)
+        .set('Cookie', cookie)
         .expect(200);
       expect(list.body.products).toContainEqual(
         expect.objectContaining({ id }),
       );
       const info = await request(app)
         .get(catalog + '/' + id)
-        .set('Authorization', token)
+        .set('Cookie', cookie)
         .expect(200);
       expect(info.body).toEqual(
         list.body.products.find((p: { id: string }) => p.id === id),
@@ -61,7 +61,7 @@ describe('Product catalog', () => {
   it('rejects unsupported filters and invalid page sizes with field information', async () => {
     const { body } = await request(app)
       .get(catalog + '?limit=101&includeArchived=yes')
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .expect(400);
     expect(body.fields.limit).toBeDefined();
     expect(body.fields.includeArchived).toBeDefined();
@@ -69,7 +69,7 @@ describe('Product catalog', () => {
   it('filters and pages by product name', async () => {
     const result = await request(app)
       .get(catalog + '?search=soap&page=1&limit=1')
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .expect(200);
     expect(result.body.products).toHaveLength(1);
     expect(result.body.pagination.totalCount).toBeGreaterThanOrEqual(1);
@@ -77,7 +77,7 @@ describe('Product catalog', () => {
   it('does not allow a duplicate active name ignoring case and whitespace', async () => {
     await request(app)
       .post(catalog)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ name: ' SOAP ', sellingPrice: '1' })
       .expect(409);
     await createProduct(outsider);
@@ -89,30 +89,30 @@ describe('Product catalog', () => {
   it('denies Salesman writes', async () => {
     await request(app)
       .post(catalog)
-      .set('Authorization', salesman.token)
+      .set('Cookie', salesman.cookie)
       .send({ name: 'Soap', sellingPrice: '2' })
       .expect(403);
     await request(app)
       .patch(catalog + '/' + id)
-      .set('Authorization', salesman.token)
+      .set('Cookie', salesman.cookie)
       .send({ name: 'Edited', expectedVersion: 1 })
       .expect(403);
   });
   it('isolates reads and updates between Tenants', async () => {
     const list = await request(app)
       .get(catalog)
-      .set('Authorization', outsider.token)
+      .set('Cookie', outsider.cookie)
       .expect(200);
     expect(list.body.products).not.toContainEqual(
       expect.objectContaining({ id }),
     );
     await request(app)
       .get(catalog + '/' + id)
-      .set('Authorization', outsider.token)
+      .set('Cookie', outsider.cookie)
       .expect(404);
     await request(app)
       .patch(catalog + '/' + id)
-      .set('Authorization', outsider.token)
+      .set('Cookie', outsider.cookie)
       .send({ name: 'Changed', expectedVersion: 1 })
       .expect(404);
   });
@@ -134,7 +134,7 @@ describe('Product catalog', () => {
   ])('rejects a bad value or forbidden attribute %o', async (fields) => {
     await request(app)
       .post(catalog)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ name: 'Invalid Product', sellingPrice: '2', ...fields })
       .expect(400);
   });
@@ -143,7 +143,7 @@ describe('Product catalog', () => {
     const path = catalog + '/' + id;
     const result = await request(app)
       .patch(path)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ name: 'Spare 500 g', expectedVersion: 1 })
       .expect(200);
     expect(result.body).toMatchObject({
@@ -154,34 +154,28 @@ describe('Product catalog', () => {
     });
     const stale = await request(app)
       .patch(path)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ sellingPrice: '1.00', expectedVersion: 1 })
       .expect(409);
     expect(stale.body.current.version).toBe(2);
     await request(app)
       .patch(path)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ expectedVersion: 2 })
       .expect(400);
     await request(app)
       .patch(path)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ name: 'Missing version' })
       .expect(400);
   });
   it('never exposes hard delete even before an order exists', async () => {
     const path = catalog + '/' + id;
-    await request(app)
-      .delete(path)
-      .set('Authorization', admin.token)
-      .expect(404);
+    await request(app).delete(path).set('Cookie', admin.cookie).expect(404);
     const shop = await createShop(admin);
     await createOrder(admin, shop.id, id);
-    await request(app)
-      .delete(path)
-      .set('Authorization', admin.token)
-      .expect(404);
-    await request(app).get(path).set('Authorization', admin.token).expect(200);
+    await request(app).delete(path).set('Cookie', admin.cookie).expect(404);
+    await request(app).get(path).set('Cookie', admin.cookie).expect(200);
   });
   it('prevents editing archived Products and excludes them from the active catalog', async () => {
     const archived = await createProduct(admin, 'Obsolete');
@@ -192,23 +186,20 @@ describe('Product catalog', () => {
     const path = catalog + '/' + archived.id;
     await request(app)
       .patch(path)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ expectedVersion: 1, name: 'Restored' })
       .expect(409);
-    await request(app)
-      .get(path)
-      .set('Authorization', salesman.token)
-      .expect(404);
+    await request(app).get(path).set('Cookie', salesman.cookie).expect(404);
     const sales = await request(app)
       .get(catalog + '?includeArchived=true')
-      .set('Authorization', salesman.token)
+      .set('Cookie', salesman.cookie)
       .expect(200);
     expect(sales.body.products).not.toContainEqual(
       expect.objectContaining({ id: archived.id }),
     );
     const owners = await request(app)
       .get(catalog + '?includeArchived=true')
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .expect(200);
     expect(owners.body.products).toContainEqual(
       expect.objectContaining({ id: archived.id }),

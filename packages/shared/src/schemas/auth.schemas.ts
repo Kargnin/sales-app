@@ -6,56 +6,64 @@ import {
   paginationSchema,
 } from './common.schemas';
 
-const emptyToUndefined = (val: unknown) => (val === '' ? undefined : val);
 const phone = z
   .string()
   .trim()
   .min(10, 'Phone number must be at least 10 digits')
   .max(20, 'Phone number cannot exceed 20 digits');
-const email = z.string().trim().email('Invalid email address').max(255);
-const password = z
+const email = z
   .string()
-  .min(8, 'Password must be at least 8 characters')
-  .max(128);
-
-export const createEmployeeSchema = z
+  .trim()
+  .email('Invalid email address')
+  .max(255)
+  .toLowerCase();
+const registration = z
   .object({
     username: z
       .string()
       .trim()
       .min(3, 'Username must be at least 3 characters')
       .max(100),
-    email: z.preprocess(emptyToUndefined, email.optional()),
-    phone: z.preprocess(emptyToUndefined, phone.optional()),
-    password,
+    phone: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      phone.optional(),
+    ),
   })
   .strict();
-export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
 
-export const registerBusinessSchema = createEmployeeSchema.extend({
+// Only the Admin names a recipient. Signup and acceptance use the verified
+// address on the live provider session and never accept an identity or role.
+export const createEmployeeSchema = registration.extend({ email });
+export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
+export const registerBusinessSchema = registration.extend({
   businessName: z
     .string()
     .trim()
     .min(2, 'Business name must be at least 2 characters')
     .max(255),
-  email,
 });
 export type RegisterBusinessInput = z.infer<typeof registerBusinessSchema>;
 
-export const loginSchema = z
+export const generateInviteSchema = z.object({ email }).strict();
+export const manageInviteSchema = z.object({}).strict();
+export const invitationSchema = z
   .object({
-    username: z.string().min(1, 'Username or email is required'),
-    password: z.string().min(1, 'Password is required'),
+    id: entityIdSchema,
+    email,
+    expiresAt: isoDateSchema,
   })
   .strict();
-export type LoginInput = z.infer<typeof loginSchema>;
-
-export const generateInviteSchema = z.object({}).strict().optional();
-export const inviteResponseSchema = z
-  .object({ inviteToken: z.string().min(1) })
-  .strict();
+export type Invitation = z.infer<typeof invitationSchema>;
+export const inviteResponseSchema = invitationSchema.extend({
+  inviteUrl: z
+    .string()
+    .url()
+    .regex(/^https?:\/\/[^/]+\/invite#[\w-]{43}$/),
+});
 export const verifyInviteSchema = z
-  .object({ token: z.string().min(1, 'Invite token is required') })
+  .object({
+    token: z.string().regex(/^[\w-]{43}$/, 'Invalid invitation token'),
+  })
   .strict();
 export const verifiedInviteSchema = z
   .object({
@@ -64,27 +72,14 @@ export const verifiedInviteSchema = z
     role: z.literal(UserRole.SALESMAN),
   })
   .strict();
-
-export const registerSalesmanSchema = createEmployeeSchema.extend(
+export const registerSalesmanSchema = registration.extend(
   verifyInviteSchema.shape,
 );
 export type RegisterSalesmanInput = z.infer<typeof registerSalesmanSchema>;
 
-export const resetPasswordSchema = z
-  .object({
-    email: z.string().email('Enter a valid email address'),
-  })
-  .strict();
-export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
-
 export const updateProfileSchema = z
-  .object({
-    phone: phone.nullable().optional(),
-    currentPassword: z.string().optional(),
-    newPassword: password.optional(),
-  })
+  .object({ phone: phone.nullable() })
   .strict();
-
 export const updateEmployeeSchema = z
   .object({
     status: z.nativeEnum(UserStatus).optional(),
@@ -92,13 +87,14 @@ export const updateEmployeeSchema = z
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, 'Provide an employee edit');
+export type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>;
 
 export const memberSchema = z
   .object({
     id: entityIdSchema,
     tenantId: entityIdSchema,
     username: z.string().min(1),
-    email: email.nullable(),
+    email,
     phone: phone.nullable(),
     role: z.nativeEnum(UserRole),
     status: z.nativeEnum(UserStatus),
@@ -109,6 +105,7 @@ export type Member = z.infer<typeof memberSchema>;
 
 export const salesmanSchema = memberSchema.extend({
   role: z.literal(UserRole.SALESMAN),
+  pendingActivation: z.boolean(),
 });
 export const teamSchema = z
   .object({
@@ -117,6 +114,7 @@ export const teamSchema = z
       status: z.literal(UserStatus.ACTIVE),
     }),
     salesmen: z.array(salesmanSchema),
+    invitations: z.array(invitationSchema),
     pagination: paginationSchema,
   })
   .strict();
@@ -128,20 +126,10 @@ export const userSchema = memberSchema.extend({
 });
 export type User = z.infer<typeof userSchema>;
 
-export const refreshSchema = z
-  .object({ refreshToken: z.string().min(1) })
-  .strict();
-export const tokenPairSchema = refreshSchema.extend({
-  accessToken: z.string().min(1),
-});
-export const loginResponseSchema = tokenPairSchema.extend({ user: userSchema });
-export type LoginResponse = z.infer<typeof loginResponseSchema>;
-export const logoutResponseSchema = z
-  .object({ message: z.string().min(1) })
-  .strict();
-
-// Provider and session metadata are distinct from credentials and Firebase grants.
 export const authProviderSchema = z.enum(['google', 'apple']);
+export const firebaseTokenSchema = z
+  .object({ token: z.string().min(1) })
+  .strict();
 export const sessionSchema = z
   .object({
     user: userSchema,
@@ -154,6 +142,12 @@ export const authStateSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('loading') }).strict(),
   z.object({ status: z.literal('signedOut') }).strict(),
   z.object({ status: z.literal('offline') }).strict(),
+  z
+    .object({
+      status: z.literal('membershipRequired'),
+      identityId: entityIdSchema,
+    })
+    .strict(),
   z.object({ status: z.literal('signedIn'), user: userSchema }).strict(),
 ]);
 export type AuthState = z.infer<typeof authStateSchema>;

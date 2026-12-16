@@ -8,6 +8,7 @@ import OrdersScreen from "../../../app/(admin)/orders";
 import { ProductForm } from "../../features/products/ProductForm";
 import { MetricsGrid } from "../../features/dashboard/metrics-grid";
 import { useAuthStore } from "../../stores/authStore";
+import { readProductSnapshot } from "../../lib/firebaseReads";
 
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
@@ -15,13 +16,6 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: jest.fn(),
 }));
 jest.mock("../../lib/constants", () => ({ API_BASE_URL: "https://api.test" }));
-jest.mock("../../lib/storage", () => ({
-  storage: {
-    getItem: async () =>
-      JSON.stringify({ accessToken: "test", refreshToken: "refresh" }),
-  },
-}));
-
 const admin = {
   id: "3ec8640c-47cd-41c6-a41c-12ff33957ef7",
   tenantId: "2b979693-ec82-481d-af75-1882b7c070c8",
@@ -138,9 +132,11 @@ it("sends the original version, preserves edits on conflict and refreshes the de
   const user = userEvent.setup();
   jest.mocked(useLocalSearchParams).mockReturnValue({ id: product.id });
   const current = { ...product, version: 4, sellingPrice: "26.00" };
-  respond(product);
+  jest
+    .mocked(readProductSnapshot)
+    .mockResolvedValueOnce({ id: product.id, data: () => product })
+    .mockResolvedValueOnce({ id: product.id, data: () => current });
   respond({ error: "Product changed", current }, 409);
-  respond(current);
   await render(<ProductDetailScreen />, { wrapper: Wrapper });
   await user.press(await screen.findByRole("button", { name: "Edit Product" }));
   const price = screen.getByLabelText("Selling price (INR)");

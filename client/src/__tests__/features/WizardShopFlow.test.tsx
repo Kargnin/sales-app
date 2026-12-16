@@ -20,7 +20,7 @@ jest.mock("expo-location", () => ({
 }));
 jest.mock("../../lib/constants", () => ({ API_BASE_URL: "https://api.test" }));
 jest.mock("../../stores/authStore", () => ({
-  withSession: (send: (token: string) => Promise<unknown>) => send("token"),
+  withSession: (send: () => Promise<unknown>) => send(),
   useAuthStore: () => ({ id: "admin", tenantId: "business" }),
 }));
 

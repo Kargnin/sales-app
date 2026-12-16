@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 through FND-03 have passed. FND-04 awaits CI. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
+This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 through FND-04 have passed. FND-05 awaits CI. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
 
 ## Working rules
 
@@ -132,7 +132,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Revalidate `docs/onboarding-gotchas.md` against the implemented shared contracts, forms, navigation guards, and Firestore setup; remove superseded recipes, date the result, and retain only reproducible current lessons.
 - [x] Add contract/error/auth-state regression tests.
 
-**Integration boundary.** Apply the same session cleanup to Firebase grants and subscriptions when introduced in FND-05 and to persisted drafts in ADM-07 and SAL-06. No live Firebase client session, subscriptions or persistent Order draft store exist yet.
+**Integration boundary.** FND-05 extends session cleanup to Firebase grants. ADM-07 and SAL-06 own persisted draft cleanup. No persistent Order draft store existed at FND-03.
 
 **Demo.** Follow the [local walkthrough](../../onboarding-gotchas.md) to register with test data, save a Product, reproduce an edit conflict and restore the session after an API restart. Run the listed tests to exercise field errors, redacted Order projections, rejected refresh and account switching.
 
@@ -146,7 +146,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`–`FND-03`
 
-**Status:** Independent review and local checks passed on 17 December 2026. CI pending.
+**Status:** Complete. Independent review, local checks and [CI at `837ffaa`](https://github.com/Kargnin/sales-app/actions/runs/49912895692) passed on 17 December 2026.
 
 - [x] Match Firestore read rules to the server policy. Authorize only the required projection for a live session with active Tenant membership. Test anonymous, stale, revoked, wrong-role, cross-Tenant and overly broad queries. Deny all direct writes.
 - [x] Define granular permissions and resource policies for current roles, Shop lifecycle actions, Team administration, Products, Visits, Orders, Payments, Refunds, Payment Corrections, and Notifications.
@@ -158,7 +158,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Add an Admin route-group guard that blocks rendering and queries until authentication/permissions resolve.
 - [x] Add explicit loading and unauthorized states and remove Salesman-to-Admin menu mappings.
 - [x] Prepare the same headless guard for the future Salesman route group.
-- [ ] Verify Client, Server and Shared CI for this change.
+- [x] Verify Client, Server and Shared CI for this change.
 
 **Demo.** Follow [server setup](../../../server/README.md) and run the emulator suite. The rules tests read an active Product, revoke the session and repeat with refreshed credentials. Run `npm run test --workspace=client -- --ci --runInBand SessionFlow` to check wrong-role deep links before any private query, account changes, retry and logout.
 
@@ -172,12 +172,22 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`–`FND-04`
 
-- [ ] Use Better Auth with Expo, Google, Apple and a Firestore adapter. Configure valid app and web callbacks for each environment. Handle provider cancellation and connection failure with a clear retry path. Remove app passwords, password reset and homegrown authentication tokens.
-- [ ] Resolve a verified provider identity. Reserve the normalized globally unique email and enforce one Tenant per User. Create the Tenant and sole Admin atomically. Reject ambiguous identity, unverified signup, duplicate membership and arbitrary role fields.
-- [ ] Bind Salesman-only invitations to the intended verified recipient. Use hashed, expiring, revocable, atomically single-use tokens with resend, plan limits and correct deep links. Directly created members also need verified sign-in before receiving access.
-- [ ] Exchange a live Better Auth session with active membership for a Firebase custom token on the server. Bind read access to the same session, User and Tenant. A cached or renewed Firebase token cannot outlive that authorization. Invalidate both access paths on sign-out, session expiry, deactivation or closure. Allow only the designated closure recovery actions in the grace period.
-- [ ] Clear Firebase sessions and subscriptions on sign-out, account change or terminal authentication failure. Verify that late snapshots cannot repopulate private caches.
-- [ ] Integrate authorized reads through the Firebase SDK in React Native. Test provider callbacks, repeated sign-in, protected Admin recovery via provider, invitation replay, wrong recipient, revocation and account switching. Use controlled provider responses in CI and verify configured providers at REL-01.
+**Status:** Independent checks with controlled Google and Apple responses passed on 17 December 2026. CI pending. REL-01 owns hosted OAuth verification.
+
+- [x] Use Better Auth with Expo, Google, Apple and a Firestore adapter. Validate app and web callback configuration in controlled tests. Handle provider cancellation and connection failure with a clear retry path. Remove app passwords, password reset and homegrown authentication tokens.
+- [x] Resolve a verified provider identity. Reserve the normalized globally unique email and enforce one Tenant per User. Create the Tenant and sole Admin atomically. Reject ambiguous identity, unverified signup, duplicate membership and arbitrary role fields.
+- [x] Bind Salesman-only invitations to the intended verified recipient. Use hashed, expiring, revocable, atomically single-use tokens with resend, plan limits and correct deep links. Directly created members also need verified sign-in before receiving access.
+- [x] Exchange a live Better Auth session with active membership for a Firebase custom token on the server. Bind read access to the same session, User and Tenant. A cached or renewed Firebase token cannot outlive that authorization. Invalidate both access paths on sign-out, session expiry, deactivation or closure. Block normal access in the grace period. FND-08 owns the designated closure recovery action.
+- [x] Clear Firebase sessions on sign-out, account change or terminal authentication failure. Verify that late snapshots cannot repopulate private caches. The current SDK read uses a single fetch. Clear any future subscriptions at the same boundary.
+- [x] Integrate authorized active Product detail reads through the Firebase SDK in React Native. Test provider callbacks, repeated sign-in, protected Admin recovery via provider, invitation replay, wrong recipient, revocation and account switching with controlled provider responses. REL-01 verifies configured providers in each live environment.
+- [x] Independently review and retest signup, invitation handling and sign-out if another browser tab changes the verified identity before membership exists.
+- [x] Check native synthetic sign-in, signup, restart and Product reads on an Android emulator.
+- [x] Verify that a directly created Salesman awaiting first sign-in occupies a plan seat but does not count as active on the Dashboard.
+- [ ] Verify Client, Server and Shared CI on the final change with the emulator suite and controlled provider responses.
+
+**Demo.** Run the [credential-free checks](../../onboarding-gotchas.md#verify-without-live-credentials) to exercise Better Auth callbacks, membership and Firebase revocation. Follow the [configured provider walkthrough](../../onboarding-gotchas.md#check-a-configured-app) to verify registration, invitation and reconnection once credentials are available.
+
+**Local evidence.** A clean install passed 450 distinct tests across 44 suites without skips, workspace typecheck, server build, compiled startup and shutdown, Android and web exports. See [implementation status](./implementation-status.md) for coverage and release limits.
 
 **Acceptance:** Provider reauthentication returns the same identity and Tenant. An invitation creates at most one Salesman. An inactive or revoked session can neither access protected Firestore data nor execute commands. No parallel credentials or Admin replacement path exists.
 
@@ -808,6 +818,8 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 **Dependencies:** `FND-08`, `ADM-14`, `SAL-09`, `RET-02`
 
 - [ ] Validate production configuration, allowed origins, secret management, rate limits, incident response and least-privilege access. Verify Firestore region, indexes, rules, transaction contention, costs and credential rotation in a protected hosted environment. Do not reset hosted data.
+- [ ] Address dependency audit findings and rerun checks. Rebuild and replace old app-ID installations. Verify `com.bmstudio.salesapp` and `bmstudiosales://auth/callback` in signed builds.
+- [ ] Configure each environment's web and native callbacks. Verify the Google provider and web OAuth client, Apple Services ID, signing credentials and HTTPS return URL. Keep hosted direct reads denied until provider proof. Verify protected hosted Firebase grant, read and revocation behavior before release.
 - [ ] Test Google and Apple sign-in through Better Auth in release builds, supported Admin web callbacks, verified provider recovery, invitations, sign-out and immediate revocation for server and Firebase SDK reads. Verify correct production links.
 - [ ] Verify optional Documenso signing with controlled test data. Exercise successful, duplicate and declined requests, provider outage and erasure. Inspect actual PostHog events and a controlled symbolicated crash report for redaction. Confirm private links and business data never leave through diagnostics.
 - [ ] Publish a bounded backup age-out schedule and legal retention ownership. Drill restore, monitoring and replay of DEC-036 purge receipts before restoring access. Verify sealed records remain excluded.
@@ -818,4 +830,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-03` are complete. Verify all three CI jobs for `FND-04` before starting `FND-05`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-04` are complete. Verify all three CI jobs for `FND-05` before starting `FND-06`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.

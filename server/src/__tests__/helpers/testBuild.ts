@@ -2,16 +2,12 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
+import { testEnvironment } from './environment.js';
 
 assert.equal(process.env.GCLOUD_PROJECT, 'demo-sales-app');
 const env = {
   ...process.env,
-  NODE_ENV: 'test',
-  PUBLIC_APP_ORIGIN: 'http://localhost:8081',
-  ORDER_LINK_SECRET: 'local-test-only-link-key-123456789',
-  JWT_SECRET: 'test-access-only',
-  JWT_REFRESH_SECRET: 'test-refresh-only',
-  REDIS_URL: '',
+  ...testEnvironment,
   PORT: '0',
 };
 

@@ -2,10 +2,12 @@ import { productSchema, type Product } from "@sales-app/shared";
 import { useAuthStore } from "../stores/authStore";
 
 // Accept only the published Firestore projection, never a private catalog record.
-export function decodeProductSnapshot(snapshot: {
+export interface ProductSnapshot {
   readonly id: string;
   data(): unknown;
-}): Product {
+}
+
+export function decodeProductSnapshot(snapshot: ProductSnapshot): Product {
   const { status, user } = useAuthStore.getState();
   if (status !== "signedIn" || !user) throw new Error("Please sign in.");
 

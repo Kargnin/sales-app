@@ -10,7 +10,7 @@ import {
   shopInput,
   type Actor,
 } from './helpers/fixtures.js';
-import { app } from '../app.js';
+import { app } from './helpers/http.js';
 import { shops, tenantRef } from '../db/schema.js';
 
 describe('Shop detail and edits', () => {
@@ -27,7 +27,7 @@ describe('Shop detail and edits', () => {
   it('shows current revision to authorized readers', async () => {
     const { body } = await request(app)
       .get(path(id))
-      .set('Authorization', salesman.token)
+      .set('Cookie', salesman.cookie)
       .expect(200);
     expect(body).toMatchObject({
       ...shopInput,
@@ -46,29 +46,26 @@ describe('Shop detail and edits', () => {
   it('returns 404 for an unknown Shop', async () => {
     await request(app)
       .get(path(randomUUID()))
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .expect(404);
   });
   it('does not let other Tenants read, approve or edit the Shop', async () => {
-    await request(app)
-      .get(path(id))
-      .set('Authorization', outsider.token)
-      .expect(404);
+    await request(app).get(path(id)).set('Cookie', outsider.cookie).expect(404);
     await request(app)
       .post(path(id) + '/approve')
-      .set('Authorization', outsider.token)
+      .set('Cookie', outsider.cookie)
       .send({ expectedVersion: 1 })
       .expect(404);
     await request(app)
       .patch(path(id))
-      .set('Authorization', outsider.token)
+      .set('Cookie', outsider.cookie)
       .send({ expectedVersion: 1, name: 'Stolen' })
       .expect(404);
   });
   it('does not allow Salesmen to edit an approved Shop', async () => {
     await request(app)
       .patch(path(id))
-      .set('Authorization', salesman.token)
+      .set('Cookie', salesman.cookie)
       .send({ expectedVersion: 1, name: 'Edited' })
       .expect(403);
   });
@@ -83,7 +80,7 @@ describe('Shop detail and edits', () => {
   ])('blocks generic edits to %o', async (fields) => {
     await request(app)
       .patch(path(id))
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ expectedVersion: 1, ...fields })
       .expect(400);
   });
@@ -101,7 +98,7 @@ describe('Shop detail and edits', () => {
     };
     const { body: updated } = await request(app)
       .patch(path(shop.id))
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({
         expectedVersion: 1,
         name: ' New Name ',
@@ -123,7 +120,7 @@ describe('Shop detail and edits', () => {
     });
     const stale = await request(app)
       .patch(path(shop.id))
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ expectedVersion: 1, primaryPhone: '+918000000000' })
       .expect(409);
     expect(stale.body.current.referenceLocation.id).toBe(
@@ -141,7 +138,7 @@ describe('Shop detail and edits', () => {
     expect(history[0].id).toBe(shop.referenceLocation.id);
     const { body } = await request(app)
       .patch(path(shop.id))
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ expectedVersion: 2, addressLine: null })
       .expect(200);
     expect(body.addressLine).toBeNull();
@@ -152,17 +149,17 @@ describe('Shop detail and edits', () => {
     const endpoint = path(shop.id) + '/reject';
     await request(app)
       .post(endpoint)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ expectedVersion: 1, reason: ' ' })
       .expect(400);
     await request(app)
       .post(endpoint)
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ expectedVersion: 1, reason: 'Wrong phone' })
       .expect(200);
     const { body } = await request(app)
       .patch(path(shop.id))
-      .set('Authorization', salesman.token)
+      .set('Cookie', salesman.cookie)
       .send({ expectedVersion: 2, primaryPhone: '+918123456789' })
       .expect(200);
     expect(body).toMatchObject({
@@ -193,7 +190,7 @@ describe('Shop detail and edits', () => {
     });
     await request(app)
       .patch(path(shop.id))
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .send({ name: 'Changed', expectedVersion: 1 })
       .expect(409);
   });
@@ -201,18 +198,12 @@ describe('Shop detail and edits', () => {
     for (const actor of [admin, salesman, outsider]) {
       await request(app)
         .delete(path(id))
-        .set('Authorization', actor.token)
+        .set('Cookie', actor.cookie)
         .expect(404);
     }
     const product = await createProduct(admin);
     await createOrder(admin, id, product.id);
-    await request(app)
-      .delete(path(id))
-      .set('Authorization', admin.token)
-      .expect(404);
-    await request(app)
-      .get(path(id))
-      .set('Authorization', admin.token)
-      .expect(200);
+    await request(app).delete(path(id)).set('Cookie', admin.cookie).expect(404);
+    await request(app).get(path(id)).set('Cookie', admin.cookie).expect(200);
   });
 });

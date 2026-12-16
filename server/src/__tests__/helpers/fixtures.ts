@@ -1,53 +1,73 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { app } from '../../app.js';
+import type { AuthPayload } from '@sales-app/shared';
+import { app } from './http.js';
+import { testEnvironment } from './environment.js';
+import { signIn } from './providers.js';
+
+export { signIn };
 
 export interface Actor {
-  token: string;
+  cookie: string;
   id: string;
   tenantId: string;
+  email: string;
+  sessionId: string;
 }
 
-function actor(body: {
-  accessToken: string;
-  user: { id: string; tenantId: string };
-}): Actor {
+export function session(user: Actor, role: AuthPayload['role']): AuthPayload {
   return {
-    token: 'Bearer ' + body.accessToken,
-    id: body.user.id,
-    tenantId: body.user.tenantId,
+    sub: user.id,
+    sid: user.sessionId,
+    tenantId: user.tenantId,
+    role,
+    tokenVersion: 0,
+  };
+}
+
+async function actor(
+  cookie: string,
+  user: { id: string; tenantId: string; email: string },
+): Promise<Actor> {
+  const { body } = await request(app)
+    .get('/api/auth/get-session')
+    .set('Origin', testEnvironment.PUBLIC_APP_ORIGIN)
+    .set('Cookie', cookie)
+    .expect(200);
+  return {
+    cookie,
+    id: user.id,
+    email: user.email,
+    tenantId: user.tenantId,
+    sessionId: body.session.id,
   };
 }
 
 export async function registerAdmin() {
   const username = 'admin_' + randomUUID();
+  const cookie = await signIn(username + '@example.com');
   const { body } = await request(app)
     .post('/auth/register')
-    .send({
-      username,
-      email: username + '@example.com',
-      password: 'password123',
-      businessName: 'Sales',
-    })
+    .set('Cookie', cookie)
+    .send({ username, businessName: 'Sales' })
     .expect(201);
-  return actor(body);
+  return actor(cookie, body);
 }
 
 export async function registerSalesman(admin: Actor) {
-  const credentials = {
-    username: 'sales_' + randomUUID(),
-    password: 'password123',
-  };
+  const username = 'sales_' + randomUUID();
+  const email = username + '@example.com';
   await request(app)
     .post('/api/users')
-    .set('Authorization', admin.token)
-    .send(credentials)
+    .set('Cookie', admin.cookie)
+    .send({ username, email })
     .expect(201);
+  const cookie = await signIn(email);
   const { body } = await request(app)
-    .post('/auth/login')
-    .send(credentials)
+    .get('/api/users/me')
+    .set('Cookie', cookie)
     .expect(200);
-  return actor(body);
+  return actor(cookie, body);
 }
 
 export const shopInput = {
@@ -59,7 +79,7 @@ export const shopInput = {
 export async function createShop(owner: Actor, name = 'Corner Store') {
   const { body } = await request(app)
     .post('/api/shops')
-    .set('Authorization', owner.token)
+    .set('Cookie', owner.cookie)
     .send({ ...shopInput, name })
     .expect(201);
   return body;
@@ -72,7 +92,7 @@ export async function createProduct(
 ) {
   const { body } = await request(app)
     .post('/api/products')
-    .set('Authorization', admin.token)
+    .set('Cookie', admin.cookie)
     .send({ name, sellingPrice })
     .expect(201);
   return body;
@@ -95,7 +115,7 @@ export async function createOrder(
 ) {
   const { body } = await request(app)
     .post('/api/orders')
-    .set('Authorization', creator.token)
+    .set('Cookie', creator.cookie)
     .send(orderBody(shopId, productId, quantity))
     .expect(201);
   return body;

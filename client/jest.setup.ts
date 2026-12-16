@@ -382,3 +382,18 @@ console.warn = (...args: any[]) => {
   }
   originalConsoleWarn(...args);
 };
+
+// External OAuth and SDK calls are controlled separately from the HTTP fixtures.
+jest.mock("./src/lib/provider", () => ({
+  signInProvider: jest.fn(async () => "complete"),
+  signOutProvider: jest.fn(async () => {}),
+  getProviderCookie: jest.fn(async () => "better-auth.session_token=test"),
+  clearProviderCookie: jest.fn(async () => {}),
+}));
+jest.mock("./src/lib/firebaseReads", () => ({
+  closeFirebaseReads: jest.fn(async () => {}),
+  readProductSnapshot: jest.fn(),
+}));
+jest.mock("expo-clipboard", () => ({
+  setStringAsync: jest.fn(async () => true),
+}));

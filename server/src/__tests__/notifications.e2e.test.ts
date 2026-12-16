@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { notificationListSchema } from '@sales-app/shared';
-import { app } from '../app.js';
+import { app } from './helpers/http.js';
 import {
   type Actor,
   registerAdmin,
@@ -20,14 +20,14 @@ describe('Notification delivery and read state', () => {
   const list = async (actor: Actor) => {
     const { body } = await request(app)
       .get(path + '?limit=100')
-      .set('Authorization', actor.token)
+      .set('Cookie', actor.cookie)
       .expect(200);
     return notificationListSchema.parse(body).notifications;
   };
   const read = (actor: Actor, id: string) =>
     request(app)
       .patch(path + '/' + id + '/read')
-      .set('Authorization', actor.token)
+      .set('Cookie', actor.cookie)
       .expect(200);
 
   beforeAll(async () => {
@@ -58,7 +58,7 @@ describe('Notification delivery and read state', () => {
       ).toBe(false);
       await request(app)
         .post('/api/shops/' + shop.id + '/' + action)
-        .set('Authorization', admin.token)
+        .set('Cookie', admin.cookie)
         .send({
           expectedVersion: 1,
           ...(action === 'reject' ? { reason: 'Wrong address' } : {}),
@@ -82,7 +82,7 @@ describe('Notification delivery and read state', () => {
     const before = await list(admin);
     await request(app)
       .post('/api/orders')
-      .set('Authorization', salesman.token)
+      .set('Cookie', salesman.cookie)
       .send(orderBody(shop.id, product.id))
       .expect(409);
     expect(await list(admin)).toEqual(before);
@@ -92,7 +92,7 @@ describe('Notification delivery and read state', () => {
     const shop = await createShop(admin);
     const { body: visit } = await request(app)
       .post('/api/visits')
-      .set('Authorization', salesman.token)
+      .set('Cookie', salesman.cookie)
       .send({ shopId: shop.id })
       .expect(201);
     const notice = (await list(admin)).find(
@@ -132,7 +132,7 @@ describe('Notification delivery and read state', () => {
     for (const actor of [admin, salesman]) {
       await request(app)
         .patch('/api/orders/' + order.id + '/status')
-        .set('Authorization', actor.token)
+        .set('Cookie', actor.cookie)
         .send({ status: 'dispatched' })
         .expect(404);
     }
@@ -146,7 +146,7 @@ describe('Notification delivery and read state', () => {
     const current = await list(admin);
     const { body } = await request(app)
       .get(path + '?page=1&limit=1')
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .expect(200);
     expect(body.notifications).toEqual([current[0]]);
     expect(body.notifications[0]).not.toHaveProperty('userId');
@@ -176,7 +176,7 @@ describe('Notification delivery and read state', () => {
     await createShop(salesman);
     await request(app)
       .patch(path + '/mark-all-read')
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .expect(200);
     expect((await list(admin)).every((n) => n.isRead)).toBe(true);
     expect((await list(salesman)).some((n) => !n.isRead)).toBe(true);

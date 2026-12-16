@@ -6,31 +6,33 @@ import {
   teamSchema,
   verifiedInviteSchema,
 } from '@sales-app/shared';
-import { app } from '../app.js';
+import { app } from './helpers/http.js';
 import { publicAppOrigin } from '../config.js';
 import {
   type Actor,
   registerAdmin,
   registerSalesman,
+  signIn,
 } from './helpers/fixtures.js';
 
 describe('API errors', () => {
-  it('keeps field messages without reflecting a password', async () => {
+  it('keeps field messages without reflecting a phone number', async () => {
     const { body } = await request(app)
       .post('/auth/register')
-      .send({ username: 'a', password: 'secret!' })
+      .set('Cookie', await signIn(randomUUID() + '@example.com'))
+      .send({ username: 'a', businessName: 'Sales', phone: '123456' })
       .expect(400);
     const { fields } = apiErrorSchema.parse(body);
     expect(fields).toMatchObject({
       username: ['Username must be at least 3 characters'],
-      password: ['Password must be at least 8 characters'],
+      phone: ['Phone number must be at least 10 digits'],
     });
-    expect(JSON.stringify(body)).not.toContain('secret!');
+    expect(JSON.stringify(body)).not.toContain('123456');
   });
 
   it('returns the same error contract for malformed JSON', async () => {
     const { body } = await request(app)
-      .post('/auth/login')
+      .post('/auth/register')
       .set('Content-Type', 'application/json')
       .send('{"username":')
       .expect(400);
@@ -49,7 +51,7 @@ describe('Team contracts', () => {
   it('keeps the Admin separate from the page of manageable Salesmen', async () => {
     const { body } = await request(app)
       .get('/api/users?limit=1')
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .expect(200);
     const team = teamSchema.parse(body);
     expect(team.admin.id).toBe(admin.id);
@@ -60,13 +62,15 @@ describe('Team contracts', () => {
       limit: 1,
       totalCount: 1,
     });
-    expect(JSON.stringify(body)).not.toMatch(/passwordHash|tokenVersion/);
+    expect(JSON.stringify(body)).not.toMatch(
+      /sessionId|tokenVersion|inviteUrl/,
+    );
   });
 
   it('returns a field error for invalid pagination', async () => {
     const { body } = await request(app)
       .get('/api/users?limit=101')
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
       .expect(400);
     expect(apiErrorSchema.parse(body).fields?.limit).toHaveLength(1);
   });
@@ -74,29 +78,35 @@ describe('Team contracts', () => {
   it.each([{ role: 'admin' }, { role: 'salesman' }, { permissions: ['*'] }])(
     'rejects overposted privileges %j',
     async (fields) => {
+      const email = randomUUID() + '@example.com';
       await request(app)
         .post('/api/users')
-        .set('Authorization', admin.token)
-        .send({ ...fields, username: randomUUID(), password: 'fixture123' })
+        .set('Cookie', admin.cookie)
+        .send({ ...fields, username: randomUUID(), email })
         .expect(400);
       await request(app)
         .post('/api/users/generate-invite')
-        .set('Authorization', admin.token)
-        .send(fields)
+        .set('Cookie', admin.cookie)
+        .send({ ...fields, email })
         .expect(400);
     },
   );
 
   it('assigns invitation roles on the server', async () => {
+    const email = randomUUID() + '@example.com';
     const {
-      body: { inviteToken },
+      body: { inviteUrl },
     } = await request(app)
       .post('/api/users/generate-invite')
-      .set('Authorization', admin.token)
+      .set('Cookie', admin.cookie)
+      .send({ email })
       .expect(200);
+    const token = new URL(inviteUrl).hash.slice(1);
+    const cookie = await signIn(email);
     const { body } = await request(app)
       .post('/auth/verify-invite')
-      .send({ token: inviteToken })
+      .set('Cookie', cookie)
+      .send({ token })
       .expect(200);
     expect(verifiedInviteSchema.parse(body)).toMatchObject({
       tenantId: admin.tenantId,
@@ -104,10 +114,10 @@ describe('Team contracts', () => {
     });
     await request(app)
       .post('/auth/register-salesman')
+      .set('Cookie', cookie)
       .send({
-        token: inviteToken,
+        token,
         username: randomUUID(),
-        password: 'fixture123',
         role: 'admin',
       })
       .expect(400);

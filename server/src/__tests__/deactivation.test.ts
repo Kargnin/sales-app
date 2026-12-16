@@ -1,92 +1,54 @@
-import { describe, it, expect } from 'vitest';
 import request from 'supertest';
-import { app } from '../app.js';
-import { v4 as uuidv4 } from 'uuid';
+import { describe, expect, it } from 'vitest';
+import { app } from './helpers/http.js';
+import { registerAdmin, registerSalesman, signIn } from './helpers/fixtures.js';
 
-describe('Admin Self-Deactivation & Session Check Regression Tests', () => {
-  let adminToken: string;
-  let adminUser: any;
-  let salesmanToken: string;
-  let salesmanUser: any;
-  let salesmanRefreshToken: string;
-
-  const adminUsername = `admin_${uuidv4().substring(0, 8)}`;
-  const salesmanUsername = `sales_${uuidv4().substring(0, 8)}`;
-
-  it('1. Register Admin Business & Retrieve tenantName', async () => {
-    const res = await request(app)
-      .post('/auth/register')
-      .send({
-        businessName: 'ApexSoap Inc',
-        username: adminUsername,
-        password: 'password123',
-        email: adminUsername + '@soap.com',
-      });
-
-    expect(res.status).toBe(201);
-    expect(res.body.accessToken).toBeDefined();
-    expect(res.body.user).toBeDefined();
-    expect(res.body.user.tenantName).toBe('ApexSoap Inc');
-
-    adminToken = res.body.accessToken;
-    adminUser = res.body.user;
-  });
-
-  it('2. Create and Login Salesman', async () => {
-    const res = await request(app)
-      .post('/api/users')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        username: salesmanUsername,
-        password: 'password123',
-      });
-
-    expect(res.status).toBe(201);
-    salesmanUser = res.body;
-
-    const loginRes = await request(app).post('/auth/login').send({
-      username: salesmanUsername,
-      password: 'password123',
+describe('Membership deactivation', () => {
+  it('protects the sole Admin against self-deactivation', async () => {
+    const admin = await registerAdmin();
+    await request(app)
+      .patch('/api/users/' + admin.id)
+      .set('Cookie', admin.cookie)
+      .send({ status: 'inactive' })
+      .expect(400);
+    const { body } = await request(app)
+      .get('/api/users/me')
+      .set('Cookie', admin.cookie)
+      .expect(200);
+    expect(body).toMatchObject({
+      id: admin.id,
+      role: 'admin',
+      status: 'active',
     });
-
-    expect(loginRes.status).toBe(200);
-    expect(loginRes.body.accessToken).toBeDefined();
-    expect(loginRes.body.refreshToken).toBeDefined();
-    expect(loginRes.body.user.tenantName).toBe('ApexSoap Inc');
-
-    salesmanToken = loginRes.body.accessToken;
-    salesmanRefreshToken = loginRes.body.refreshToken;
   });
 
-  it('3. Block Admin Self-Deactivation', async () => {
-    // Admin trying to deactivate their own account
-    const res = await request(app)
-      .patch(`/api/users/${adminUser.id}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: 'inactive' });
-
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe(
-      'Administrators cannot deactivate their own accounts',
-    );
-  });
-
-  it('4. Deactivate Salesman & Block Refresh Token Renewals', async () => {
-    // Deactivate salesman from Admin session
-    const res = await request(app)
-      .patch(`/api/users/${salesmanUser.id}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: 'inactive' });
-
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe('inactive');
-
-    // Salesman attempts to refresh their token (simulating session renewal after deactivation)
-    const refreshRes = await request(app)
-      .post('/auth/refresh')
-      .send({ refreshToken: salesmanRefreshToken });
-
-    expect(refreshRes.status).toBe(401);
-    expect(refreshRes.body.error).toBe('User is inactive or no longer exists');
+  it('revokes every existing session and requires fresh sign-in after reactivation', async () => {
+    const admin = await registerAdmin();
+    const salesman = await registerSalesman(admin);
+    const second = await signIn(salesman.email);
+    const change = (status: string) =>
+      request(app)
+        .patch('/api/users/' + salesman.id)
+        .set('Cookie', admin.cookie)
+        .send({ status })
+        .expect(200);
+    const profile = (cookie: string) =>
+      request(app).get('/api/users/me').set('Cookie', cookie);
+    await profile(second).expect(200);
+    expect((await change('inactive')).body.status).toBe('inactive');
+    await profile(salesman.cookie).expect(401);
+    await profile(second).expect(401);
+    const inactive = await signIn(salesman.email);
+    await profile(inactive).expect(401);
+    expect((await change('active')).body.status).toBe('active');
+    for (const cookie of [salesman.cookie, second, inactive]) {
+      await profile(cookie).expect(401);
+    }
+    const restored = await profile(await signIn(salesman.email)).expect(200);
+    expect(restored.body).toMatchObject({
+      id: salesman.id,
+      tenantId: admin.tenantId,
+      role: 'salesman',
+    });
   });
 });
