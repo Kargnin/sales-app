@@ -1,11 +1,10 @@
-import { useCallback } from "react";
 import { View, ScrollView, RefreshControl } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../../components/ui/text";
 import { Card } from "../../components/ui/card";
 import { ShopCard } from "./ShopCard";
-import type { Shop } from "../../types";
+import type { Shop } from "@sales-app/shared";
 
 interface ShopGridViewProps {
   shops: Shop[];
@@ -13,8 +12,6 @@ interface ShopGridViewProps {
   isRefetching?: boolean;
   onRefresh?: () => void;
   onShopPress: (shop: Shop) => void;
-  onShopLongPress?: (shop: Shop) => void;
-  onPlaceOrder?: (shop: Shop) => void;
 }
 
 function SkeletonShopGrid() {
@@ -44,14 +41,8 @@ export function ShopGridView({
   isRefetching,
   onRefresh,
   onShopPress,
-  onShopLongPress,
-  onPlaceOrder,
 }: ShopGridViewProps) {
   const insets = useSafeAreaInsets();
-
-  const handleRefresh = useCallback(() => {
-    if (onRefresh) onRefresh();
-  }, [onRefresh]);
 
   if (isLoading) {
     return <SkeletonShopGrid />;
@@ -59,11 +50,13 @@ export function ShopGridView({
 
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentInsetAdjustmentBehavior="automatic"
       refreshControl={
         onRefresh ? (
           <RefreshControl
             refreshing={Boolean(isRefetching)}
-            onRefresh={handleRefresh}
+            onRefresh={onRefresh}
             tintColor="#343433"
             colors={["#343433"]}
           />
@@ -91,17 +84,8 @@ export function ShopGridView({
       ) : (
         <View className="flex-row flex-wrap px-4 gap-3 pt-2">
           {shops.map((shop) => (
-            <View key={shop.id} className="w-[48%] h-64">
-              <ShopCard
-                shop={shop}
-                onPress={() => onShopPress(shop)}
-                onLongPress={
-                  onShopLongPress ? () => onShopLongPress(shop) : undefined
-                }
-                onPlaceOrder={
-                  onPlaceOrder ? () => onPlaceOrder(shop) : undefined
-                }
-              />
+            <View key={shop.id} className="w-[48%]">
+              <ShopCard shop={shop} onPress={() => onShopPress(shop)} />
             </View>
           ))}
         </View>

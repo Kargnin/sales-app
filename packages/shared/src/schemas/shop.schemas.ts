@@ -1,70 +1,53 @@
 import { z } from 'zod';
+import { ShopStatus } from '../types/enums';
+import { catalogEntrySchema } from './catalog.schemas';
+import {
+  entityIdSchema,
+  isoDateSchema,
+  pageQuerySchema,
+  paginationSchema,
+  versionSchema,
+} from './common.schemas';
 
-export const step1ShopIdentitySchema = z.object({
-  name: z.string().min(1, 'Shop name is required').max(255),
-  ownerName: z.string().min(1, 'Primary owner name is required').max(150),
-  phone: z
-    .string()
-    .regex(/^\d{10}$/, { message: 'Phone number must be exactly 10 digits' }),
-  imageUrl: z.string().nullable().optional(),
-  additionalOwners: z
-    .array(
-      z.object({
-        name: z.string().optional(),
-        phone: z.string().optional(),
-      }),
-    )
-    .optional(),
-});
-export type Step1ShopIdentityInput = z.infer<typeof step1ShopIdentitySchema>;
-
-export const step2ShopLocationSchema = z.object({
-  address: z.string().min(1, 'Street address is required'),
-  pinCode: z
-    .string()
-    .min(1, 'PIN Code is required')
-    .regex(/^\d{6}$/, { message: 'PIN Code must be a 6-digit number' }),
-  city: z.string().min(1, 'City is required'),
-  state: z.string().min(1, 'State is required'),
-  latitude: z.number().min(-90).max(90).optional(),
-  longitude: z.number().min(-180).max(180).optional(),
-});
-export type Step2ShopLocationInput = z.infer<typeof step2ShopLocationSchema>;
-
-const point = z
+export const coordinatesSchema = z
   .object({
     latitude: z.number().finite().min(-90).max(90),
     longitude: z.number().finite().min(-180).max(180),
   })
   .strict();
 
-const referenceLocationSchema = z.discriminatedUnion('source', [
-  point.extend({ source: z.literal('manual') }),
-  point.extend({ source: z.literal('geocoded') }),
-  point.extend({
-    source: z.literal('device_current'),
-    requestedAccuracy: z.enum(['high', 'highest']),
-    reportedHorizontalAccuracyM: z.number().finite().positive(),
-    fixTime: z
-      .string()
-      .datetime({ offset: true })
-      .refine((s) => Number.isFinite(Date.parse(s))),
-    permissionPrecision: z.enum(['precise', 'approximate']),
-    mockedSignal: z.enum(['not_mocked', 'mocked', 'unknown']),
-  }),
+export const deviceLocationSchema = coordinatesSchema.extend({
+  source: z.literal('device_current'),
+  requestedAccuracy: z.enum(['high', 'highest']),
+  reportedHorizontalAccuracyM: z.number().finite().positive(),
+  fixTime: z
+    .string()
+    .datetime({ offset: true })
+    .refine((s) => Number.isFinite(Date.parse(s))),
+  permissionPrecision: z.enum(['precise', 'approximate']),
+  mockedSignal: z.enum(['not_mocked', 'mocked', 'unknown']),
+});
+
+const manual = coordinatesSchema.extend({ source: z.literal('manual') });
+const geocoded = coordinatesSchema.extend({ source: z.literal('geocoded') });
+export const referenceLocationSchema = z.discriminatedUnion('source', [
+  manual,
+  geocoded,
+  deviceLocationSchema,
 ]);
+export type ReferenceLocationProposal = z.infer<typeof referenceLocationSchema>;
+
+const addressLineSchema = z
+  .string()
+  .trim()
+  .max(240)
+  .regex(/^[^\p{Cc}]*$/u);
 
 export const createShopSchema = z
   .object({
     name: z.string().trim().min(1).max(160),
     primaryPhone: z.string().regex(/^\+[0-9]{8,15}$/),
-    addressLine: z
-      .string()
-      .trim()
-      .max(240)
-      .regex(/^[^\p{Cc}]*$/u)
-      .transform((s) => s || null)
-      .optional(),
+    addressLine: addressLineSchema.transform((s) => s || null).optional(),
     referenceLocation: referenceLocationSchema,
   })
   .strict();
@@ -73,7 +56,7 @@ export type CreateShopInput = z.infer<typeof createShopSchema>;
 export const updateShopSchema = createShopSchema
   .partial()
   .extend({
-    expectedVersion: z.number().int().positive(),
+    expectedVersion: versionSchema,
     addressLine: createShopSchema.shape.addressLine.nullable(),
   })
   .refine(
@@ -83,8 +66,76 @@ export const updateShopSchema = createShopSchema
 export type UpdateShopInput = z.infer<typeof updateShopSchema>;
 
 export const approveShopSchema = z
-  .object({ expectedVersion: z.number().int().positive() })
+  .object({ expectedVersion: versionSchema })
   .strict();
 export const rejectShopSchema = approveShopSchema.extend({
   reason: z.string().trim().min(1).max(500),
 });
+
+const revisionFields = {
+  id: entityIdSchema,
+  shopId: entityIdSchema,
+  tenantId: entityIdSchema,
+  revisionNumber: versionSchema,
+  proposedByUserId: entityIdSchema,
+  serverReceivedAt: isoDateSchema,
+  confirmationStatus: z.enum(['pending', 'confirmed']),
+  confirmedByUserId: entityIdSchema.nullable(),
+  confirmedAt: isoDateSchema.nullable(),
+  trustStatus: z.enum(['untrusted', 'trusted']),
+  trustPolicyVersion: versionSchema,
+};
+
+export const shopReferenceLocationRevisionSchema = z
+  .discriminatedUnion('source', [
+    manual.extend(revisionFields),
+    geocoded.extend(revisionFields),
+    deviceLocationSchema.extend(revisionFields),
+  ])
+  .refine((revision) => {
+    if (revision.confirmationStatus === 'pending') {
+      return (
+        revision.confirmedAt === null &&
+        revision.confirmedByUserId === null &&
+        revision.trustStatus === 'untrusted'
+      );
+    }
+    if (!revision.confirmedAt || !revision.confirmedByUserId) return false;
+    return (
+      revision.trustStatus === 'untrusted' ||
+      (revision.source === 'device_current' &&
+        revision.permissionPrecision === 'precise' &&
+        revision.mockedSignal === 'not_mocked' &&
+        revision.reportedHorizontalAccuracyM <= 30)
+    );
+  }, 'Inconsistent location confirmation or trust');
+export type ShopReferenceLocationRevision = z.infer<
+  typeof shopReferenceLocationRevisionSchema
+>;
+
+export const shopSchema = catalogEntrySchema
+  .extend({
+    name: createShopSchema.shape.name,
+    primaryPhone: createShopSchema.shape.primaryPhone,
+    addressLine: addressLineSchema.min(1).nullable(),
+    registeredByUserId: entityIdSchema,
+    approvalStatus: z.nativeEnum(ShopStatus),
+    currentReferenceLocationRevisionId: entityIdSchema,
+    referenceLocation: shopReferenceLocationRevisionSchema,
+  })
+  .refine(
+    ({ id, tenantId, currentReferenceLocationRevisionId, referenceLocation }) =>
+      referenceLocation.id === currentReferenceLocationRevisionId &&
+      referenceLocation.shopId === id &&
+      referenceLocation.tenantId === tenantId,
+    'Reference location does not match this Shop revision',
+  );
+export type Shop = z.infer<typeof shopSchema>;
+
+export const shopQuerySchema = pageQuerySchema;
+export const shopListSchema = z
+  .object({
+    shops: z.array(shopSchema),
+    pagination: paginationSchema,
+  })
+  .strict();

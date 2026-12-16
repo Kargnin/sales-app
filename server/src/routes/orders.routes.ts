@@ -6,15 +6,20 @@ import {
   createPaymentBodySchema,
   markAsPaidSchema,
   cancelOrderSchema,
+  orderListSchema,
+  orderQuerySchema,
+  successSchema,
 } from '@sales-app/shared';
 import {
   authenticate,
   tenantScope,
   rateLimiter,
+  parseQuery,
   validate,
 } from '../middleware/index.js';
 import {
-  balances,
+  orderListItem,
+  orderDetail,
   cancelPublicOrder,
   orders,
   placeOrder,
@@ -36,7 +41,7 @@ const apiOrderLimiter = rateLimiter({
 });
 
 router.get('/public', publicOrderLimiter, (_req, res) => {
-  res.status(404).json({ error: 'Order not found' });
+  throw new CommandError(404, 'Order not found');
 });
 
 router.get('/public/:token', publicOrderLimiter, async (req, res) => {
@@ -50,7 +55,7 @@ router.post(
   validate(cancelOrderSchema),
   async (req, res) => {
     await cancelPublicOrder(req.body.token);
-    res.json({ message: 'Order cancelled successfully' });
+    res.json(successSchema.parse({ success: true }));
   },
 );
 
@@ -60,7 +65,8 @@ async function listOrders(req: Request, res: Response) {
   const { tenantId, role, sub } = req.user!;
   let query = orders(tenantId).orderBy('createdAt', 'desc');
   if (role !== 'admin') query = query.where('createdByUserId', '==', sub);
-  const shop = req.params.shopId ?? req.query.shopId;
+  const filters = parseQuery(orderQuerySchema, req);
+  const shop = req.params.shopId ?? filters.shopId;
   if (shop !== undefined) {
     const id = entityId(shop);
     if (!(await shops(tenantId).doc(id).get()).exists)
@@ -68,31 +74,17 @@ async function listOrders(req: Request, res: Response) {
     query = query.where('shopId', '==', id);
   }
   res.json(
-    await readList(query, req, 'orders', ({ items, ...summary }) => ({
-      ...summary,
-      ...balances(summary),
-    })),
+    orderListSchema.parse(
+      await readList(query, filters, 'orders', orderListItem),
+    ),
   );
 }
 
 router.get('/', listOrders);
 router.get('/shop/:shopId', listOrders);
 router.get('/:id', async (req, res) => {
-  const { tenantId, sub, role } = req.user!;
-  const ref = orders(tenantId).doc(entityId(req.params.id));
-  const order = (await ref.get()).data();
-  if (!order) throw new CommandError(404, 'Order not found');
-  if (role !== 'admin' && order.createdByUserId !== sub)
-    throw new CommandError(403, 'Forbidden: Insufficient permissions');
-  const history = await ref
-    .collection('payments')
-    .orderBy('paymentDate', 'desc')
-    .get();
-  res.json({
-    ...order,
-    ...balances(order),
-    payments: history.docs.map((payment) => payment.data()),
-  });
+  res.set('Cache-Control', 'no-store');
+  res.json(await orderDetail(req.user!, req.params.id));
 });
 
 router.post('/', validate(createOrderSchema), async (req, res) => {

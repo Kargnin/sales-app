@@ -3,12 +3,12 @@ import type {
   CollectionReference,
   Transaction,
 } from 'firebase-admin/firestore';
-import type {
-  AuthPayload,
-  CreateProductInput,
-  CreateShopInput,
+import {
+  entityIdSchema,
+  type AuthPayload,
+  type Product as ProductData,
+  type Shop,
 } from '@sales-app/shared';
-import { z } from 'zod';
 import { db } from './connection.js';
 import { CommandError } from './errors.js';
 
@@ -34,46 +34,15 @@ export interface Membership {
   createdAt: string;
 }
 
-interface CatalogEntry {
-  id: string;
-  tenantId: string;
-  createdAt: string;
-  updatedAt: string;
-  updatedByUserId: string;
-  archivedAt: string | null;
-  archivedByUserId: string | null;
-  version: number;
-}
-
-export type Product = CatalogEntry &
-  CreateProductInput & { createdByUserId: string; nameKey: string };
-export type Revision = CreateShopInput['referenceLocation'] & {
-  id: string;
-  shopId: string;
-  tenantId: string;
-  revisionNumber: number;
-  proposedByUserId: string;
-  serverReceivedAt: string;
-  confirmationStatus: 'pending' | 'confirmed';
-  confirmedByUserId: string | null;
-  confirmedAt: string | null;
-  trustStatus: 'untrusted' | 'trusted';
-  trustPolicyVersion: number;
-};
-export interface Shop extends CatalogEntry {
-  name: string;
-  primaryPhone: string;
-  addressLine: string | null;
-  registeredByUserId: string;
-  approvalStatus: 'approved' | 'pending_approval' | 'rejected';
-  currentReferenceLocationRevisionId: string;
-  referenceLocation: Revision;
-}
+export type Product = ProductData & { nameKey: string };
+export type {
+  Shop,
+  ShopReferenceLocationRevision as Revision,
+} from '@sales-app/shared';
 
 // Firestore doc() accepts nested paths. Request parameters must select one document.
-const uuid = z.string().uuid();
 export function entityId(value: unknown) {
-  const parsed = uuid.safeParse(value);
+  const parsed = entityIdSchema.safeParse(value);
   if (!parsed.success)
     throw new CommandError(400, 'Invalid resource identifier');
   return parsed.data;

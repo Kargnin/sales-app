@@ -140,7 +140,7 @@ describe('Firestore command invariants', () => {
         },
       })
       .expect(200);
-    const current = change.body.shop.referenceLocation;
+    const current = change.body.referenceLocation;
     expect(current).toMatchObject({
       revisionNumber: 2,
       trustStatus: 'untrusted',

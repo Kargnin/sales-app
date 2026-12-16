@@ -16,8 +16,12 @@ import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
 import { FormField } from "../../../src/components/form";
 import { useAuthStore } from "../../../src/stores/authStore";
-import { apiClient } from "../../../src/lib/apiClient";
-import { registerSalesmanSchema } from "@sales-app/shared";
+import { setApiErrors } from "../../../src/lib/apiClient";
+import { requestJson } from "../../../src/lib/http";
+import {
+  registerSalesmanSchema,
+  verifiedInviteSchema,
+} from "@sales-app/shared";
 import { z } from "zod";
 
 // Derived from the shared schema: `token` comes from route params, not the form.
@@ -32,20 +36,19 @@ export default function InviteAcceptScreen() {
   const { token } = useLocalSearchParams<{ token: string }>();
   const registerSalesman = useAuthStore((s) => s.registerSalesman);
 
+  const [attempt, setAttempt] = useState(0);
   const [isVerifying, setIsVerifying] = useState(true);
   const [verifyError, setVerifyError] = useState<string | null>(null);
-  const [inviteDetails, setInviteDetails] = useState<{
-    tenantId: string;
-    tenantName: string;
-    role: string;
-  } | null>(null);
+  const [inviteDetails, setInviteDetails] = useState<z.infer<
+    typeof verifiedInviteSchema
+  > | null>(null);
   const [showPassword, setShowPassword] = useState(false);
 
   const {
     control,
     handleSubmit,
     setError,
-    formState: { isSubmitting },
+    formState: { isSubmitting, errors },
   } = useForm<InviteAcceptFormValues>({
     resolver: zodResolver(inviteAcceptSchema as any),
     defaultValues: { username: "", password: "", email: "", phone: "" },
@@ -56,14 +59,14 @@ export default function InviteAcceptScreen() {
       try {
         setIsVerifying(true);
         setVerifyError(null);
-        const res = await apiClient<{
-          tenantId: string;
-          tenantName: string;
-          role: string;
-        }>("/auth/verify-invite", {
-          method: "POST",
-          body: { token },
-        });
+        const res = await requestJson(
+          "/auth/verify-invite",
+          verifiedInviteSchema,
+          {
+            method: "POST",
+            body: { token },
+          },
+        );
         setInviteDetails(res);
       } catch (e: unknown) {
         const message =
@@ -79,25 +82,14 @@ export default function InviteAcceptScreen() {
     if (token) {
       verifyToken();
     }
-  }, [token]);
+  }, [token, attempt]);
 
   const onSubmit = async (data: InviteAcceptFormValues) => {
     if (!token) return;
     try {
-      await registerSalesman(
-        token,
-        data.username,
-        data.password,
-        data.email || "",
-        data.phone || "",
-      );
+      await registerSalesman({ token, ...data });
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Registration failed";
-      if (message.toLowerCase().includes("username")) {
-        setError("username", { message });
-      } else {
-        setError("username", { message });
-      }
+      setApiErrors(e, setError);
     }
   };
 
@@ -131,7 +123,7 @@ export default function InviteAcceptScreen() {
 
           <View className="items-center gap-2">
             <Text variant="heading-sm" color="charcoal" className="text-center">
-              Invalid Invitation
+              Couldn’t verify invitation
             </Text>
             <Text variant="body" color="ash" className="text-center">
               {verifyError ||
@@ -139,6 +131,12 @@ export default function InviteAcceptScreen() {
             </Text>
           </View>
 
+          <Button
+            onPress={() => setAttempt((value) => value + 1)}
+            accessibilityRole="button"
+          >
+            Try again
+          </Button>
           <Button
             variant="secondary"
             onPress={() => router.push("/login")}
@@ -176,6 +174,7 @@ export default function InviteAcceptScreen() {
 
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
           paddingHorizontal: 24,
@@ -202,7 +201,7 @@ export default function InviteAcceptScreen() {
 
             <View className="items-center gap-1">
               <Text variant="display" color="charcoal" className="text-center">
-                Join the Family
+                Join your team
               </Text>
               <Text variant="body" color="ash" className="text-center">
                 Create your sales account for{" "}
@@ -281,6 +280,9 @@ export default function InviteAcceptScreen() {
             />
           </View>
 
+          {errors.root?.message && (
+            <Text accessibilityRole="alert">{errors.root.message}</Text>
+          )}
           {/* Submit Button */}
           <Button
             variant="primary"

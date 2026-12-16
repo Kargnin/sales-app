@@ -6,14 +6,13 @@ import BottomSheet, { BottomSheetFlatList } from "@gorhom/bottom-sheet";
 import { ReduceMotion, useReducedMotion } from "react-native-reanimated";
 import { Text } from "../../../components/ui/text";
 import { ShopBottomSheetItem } from "./ShopBottomSheetItem";
-import type { Shop } from "../../../types";
+import type { Shop } from "@sales-app/shared";
 
 interface ShopBottomSheetDrawerProps {
   shops: Shop[];
   selectedShopId: string | null;
   onSelectShopFromList: (shop: Shop) => void;
   onShopPress: (shop: Shop) => void;
-  onPlaceOrder?: (shop: Shop) => void;
   testID?: string;
 }
 
@@ -27,7 +26,6 @@ export const ShopBottomSheetDrawer = forwardRef<
       selectedShopId,
       onSelectShopFromList,
       onShopPress,
-      onPlaceOrder,
       testID = "shop-bottom-sheet",
     },
     ref,
@@ -43,10 +41,9 @@ export const ShopBottomSheetDrawer = forwardRef<
           isSelected={shop.id === selectedShopId}
           onSelect={onSelectShopFromList}
           onShopPress={onShopPress}
-          onPlaceOrder={onPlaceOrder}
         />
       ),
-      [selectedShopId, onSelectShopFromList, onShopPress, onPlaceOrder],
+      [selectedShopId, onSelectShopFromList, onShopPress],
     );
 
     return (

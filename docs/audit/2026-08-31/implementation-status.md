@@ -2,11 +2,24 @@
 
 ## Current status — 17 December 2026
 
-**FND-02 passed local checks. CI is pending before FND-03.** The [decision log](./decision-log.md) through DEC-042 and [ADR 0006](../../adr/0006-firestore-and-provider-auth.md) establish Cloud Firestore, Better Auth with Google and Apple, PostHog analytics and crash reports, and optional Documenso signing after Order acceptance. DEC-042 also defines safe local draft recovery for upcoming Order screens. No provider, device or store release is certified by this update.
+**FND-02 passed. FND-03 is under independent verification.** FND-04 follows acceptance of the shared contracts and session behavior. See the [execution plan](./final-implementation-plan.md) for sequencing.
 
+### FND-03 — Contracts and session state
+
+- **Implemented.** Shared schemas validate wire values, dates, exact INR amounts, role-specific projections, pagination, errors, evidence, optional signing and sanitized analytics. The HTTP client validates responses, maps field errors, scopes private queries and separates unreachable sessions from revoked credentials. Use the [local walkthrough](../../onboarding-gotchas.md) to exercise signup, Shop and Product forms, edit conflicts and reconnection.
+- **Independent local checks.** 370 distinct tests passed across 38 suites with zero skips. These include 214 server tests with Firebase emulators, 61 Shared tests and 95 Client tests. Workspace typecheck, server build, compiled health checks and shutdown on both SIGINT and SIGTERM, and Expo exports for Android and web passed.
+- **Read projections.** The eight [Product snapshot tests](../../../client/src/__tests__/lib/productSnapshot.test.ts) passed in isolation and in the full Client suite. The client decoder checks active sign-in, document ID, Tenant and schema using fixtures. No direct read grant was issued.
+- **HTTP smoke.** The client session store and API client ran against the compiled server and isolated emulators with simulated web platform and storage. The check covered synthetic registration, edit readback and stale-version 409, a restart without credential loss, refresh rejection, private notifications, cross-Tenant denial, ignored late responses after an account change and one-time cleanup for revoked sessions.
+- **Remaining checks.** Finish independent review and CI for these changes. Direct Firestore access is still denied. FND-04 and FND-05 cover live read policies, provider authentication and Firebase session cleanup. Current sign-in uses server-issued tokens. The Salesman destination is a placeholder. Contract coverage does not establish provider delivery, signing, payment correction or refund screens, offline sync, physical device acceptance or release readiness.
+
+### FND-02 — Firestore foundation
+
+- **CI.** Client, Server and Shared passed at `e267f50` for [PR #20](https://github.com/Kargnin/sales-app/pull/20) in [run 49893461456](https://github.com/Kargnin/sales-app/actions/runs/49893461456).
 - **Local verification.** All 332 tests passed without skips. The 200-test Firebase emulator suite passed twice, with 46 Shared and 86 Client tests counted once. Typecheck, server build, Android export, compiled server restart and health checks, and a concurrent payment HTTP smoke test passed. See the [FND-02 demonstration](./admin-first-backlog.md#fnd-02--establish-the-firestore-foundation).
 - **Hosted Firestore.** The free project `bmstudio-sales-app` in Mumbai has no app data. A hosted probe returned HTTP 403 under default-deny rules. Authorized hosted reads, index coverage, contention and release provider checks remain pending.
-- **CI gate.** Require green Client, Server and Shared checks with the emulator suite enabled before starting FND-03.
+
+### Upcoming acceptance
+
 - **First demonstrations.** ADM-03 covers notification to Shop review. ADM-08 covers phone Order entry through fulfilment and payment, cancellation and repayment, plus optional signing. No Salesman UI before ADM-14.
 - **Open checks.** Real Android acceptance at SAL-09 and protected hosted provider, backup and signed build checks at REL-01 remain pending. Follow the [execution plan](./final-implementation-plan.md).
 

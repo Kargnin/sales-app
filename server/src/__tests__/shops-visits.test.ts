@@ -54,7 +54,7 @@ describe('Shop registration, review and Visit Sessions', () => {
         .get('/api/shops')
         .set('Authorization', actor.token)
         .expect(200);
-      expect(list.body).toContainEqual(
+      expect(list.body.shops).toContainEqual(
         expect.objectContaining({ id: created.id }),
       );
     }
@@ -91,6 +91,17 @@ describe('Shop registration, review and Visit Sessions', () => {
         .expect(400);
     },
   );
+  it('identifies nested fields when a reference proposal is invalid', async () => {
+    const { body } = await request(app)
+      .post('/api/shops')
+      .set('Authorization', admin.token)
+      .send({
+        ...shopInput,
+        referenceLocation: { ...shopInput.referenceLocation, latitude: 95 },
+      })
+      .expect(400);
+    expect(body.fields['referenceLocation.latitude']).toHaveLength(1);
+  });
   it('limits approval to the Admin and makes the Shop available to all Salesmen', async () => {
     const pending = await createShop(salesman);
     await approve(salesman, pending.id).expect(403);
@@ -172,8 +183,21 @@ describe('Shop registration, review and Visit Sessions', () => {
       shop.referenceLocation.id,
     );
     expect(historic.referenceLocationRevisionId).not.toBe(
-      edited.body.shop.referenceLocation.id,
+      edited.body.referenceLocation.id,
     );
+  });
+  it('paginates Visit summaries by Shop name without exposing raw evidence', async () => {
+    const shop = await createShop(admin, 'Kirana shop');
+    const { body: visit } = await checkIn(salesman, shop.id).expect(201);
+    const { body } = await request(app)
+      .get('/api/visits')
+      .query({ shopName: shop.name })
+      .set('Authorization', admin.token)
+      .expect(200);
+    expect(body.visits).toHaveLength(1);
+    expect(body.visits[0].id).toBe(visit.id);
+    expect(body.visits[0]).not.toHaveProperty('readings');
+    expect(body.visits[0]).not.toHaveProperty('failureReasons');
   });
   it('limits reads to the Admin and visiting Salesman', async () => {
     const { body: visit } = await checkIn(salesman, shopId).expect(201);

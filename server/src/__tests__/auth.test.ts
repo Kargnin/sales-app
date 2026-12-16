@@ -118,7 +118,6 @@ describe('Auth, RBAC & Multi-Tenancy Integration', () => {
         password: 'password123',
         email: salesmanUsername + '@soap.com',
         phone: '8888888888',
-        role: 'salesman',
       });
 
     expect(res.status).toBe(201);
@@ -143,7 +142,6 @@ describe('Auth, RBAC & Multi-Tenancy Integration', () => {
       .send({
         username: 'another_salesman',
         password: 'password123',
-        role: 'salesman',
       });
 
     expect(res.status).toBe(403);
@@ -163,17 +161,16 @@ describe('Auth, RBAC & Multi-Tenancy Integration', () => {
     tenantBAdminToken = registerRes.body.accessToken;
     tenantBAdminUser = registerRes.body.user;
 
-    // Tenant B lists employees -> should only see Tenant B employees (which is empty or just has B admin not returned by lists)
     const listRes = await request(app)
       .get('/api/users')
       .set('Authorization', `Bearer ${tenantBAdminToken}`);
 
     expect(listRes.status).toBe(200);
-    // Should NOT see Tenant A's salesman
-    const hasSalesmanA = listRes.body.some(
-      (u: any) => u.id === tenantASalesmanUser.id,
-    );
-    expect(hasSalesmanA).toBe(false);
+    expect(listRes.body).toMatchObject({
+      admin: { id: tenantBAdminUser.id, role: 'admin' },
+      salesmen: [],
+      pagination: { totalCount: 0 },
+    });
 
     // Tenant B admin tries to toggle status of Tenant A salesman -> should return 404 not found
     const patchRes = await request(app)

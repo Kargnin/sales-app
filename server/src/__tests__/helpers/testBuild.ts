@@ -7,6 +7,8 @@ assert.equal(process.env.GCLOUD_PROJECT, 'demo-sales-app');
 const env = {
   ...process.env,
   NODE_ENV: 'test',
+  PUBLIC_APP_ORIGIN: 'http://localhost:8081',
+  ORDER_LINK_SECRET: 'local-test-only-link-key-123456789',
   JWT_SECRET: 'test-access-only',
   JWT_REFRESH_SECRET: 'test-refresh-only',
   REDIS_URL: '',

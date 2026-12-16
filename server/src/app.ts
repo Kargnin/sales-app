@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { apiErrorSchema } from '@sales-app/shared';
+import { InvalidInput } from './middleware/validate.js';
 import { requestError } from './db/errors.js';
 import { config } from './config.js';
 import { requestId } from './middleware/requestId.js';
@@ -63,9 +65,23 @@ app.use(
     res: express.Response,
     _next: express.NextFunction,
   ) => {
+    if (err instanceof InvalidInput) {
+      res.status(400).json(err.response());
+      return;
+    }
+    if (err && typeof err === 'object' && 'type' in err) {
+      if (err.type === 'entity.parse.failed') {
+        res.status(400).json({ error: 'Invalid JSON' });
+        return;
+      }
+      if (err.type === 'entity.too.large') {
+        res.status(413).json({ error: 'Request body too large' });
+        return;
+      }
+    }
     const failure = requestError(err);
     if (failure) {
-      res.status(failure.status).json(failure.body);
+      res.status(failure.status).json(apiErrorSchema.parse(failure.body));
       return;
     }
     // Keep credentials, document contents and SDK diagnostics out of responses and logs.

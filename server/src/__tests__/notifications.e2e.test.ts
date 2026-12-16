@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, it, expect } from 'vitest';
 import request from 'supertest';
+import { notificationListSchema } from '@sales-app/shared';
 import { app } from '../app.js';
 import {
   type Actor,
@@ -10,20 +11,19 @@ import {
   createProduct,
   createOrder,
   orderBody,
+  publicTokenFrom,
 } from './helpers/fixtures.js';
 
 describe('Notification delivery and read state', () => {
   let admin: Actor, salesman: Actor, colleague: Actor, outsider: Actor;
   const path = '/api/notifications';
-  const list = async (actor: Actor) =>
-    (await request(app).get(path).set('Authorization', actor.token).expect(200))
-      .body as {
-      id: string;
-      relatedEntityId: string;
-      type: string;
-      isRead: boolean;
-      message: string;
-    }[];
+  const list = async (actor: Actor) => {
+    const { body } = await request(app)
+      .get(path + '?limit=100')
+      .set('Authorization', actor.token)
+      .expect(200);
+    return notificationListSchema.parse(body).notifications;
+  };
   const read = (actor: Actor, id: string) =>
     request(app)
       .patch(path + '/' + id + '/read')
@@ -113,14 +113,14 @@ describe('Notification delivery and read state', () => {
     );
     await request(app)
       .post('/api/orders/public/cancel')
-      .send({ token: order.publicToken })
+      .send({ token: publicTokenFrom(order) })
       .expect(200);
     for (const actor of [admin, salesman]) {
       const notice = (await list(actor)).filter(
         (n) => n.type === 'order_status' && n.relatedEntityId === order.id,
       );
       expect(notice).toHaveLength(1);
-      expect(JSON.stringify(notice)).not.toContain(order.publicToken);
+      expect(JSON.stringify(notice)).not.toContain(publicTokenFrom(order));
     }
     expect(await list(colleague)).toEqual([]);
   });
@@ -149,6 +149,8 @@ describe('Notification delivery and read state', () => {
       .set('Authorization', admin.token)
       .expect(200);
     expect(body.notifications).toEqual([current[0]]);
+    expect(body.notifications[0]).not.toHaveProperty('userId');
+    expect(body.notifications[0]).not.toHaveProperty('tenantId');
     expect(body.pagination.totalCount).toBe(current.length);
   });
 

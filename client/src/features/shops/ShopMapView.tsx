@@ -7,12 +7,11 @@ import {
   type ShopMapCanvasRef,
 } from "./components/ShopMapCanvas";
 import { ShopBottomSheetDrawer } from "./components/ShopBottomSheetDrawer";
-import type { Shop } from "../../types";
+import type { Shop } from "@sales-app/shared";
 
 interface ShopMapViewProps {
   shops: Shop[];
   onShopPress: (shop: Shop) => void;
-  onPlaceOrder?: (shop: Shop) => void;
   testID?: string;
 }
 
@@ -27,7 +26,6 @@ function isShopInRegion(lat: number, lng: number, region: Region): boolean {
 export function ShopMapView({
   shops,
   onShopPress,
-  onPlaceOrder,
   testID = "shop-map-view",
 }: ShopMapViewProps) {
   const sheetRef = useRef<BottomSheet>(null);
@@ -43,38 +41,17 @@ export function ShopMapView({
   const visibleShops = useMemo(() => {
     if (!visibleRegion) return shops;
     return shops.filter((s) => {
-      const lat = s.latitude ? parseFloat(s.latitude) : NaN;
-      const lng = s.longitude ? parseFloat(s.longitude) : NaN;
-      if (isNaN(lat) || isNaN(lng)) return false;
-      return isShopInRegion(lat, lng, visibleRegion);
+      const { latitude, longitude } = s.referenceLocation;
+      return isShopInRegion(latitude, longitude, visibleRegion);
     });
   }, [shops, visibleRegion]);
-
-  const { defaultCenterLat, defaultCenterLng } = useMemo(() => {
-    const valid = shops.filter(
-      (s) => s.latitude && !isNaN(parseFloat(s.latitude)),
-    );
-    if (valid.length === 0)
-      return { defaultCenterLat: 19.076, defaultCenterLng: 72.8777 };
-    return {
-      defaultCenterLat:
-        valid.reduce((acc, s) => acc + parseFloat(s.latitude!), 0) /
-        valid.length,
-      defaultCenterLng:
-        valid.reduce((acc, s) => acc + parseFloat(s.longitude!), 0) /
-        valid.length,
-    };
-  }, [shops]);
 
   // Tapped a shop from the bottom sheet list → pan map + highlight
   const handleSelectShopFromList = useCallback((shop: Shop) => {
     setSelectedShopId(shop.id);
     // Pan the map to this shop's location
-    const lat = parseFloat(shop.latitude || "");
-    const lng = parseFloat(shop.longitude || "");
-    if (!isNaN(lat) && !isNaN(lng)) {
-      canvasRef.current?.centerOnShop(lat, lng);
-    }
+    const { latitude, longitude } = shop.referenceLocation;
+    canvasRef.current?.centerOnShop(latitude, longitude);
     // Snap the sheet up to show the selected shop card
     sheetRef.current?.snapToIndex(1);
   }, []);
@@ -98,8 +75,6 @@ export function ShopMapView({
       <ShopMapCanvas
         ref={canvasRef}
         shops={shops}
-        defaultCenterLat={defaultCenterLat}
-        defaultCenterLng={defaultCenterLng}
         onSelectShopFromMap={handleSelectShopFromMap}
         selectedShopId={selectedShopId}
         onRegionChange={handleRegionChange}
@@ -111,7 +86,6 @@ export function ShopMapView({
         selectedShopId={selectedShopId}
         onSelectShopFromList={handleSelectShopFromList}
         onShopPress={onShopPress}
-        onPlaceOrder={onPlaceOrder}
       />
     </View>
   );

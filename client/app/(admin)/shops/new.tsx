@@ -1,104 +1,71 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useRef } from "react";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import type { WizardConfig } from "../../../src/components/shared";
-import { Wizard } from "../../../src/components/shared";
-import {
-  step1ShopIdentitySchema,
-  step2ShopLocationSchema,
-} from "@sales-app/shared";
+import { shopSchema, type Shop } from "@sales-app/shared";
+import { Wizard, type WizardConfig } from "../../../src/components/shared";
 import {
   Step1ShopIdentity,
   Step2ShopLocation,
   ShopRegisteredSuccess,
 } from "../../../src/features/shops";
+import { shopFormSchema } from "../../../src/features/shops/shop-form";
+import { usePrivateKey } from "../../../src/hooks/usePrivateKey";
 import { apiClient } from "../../../src/lib/apiClient";
+
+const steps: WizardConfig["steps"] = [
+  {
+    key: "shop-identity",
+    title: "Shop Identity",
+    component: Step1ShopIdentity,
+    validationSchema: shopFormSchema
+      .pick({ name: true, primaryPhone: true })
+      .strip(),
+  },
+  {
+    key: "shop-location",
+    title: "Location Details",
+    component: () => <Step2ShopLocation />,
+    validationSchema: shopFormSchema
+      .pick({ addressLine: true, referenceLocation: true })
+      .strip(),
+  },
+];
 
 export default function RegisterNewShopScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const key = usePrivateKey("shops");
+  const [createdShop, setCreatedShop] = useState<Shop | null>(null);
+  const submitted = useRef(false);
 
-  const [createdShop, setCreatedShop] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
-  const createdShopRef = useRef<{ id: string; name: string } | null>(null);
-
-  const handleAnimationComplete = useCallback(() => {
-    const shop = createdShopRef.current;
-    if (!shop) return;
-    router.dismissTo("/(admin)/shops");
-    router.push(`/(admin)/shops/${shop.id}`);
-  }, [router]);
-
-  // ---------------------------------------------------------------------------
-  // Success screen (replaces the wizard upon successful submission)
-  // ---------------------------------------------------------------------------
   if (createdShop) {
     return (
       <ShopRegisteredSuccess
         shopName={createdShop.name}
-        shopId={createdShop.id}
-        onAnimationComplete={handleAnimationComplete}
+        onAnimationComplete={() =>
+          router.replace(`/(admin)/shops/${createdShop.id}`)
+        }
       />
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Wizard Configuration
-  // ---------------------------------------------------------------------------
   const config: WizardConfig = {
     title: "Register New Shop",
-    steps: [
-      {
-        key: "shop-identity",
-        title: "Identity & Owners",
-        component: Step1ShopIdentity,
-        validationSchema: step1ShopIdentitySchema,
-      },
-      {
-        key: "shop-location",
-        title: "Location Details",
-        component: Step2ShopLocation,
-        validationSchema: step2ShopLocationSchema,
-      },
-    ],
+    steps,
     onComplete: async (data) => {
-      // Compose street address, city, state, pinCode into full address string
-      const fullAddress = [
-        data.address,
-        data.city,
-        data.state,
-        data.pinCode ? `PIN: ${data.pinCode}` : "",
-      ]
-        .filter(Boolean)
-        .join(", ");
-
-      const shop = await apiClient<{ id: string; name: string }>("/api/shops", {
+      const { addressLine, ...details } = shopFormSchema.parse(data);
+      const shop = await apiClient("/api/shops", shopSchema, {
         method: "POST",
-        body: {
-          name: data.name,
-          ownerName: data.ownerName,
-          phone: data.phone,
-          address: fullAddress || data.address,
-          imageUrl: data.imageUrl ?? null,
-          additionalOwners: data.additionalOwners ?? [],
-          latitude:
-            data.latitude !== undefined ? Number(data.latitude) : undefined,
-          longitude:
-            data.longitude !== undefined ? Number(data.longitude) : undefined,
-        },
+        body: addressLine ? { ...details, addressLine } : details,
       });
-
-      // Invalidate shops cache key so newly created shop shows instantly in lists & maps
-      queryClient.invalidateQueries({ queryKey: ["shops"] });
-      createdShopRef.current = { id: shop.id, name: shop.name };
-      setCreatedShop({ id: shop.id, name: shop.name });
+      void queryClient.invalidateQueries({ queryKey: key });
+      queryClient.setQueryData([...key, shop.id], shop);
+      submitted.current = true;
+      setCreatedShop(shop);
       return shop.id;
     },
     onClose: () => {
-      if (createdShopRef.current) return;
-      router.back();
+      if (!submitted.current) router.back();
     },
   };
 

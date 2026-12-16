@@ -1,8 +1,9 @@
 import { useState, useCallback, useRef, useEffect, Component } from "react";
-import { View, TouchableOpacity, Alert, ScrollView } from "react-native";
+import { View, TouchableOpacity, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import type { ZodSchema } from "zod";
+import type { AnyZodObject } from "zod";
+import { ApiError } from "../../lib/http";
 import { useForm, FormProvider } from "react-hook-form";
 import type { UseFormReturn, FieldValues } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -27,7 +28,7 @@ export interface WizardStep {
     initialData: Record<string, any>;
   }>;
   /** Optional Zod schema validated when the user taps "Continue". */
-  validationSchema?: ZodSchema;
+  validationSchema?: AnyZodObject;
 }
 
 export interface WizardConfig {
@@ -75,10 +76,6 @@ class StepErrorBoundary extends Component<
     return { hasError: true };
   }
 
-  componentDidCatch(error: Error) {
-    console.error("[Wizard] Step error:", error);
-  }
-
   render() {
     if (this.state.hasError) {
       return (
@@ -123,7 +120,7 @@ function WizardStepWrapper({
   const methods = useForm({
     defaultValues: initialData,
     resolver: step.validationSchema
-      ? zodResolver(step.validationSchema as any)
+      ? zodResolver(step.validationSchema)
       : undefined,
   });
 
@@ -171,11 +168,17 @@ export function Wizard({ config }: WizardProps) {
 
   // react-hook-form methods for the current step (set by WizardStepWrapper)
   const formRef = useRef<UseFormReturn<FieldValues> | null>(null);
+  const [serverFields, setServerFields] = useState<ApiError["fields"]>();
   const handleFormReady = useCallback(
     (form: UseFormReturn<FieldValues> | null) => {
       formRef.current = form;
+      if (form && serverFields) {
+        for (const [name, messages] of Object.entries(serverFields)) {
+          form.setError(name, { message: messages.join(" ") });
+        }
+      }
     },
-    [],
+    [serverFields],
   );
 
   // ----- derived -----
@@ -189,6 +192,9 @@ export function Wizard({ config }: WizardProps) {
   }, []);
 
   const handleBack = useCallback(() => {
+    if (formRef.current) {
+      dataRef.current = { ...dataRef.current, ...formRef.current.getValues() };
+    }
     setCurrentStep((prev) => Math.max(0, prev - 1));
     setSubmitError(null);
   }, []);
@@ -216,12 +222,23 @@ export function Wizard({ config }: WizardProps) {
     // 2. Submit on the last step, otherwise advance
     if (isLastStep) {
       setIsSubmitting(true);
+      setServerFields(undefined);
       setSubmitError(null);
       try {
         await onComplete(dataRef.current);
         onClose();
       } catch (err) {
         if (isMountedRef.current) {
+          if (err instanceof ApiError && err.fields) {
+            const fields = Object.keys(err.fields);
+            const index = steps.findIndex((step) =>
+              fields.some(
+                (field) => step.validationSchema?.shape[field.split(".")[0]],
+              ),
+            );
+            setServerFields(err.fields);
+            if (index >= 0) setCurrentStep(index);
+          }
           const message =
             err instanceof Error
               ? err.message
@@ -236,7 +253,7 @@ export function Wizard({ config }: WizardProps) {
     } else {
       setCurrentStep((prev) => prev + 1);
     }
-  }, [isLastStep, onComplete, onClose]);
+  }, [isLastStep, onComplete, onClose, steps]);
 
   // ----- guard (should never happen, but keep TS happy) -----
   if (!currentStepConfig) {
@@ -256,7 +273,8 @@ export function Wizard({ config }: WizardProps) {
       <View className="flex-row items-center justify-between px-4 py-3 border-b border-stone-border bg-surface">
         <TouchableOpacity
           onPress={currentStep > 0 ? handleBack : onClose}
-          className="w-8 h-8 rounded-full items-center justify-center bg-surface-recessed"
+          disabled={isSubmitting}
+          className="w-11 h-11 rounded-full items-center justify-center bg-surface-recessed"
           accessibilityLabel={
             currentStep > 0 ? "Go back to previous step" : "Close wizard"
           }
@@ -274,7 +292,8 @@ export function Wizard({ config }: WizardProps) {
         </Text>
         <TouchableOpacity
           onPress={onClose}
-          className="w-8 h-8 rounded-full items-center justify-center bg-surface-recessed"
+          disabled={isSubmitting}
+          className="w-11 h-11 rounded-full items-center justify-center bg-surface-recessed"
           accessibilityLabel="Close wizard"
           accessibilityRole="button"
         >
@@ -311,7 +330,12 @@ export function Wizard({ config }: WizardProps) {
       {/* ---- Submission error banner ---- */}
       {submitError && (
         <View className="mx-4 mb-2 p-3 rounded-10 bg-mascot-peach border border-ember-orange/20">
-          <Text variant="caption" color="ember" className="text-center">
+          <Text
+            role="alert"
+            variant="caption"
+            color="charcoal"
+            className="text-center"
+          >
             {submitError}
           </Text>
         </View>

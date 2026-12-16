@@ -1,3 +1,4 @@
+import { dashboardMetricsSchema } from '@sales-app/shared';
 import { Router } from 'express';
 import { memberships, shops, tenantRef } from '../db/schema.js';
 import { authenticate, tenantScope } from '../middleware/index.js';
@@ -36,13 +37,15 @@ router.get('/metrics', async (req, res) => {
     (sum, doc) => sum + BigInt(doc.get('totalAmount').replace('.', '')),
     0n,
   );
-  res.json({
-    totalRevenue:
-      String(paise / 100n) + '.' + String(paise % 100n).padStart(2, '0'),
-    activeSalesmen: team.data().count,
-    pendingApprovals: queue.data().count,
-    totalVisits: accepted.data().count,
-  });
+  res.json(
+    dashboardMetricsSchema.parse({
+      totalRevenue:
+        String(paise / 100n) + '.' + String(paise % 100n).padStart(2, '0'),
+      activeSalesmen: team.data().count,
+      pendingApprovals: queue.data().count,
+      totalVisits: accepted.data().count,
+    }),
+  );
 });
 
 export default router;

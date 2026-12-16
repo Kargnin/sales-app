@@ -9,6 +9,7 @@ import {
   createShop,
   createProduct,
   createOrder,
+  publicTokenFrom,
 } from './helpers/fixtures.js';
 
 describe('Dashboard metrics', () => {
@@ -42,7 +43,7 @@ describe('Dashboard metrics', () => {
     const cancelled = await createOrder(salesman, shop.id, second.id);
     await request(app)
       .post('/api/orders/public/cancel')
-      .send({ token: cancelled.publicToken })
+      .send({ token: publicTokenFrom(cancelled) })
       .expect(200);
   });
 

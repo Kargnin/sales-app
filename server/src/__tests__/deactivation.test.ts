@@ -39,7 +39,6 @@ describe('Admin Self-Deactivation & Session Check Regression Tests', () => {
       .send({
         username: salesmanUsername,
         password: 'password123',
-        role: 'salesman',
       });
 
     expect(res.status).toBe(201);

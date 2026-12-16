@@ -1,18 +1,34 @@
 import { useQuery } from "@tanstack/react-query";
+import {
+  entityIdSchema,
+  shopListSchema,
+  shopQuerySchema,
+  shopSchema,
+} from "@sales-app/shared";
 import { apiClient } from "../../lib/apiClient";
-import type { Shop } from "../../types";
+import { usePrivateKey } from "../usePrivateKey";
 
-export function useShops() {
+export function useShops(page = 1) {
+  const key = usePrivateKey("shops");
+  const query = shopQuerySchema.parse({ page });
   return useQuery({
-    queryKey: ["shops"],
-    queryFn: () => apiClient<Shop[]>("/api/shops"),
+    queryKey: [...key, query],
+    queryFn: ({ signal }) =>
+      apiClient(
+        `/api/shops?page=${query.page}&limit=${query.limit}`,
+        shopListSchema,
+        { signal },
+      ),
   });
 }
 
-export function useShop(id?: string) {
+export function useShop(id: string) {
+  const key = usePrivateKey("shops");
   return useQuery({
-    queryKey: ["shops", id],
-    queryFn: () => apiClient<Shop>(`/api/shops/${id}`),
-    enabled: Boolean(id),
+    queryKey: [...key, id],
+    queryFn: ({ signal }) =>
+      apiClient(`/api/shops/${entityIdSchema.parse(id)}`, shopSchema, {
+        signal,
+      }),
   });
 }

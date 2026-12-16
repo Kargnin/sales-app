@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import {
+  apiErrorSchema,
+  authStateSchema,
+  createEmployeeSchema,
+  generateInviteSchema,
+  isoDateSchema,
+  moneySchema,
+  pageQuerySchema,
+  registerSalesmanSchema,
+  sanitizeTelemetry,
+  sessionSchema,
+  userSchema,
+} from '../index';
+
+const user = {
+  username: 'member',
+  id: '4e91d304-2f1a-4d95-a044-157cccb92d76',
+  tenantId: '6cff938e-28f2-4d6e-91d8-cd243e46493a',
+  tenantName: 'Soap Co',
+  role: 'admin',
+  status: 'active',
+  email: 'admin@example.org',
+  phone: null,
+  createdAt: '2026-12-16T18:30:00.000Z',
+};
+
+describe('Common wire values', () => {
+  it('requires decimal INR strings, including zero and large paise amounts', () => {
+    for (const input of ['0.00', '1.03', '987654321987654321.99'])
+      expect(moneySchema.parse(input)).toBe(input);
+    for (const input of [1.05, '1', '1.5', '00.50', '-2.00', '1e5', '0.001'])
+      expect(moneySchema.safeParse(input).success).toBe(false);
+  });
+
+  it('requires UTC dates and validates page bounds', () => {
+    expect(isoDateSchema.parse(user.createdAt)).toBe(user.createdAt);
+    expect(isoDateSchema.safeParse(new Date()).success).toBe(false);
+    expect(isoDateSchema.safeParse('2026-12-17T00:00:00').success).toBe(false);
+    expect(pageQuerySchema.parse({ page: '2' })).toEqual({
+      page: 2,
+      limit: 10,
+    });
+    expect(pageQuerySchema.safeParse({ limit: '101' }).success).toBe(false);
+  });
+
+  it('retains nested field paths and conflict data in errors', () => {
+    const body = {
+      error: 'Invalid',
+      fields: { 'items.0.quantity': ['Must be positive'] },
+      current: { version: 3 },
+    };
+    expect(apiErrorSchema.parse(body)).toEqual(body);
+  });
+});
+
+describe('Membership and session contracts', () => {
+  it.each(['admin', 'salesman'])(
+    'rejects a %s role in member and invitation inputs',
+    (role) => {
+      const member = {
+        username: 'employee',
+        password: 'privatepassword',
+        role,
+      };
+      expect(createEmployeeSchema.safeParse(member).success).toBe(false);
+      expect(generateInviteSchema.safeParse({ role }).success).toBe(false);
+      expect(
+        registerSalesmanSchema.safeParse({ ...member, token: 'test' }).success,
+      ).toBe(false);
+    },
+  );
+
+  it('keeps credentials and inactive members out of the authorized profile', () => {
+    expect(userSchema.safeParse({ ...user, tokenVersion: 3 }).success).toBe(
+      false,
+    );
+    expect(
+      sessionSchema.safeParse({ user, expiresAt: user.createdAt }).success,
+    ).toBe(true);
+    expect(
+      sessionSchema.safeParse({
+        user: { ...user, status: 'inactive' },
+        expiresAt: user.createdAt,
+      }).success,
+    ).toBe(false);
+    expect(
+      authStateSchema.safeParse({ status: 'signedIn', user }).success,
+    ).toBe(true);
+    expect(authStateSchema.safeParse({ status: 'signedIn' }).success).toBe(
+      false,
+    );
+    expect(authStateSchema.safeParse({ status: 'offline', user }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('PostHog payload allowlist', () => {
+  const privateData = {
+    email: 'admin@example.org',
+    phone: '+919876543210',
+    token: 'credential',
+    gps: [12, 73],
+    order: { total: '985.00' },
+    url: 'https://example.org/private',
+    photo: 'file://private',
+    error: new Error('Private message'),
+    stack: 'includes private details',
+  };
+
+  it('projects only approved event and diagnostic fields', () => {
+    const submission = { event: 'order_submission', outcome: 'success' };
+    const diagnostic = {
+      event: 'app_error',
+      component: 'orders',
+      category: 'network',
+    };
+    expect(sanitizeTelemetry({ ...submission, ...privateData })).toEqual(
+      submission,
+    );
+    expect(sanitizeTelemetry({ ...diagnostic, ...privateData })).toEqual(
+      diagnostic,
+    );
+  });
+
+  it('ignores unknown events and arbitrary values in allowed fields without throwing', () => {
+    expect(
+      sanitizeTelemetry({ event: 'order:private', outcome: 'success' }),
+    ).toBeNull();
+    expect(
+      sanitizeTelemetry({ event: 'shop_review', outcome: privateData.url }),
+    ).toBeNull();
+    expect(
+      sanitizeTelemetry({
+        event: 'app_error',
+        component: 'orders',
+        category: privateData.email,
+      }),
+    ).toBeNull();
+    expect(sanitizeTelemetry(null)).toBeNull();
+  });
+});

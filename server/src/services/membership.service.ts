@@ -27,7 +27,7 @@ export function profile({ passwordHash, tokenVersion, ...safe }: Membership) {
 // Only creating the Tenant can create its Admin. Membership IDs and normalized
 // identity reservations are committed together, including on concurrent signups.
 export async function registerMembership(
-  input: Omit<CreateEmployeeInput, 'role'>,
+  input: CreateEmployeeInput,
   target: Registration,
 ) {
   const id = randomUUID();

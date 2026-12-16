@@ -18,13 +18,11 @@ const PROGRESS_BAR_MAX_WIDTH = SCREEN_WIDTH - PROGRESS_BAR_MARGIN;
 
 interface ShopRegisteredSuccessProps {
   shopName: string;
-  shopId: string;
   onAnimationComplete: () => void;
 }
 
 export function ShopRegisteredSuccess({
   shopName,
-  shopId,
   onAnimationComplete,
 }: ShopRegisteredSuccessProps) {
   const insets = useSafeAreaInsets();
@@ -101,7 +99,7 @@ export function ShopRegisteredSuccess({
 
         <Animated.View style={textBlockStyle}>
           <Text variant="body" color="ash" className="text-center">
-            "{shopName}" has been submitted and is ready for field visits.
+            {shopName}
           </Text>
         </Animated.View>
       </View>

@@ -44,14 +44,28 @@ describe('Product catalog', () => {
         .get(catalog)
         .set('Authorization', token)
         .expect(200);
-      expect(list.body).toContainEqual(expect.objectContaining({ id }));
+      expect(list.body.products).toContainEqual(
+        expect.objectContaining({ id }),
+      );
       const info = await request(app)
         .get(catalog + '/' + id)
         .set('Authorization', token)
         .expect(200);
+      expect(info.body).toEqual(
+        list.body.products.find((p: { id: string }) => p.id === id),
+      );
+      expect(info.body).not.toHaveProperty('nameKey');
       expect(info.body.id).toBe(id);
     },
   );
+  it('rejects unsupported filters and invalid page sizes with field information', async () => {
+    const { body } = await request(app)
+      .get(catalog + '?limit=101&includeArchived=yes')
+      .set('Authorization', admin.token)
+      .expect(400);
+    expect(body.fields.limit).toBeDefined();
+    expect(body.fields.includeArchived).toBeDefined();
+  });
   it('filters and pages by product name', async () => {
     const result = await request(app)
       .get(catalog + '?search=soap&page=1&limit=1')
@@ -89,7 +103,9 @@ describe('Product catalog', () => {
       .get(catalog)
       .set('Authorization', outsider.token)
       .expect(200);
-    expect(list.body).not.toContainEqual(expect.objectContaining({ id }));
+    expect(list.body.products).not.toContainEqual(
+      expect.objectContaining({ id }),
+    );
     await request(app)
       .get(catalog + '/' + id)
       .set('Authorization', outsider.token)
@@ -130,7 +146,7 @@ describe('Product catalog', () => {
       .set('Authorization', admin.token)
       .send({ name: 'Spare 500 g', expectedVersion: 1 })
       .expect(200);
-    expect(result.body.product).toMatchObject({
+    expect(result.body).toMatchObject({
       name: 'Spare 500 g',
       sellingPrice: '10.00',
       version: 2,
@@ -187,14 +203,14 @@ describe('Product catalog', () => {
       .get(catalog + '?includeArchived=true')
       .set('Authorization', salesman.token)
       .expect(200);
-    expect(sales.body).not.toContainEqual(
+    expect(sales.body.products).not.toContainEqual(
       expect.objectContaining({ id: archived.id }),
     );
     const owners = await request(app)
       .get(catalog + '?includeArchived=true')
       .set('Authorization', admin.token)
       .expect(200);
-    expect(owners.body).toContainEqual(
+    expect(owners.body.products).toContainEqual(
       expect.objectContaining({ id: archived.id }),
     );
   });

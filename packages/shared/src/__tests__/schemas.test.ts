@@ -75,7 +75,7 @@ describe('Auth Schemas', () => {
       expect(createEmployeeSchema.safeParse(input).success).toBe(true);
     });
 
-    it('defaults role to salesman', () => {
+    it('requires the server to set the role', () => {
       const input = {
         username: 'salesman1',
         password: 'temppass123',
@@ -83,7 +83,7 @@ describe('Auth Schemas', () => {
       const result = createEmployeeSchema.safeParse(input);
       expect(result.success).toBe(true);
       if (result.success) {
-        expect(result.data.role).toBe('salesman');
+        expect(result.data).not.toHaveProperty('role');
       }
     });
   });
@@ -158,7 +158,12 @@ describe('Shop registration', () => {
 
 describe('Order inputs', () => {
   const item = { productId, quantity: 10 };
-  const order = { shopId, intakeMethod: 'phone', items: [item] };
+  const order = {
+    shopId,
+    submissionId: '550e8400-e29b-41d4-a716-446655440002',
+    intakeMethod: 'phone',
+    items: [item],
+  };
   it('accepts only product and quantity on a line', () => {
     expect(createOrderSchema.safeParse(order).success).toBe(true);
     expect(

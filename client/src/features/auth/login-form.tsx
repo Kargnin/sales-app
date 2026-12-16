@@ -15,6 +15,7 @@ import { Text } from "../../components/ui/text";
 import { Button } from "../../components/ui/button";
 import { FormField } from "../../components/form";
 import { useAuthStore } from "../../stores/authStore";
+import { setApiErrors } from "../../lib/apiClient";
 import {
   loginSchema,
   type LoginInput as LoginFormValues,
@@ -31,7 +32,7 @@ export function LoginForm() {
     control,
     handleSubmit,
     setError,
-    formState: { isSubmitting },
+    formState: { isSubmitting, errors },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: { username: "", password: "" },
@@ -39,16 +40,10 @@ export function LoginForm() {
 
   const onSubmit = async (data: LoginFormValues) => {
     try {
-      await login(data.username, data.password);
+      await login(data);
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Invalid credentials";
-      setError("username", { message });
-      setError("password", { message });
+      setApiErrors(e, setError);
     }
-  };
-
-  const handleForgotPassword = () => {
-    router.push("/reset-password");
   };
 
   return (
@@ -58,6 +53,7 @@ export function LoginForm() {
     >
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
           paddingHorizontal: 24,
@@ -113,7 +109,7 @@ export function LoginForm() {
               Welcome back
             </Text>
             <Text variant="body" color="ash" className="text-center">
-              Sign in to continue to Family.
+              Sign in to Sales App.
             </Text>
           </View>
 
@@ -155,22 +151,11 @@ export function LoginForm() {
                 </TouchableOpacity>
               }
             />
-
-            {/* Forgot Password Link */}
-            <View className="flex-row justify-end mt-1">
-              <TouchableOpacity
-                onPress={handleForgotPassword}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Forgot password"
-              >
-                <Text variant="label-medium" color="ember">
-                  Forgot Password?
-                </Text>
-              </TouchableOpacity>
-            </View>
           </View>
 
+          {errors.root?.message && (
+            <Text accessibilityRole="alert">{errors.root.message}</Text>
+          )}
           {/* Submit Button */}
           <Button
             variant="primary"

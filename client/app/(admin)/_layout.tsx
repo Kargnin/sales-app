@@ -1,12 +1,11 @@
-import { Tabs, useRouter, useSegments } from "expo-router";
+import { Tabs, useSegments } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { View, Image, TouchableOpacity } from "react-native";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { Text } from "../../src/components/ui/text";
 import { SideMenu } from "../../src/components/layout/SideMenu";
 import { useUIStore } from "../../src/stores/uiStore";
-import { useAuthStore } from "../../src/stores/authStore";
 
 const ACTIVE_COLOR = "#ff3e00";
 const INACTIVE_COLOR = "#848281";
@@ -94,17 +93,6 @@ function GlobalHeader() {
 
 export default function AdminLayout() {
   const insets = useSafeAreaInsets();
-  const router = useRouter();
-  const user = useAuthStore((s) => s.user);
-
-  // Role guard: bounce non-admins (e.g. deep-links into /(admin) screens) to
-  // the salesman home. user is null while hydrating — the root AuthRedirect
-  // handles unauthenticated/loading redirects, so don't act on null.
-  useEffect(() => {
-    if (user && user.role !== "admin") {
-      router.replace("/(salesman)");
-    }
-  }, [user, router]);
 
   return (
     <SideMenu>

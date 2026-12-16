@@ -66,6 +66,7 @@ export function FormInput({
       >
         {icon && <View className="mr-2.5 justify-center">{icon}</View>}
         <TextInput
+          accessibilityLabel={label}
           className={cn(
             "flex-1 font-body text-[15px] text-charcoal leading-[22.05px] p-0",
             !editable && "opacity-60",
@@ -90,7 +91,12 @@ export function FormInput({
       {/* Error message */}
       {error ? (
         <View className="flex-row items-center gap-1">
-          <Text variant="caption" color="ember" className="flex-1">
+          <Text
+            accessibilityRole="alert"
+            variant="caption"
+            color="charcoal"
+            className="flex-1"
+          >
             {error}
           </Text>
         </View>

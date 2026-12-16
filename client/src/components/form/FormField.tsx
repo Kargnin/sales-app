@@ -1,5 +1,15 @@
-import { Controller, type Control, type FieldValues, type Path } from "react-hook-form";
-import { View, TextInput, type TextInputProps, type KeyboardTypeOptions } from "react-native";
+import {
+  Controller,
+  type Control,
+  type FieldValues,
+  type Path,
+} from "react-hook-form";
+import {
+  View,
+  TextInput,
+  type TextInputProps,
+  type KeyboardTypeOptions,
+} from "react-native";
 import type { ReactNode } from "react";
 import { Text } from "../ui/text";
 
@@ -30,7 +40,10 @@ export function FormField<T extends FieldValues>({
     <Controller
       name={name}
       control={control}
-      render={({ field: { onChange, onBlur, value }, fieldState: { error } }) => (
+      render={({
+        field: { onChange, onBlur, value },
+        fieldState: { error },
+      }) => (
         <View className="gap-1.5">
           <Text variant="label-medium" color="charcoal">
             {label}
@@ -42,6 +55,7 @@ export function FormField<T extends FieldValues>({
           >
             <TextInput
               className="flex-1 font-body text-[15px] text-charcoal h-full"
+              accessibilityLabel={label}
               placeholder={placeholder}
               placeholderTextColor="#848281"
               value={value}
@@ -55,7 +69,7 @@ export function FormField<T extends FieldValues>({
             {rightIcon}
           </View>
           {error && (
-            <Text variant="caption" color="ember">
+            <Text variant="caption" color="charcoal" accessibilityRole="alert">
               {error.message}
             </Text>
           )}

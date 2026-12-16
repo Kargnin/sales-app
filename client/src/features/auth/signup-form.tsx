@@ -15,6 +15,7 @@ import { Text } from "../../components/ui/text";
 import { Button } from "../../components/ui/button";
 import { FormField } from "../../components/form";
 import { useAuthStore } from "../../stores/authStore";
+import { setApiErrors } from "../../lib/apiClient";
 import {
   registerBusinessSchema as signupSchema,
   type RegisterBusinessInput as SignupFormValues,
@@ -32,7 +33,7 @@ export function SignupForm() {
     control,
     handleSubmit,
     setError,
-    formState: { isSubmitting },
+    formState: { isSubmitting, errors },
   } = useForm<SignupFormValues>({
     resolver: zodResolver(signupSchema as any),
     defaultValues: {
@@ -46,25 +47,9 @@ export function SignupForm() {
 
   const onSubmit = async (data: SignupFormValues) => {
     try {
-      await register(
-        data.businessName,
-        data.username,
-        data.email || "",
-        data.phone || "",
-        data.password,
-      );
+      await register(data);
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Registration failed";
-      // Map general or server errors to form fields or a root error alert
-      if (message.toLowerCase().includes("username")) {
-        setError("username", { message });
-      } else if (message.toLowerCase().includes("email")) {
-        setError("email", { message });
-      } else if (message.toLowerCase().includes("business")) {
-        setError("businessName", { message });
-      } else {
-        setError("username", { message });
-      }
+      setApiErrors(e, setError);
     }
   };
 
@@ -99,6 +84,7 @@ export function SignupForm() {
 
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
           paddingHorizontal: 24,
@@ -125,7 +111,7 @@ export function SignupForm() {
 
             <View className="items-center gap-1">
               <Text variant="display" color="charcoal" className="text-center">
-                Join the Family
+                Create your business
               </Text>
               <Text variant="body" color="ash" className="text-center">
                 Start managing your field operations today.
@@ -164,7 +150,7 @@ export function SignupForm() {
             <FormField
               name="email"
               control={control}
-              label="Email Address (Optional)"
+              label="Email Address"
               placeholder="jane@example.com"
               keyboardType="email-address"
               autoCapitalize="none"
@@ -199,6 +185,9 @@ export function SignupForm() {
             />
           </View>
 
+          {errors.root?.message && (
+            <Text accessibilityRole="alert">{errors.root.message}</Text>
+          )}
           {/* Submit Button */}
           <Button
             variant="primary"

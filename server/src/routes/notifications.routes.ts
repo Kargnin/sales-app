@@ -1,7 +1,13 @@
 import { Router } from 'express';
+import {
+  notificationListSchema,
+  notificationSchema,
+  pageQuerySchema,
+  successSchema,
+} from '@sales-app/shared';
 import { db } from '../db/connection.js';
 import { checkActor, entityId, tenantRef } from '../db/schema.js';
-import { authenticate, tenantScope } from '../middleware/index.js';
+import { authenticate, parseQuery, tenantScope } from '../middleware/index.js';
 import { readList } from './paging.js';
 
 const router = Router();
@@ -12,8 +18,12 @@ router.get('/', async (req, res) => {
   const query = tenantRef(tenantId)
     .collection('notifications')
     .where('userId', '==', sub)
-    .orderBy('createdAt', 'desc');
-  res.json(await readList(query, req, 'notifications'));
+    .orderBy('createdAt', 'desc')
+    .select(...Object.keys(notificationSchema.shape));
+  const page = parseQuery(pageQuerySchema, req);
+  res.json(
+    notificationListSchema.parse(await readList(query, page, 'notifications')),
+  );
 });
 
 router.patch('/:id/read', async (req, res) => {
@@ -27,7 +37,7 @@ router.patch('/:id/read', async (req, res) => {
     if (notification?.userId === actor.sub && !notification.isRead)
       tx.update(ref, { isRead: true });
   });
-  res.json({ success: true });
+  res.json(successSchema.parse({ success: true }));
 });
 
 router.patch('/mark-all-read', async (req, res) => {
@@ -46,7 +56,7 @@ router.patch('/mark-all-read', async (req, res) => {
       return page.size;
     });
   } while (count === 200);
-  res.json({ success: true });
+  res.json(successSchema.parse({ success: true }));
 });
 
 export const notificationsRouter = router;

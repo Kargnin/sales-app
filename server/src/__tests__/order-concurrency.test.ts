@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AuthPayload } from '@sales-app/shared';
 import { tenantRef } from '../db/schema.js';
@@ -12,6 +13,7 @@ import {
 } from '../services/order.service.js';
 import {
   type Actor,
+  publicTokenFrom,
   createProduct,
   createShop,
   registerAdmin,
@@ -56,6 +58,7 @@ describe('Order persistence under concurrent writes', () => {
 
   function order() {
     return placeOrder(admin, {
+      submissionId: randomUUID(),
       shopId,
       intakeMethod: 'phone',
       items: [{ productId, quantity: 1 }],
@@ -66,7 +69,9 @@ describe('Order persistence under concurrent writes', () => {
   const paymentHistory = async (id: string) =>
     (await saved(id).collection('payments').get()).docs;
   async function collectedOrder() {
-    const { id, publicToken } = await order();
+    const submitted = await order();
+    const { id } = submitted;
+    const publicToken = publicTokenFrom(submitted);
     await recordPayment(admin, id, { paymentMethod: 'cash' });
     const [payment] = await paymentHistory(id);
     return { id, publicToken, payment };
@@ -83,7 +88,12 @@ describe('Order persistence under concurrent writes', () => {
       );
     const before = await counts();
     await expect(
-      placeOrder(admin, { shopId, intakeMethod: 'phone', items: [line, line] }),
+      placeOrder(admin, {
+        submissionId: randomUUID(),
+        shopId,
+        intakeMethod: 'phone',
+        items: [line, line],
+      }),
     ).rejects.toMatchObject({ status: 400 });
     expect(await counts()).toEqual(before);
   });
@@ -148,7 +158,9 @@ describe('Order persistence under concurrent writes', () => {
   });
 
   it('only includes a competing Payment if it committed before cancellation', async () => {
-    const { id, publicToken } = await order();
+    const submitted = await order();
+    const { id } = submitted;
+    const publicToken = publicTokenFrom(submitted);
     const [cancel, collect] = await Promise.allSettled([
       cancelPublicOrder(publicToken),
       recordPayment(salesman, id, {
@@ -203,7 +215,10 @@ describe('Order persistence under concurrent writes', () => {
       refundDue: '0.00',
     });
     expect((await payment.ref.get()).data()).toEqual(payment.data());
-    const corrections = await payment.ref.collection('corrections').get();
+    const corrections = await saved(id)
+      .collection('corrections')
+      .where('paymentId', '==', payment.id)
+      .get();
     expect(corrections.size).toBe(1);
     expect(corrections.docs[0].data()).toMatchObject({
       ...input,

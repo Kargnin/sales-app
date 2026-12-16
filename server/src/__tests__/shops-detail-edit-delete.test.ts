@@ -99,9 +99,7 @@ describe('Shop detail and edits', () => {
       mockedSignal: 'not_mocked',
       fixTime: new Date().toISOString(),
     };
-    const {
-      body: { shop: updated },
-    } = await request(app)
+    const { body: updated } = await request(app)
       .patch(path(shop.id))
       .set('Authorization', admin.token)
       .send({
@@ -146,8 +144,8 @@ describe('Shop detail and edits', () => {
       .set('Authorization', admin.token)
       .send({ expectedVersion: 2, addressLine: null })
       .expect(200);
-    expect(body.shop.addressLine).toBeNull();
-    expect(body.shop.referenceLocation.id).toBe(updated.referenceLocation.id);
+    expect(body.addressLine).toBeNull();
+    expect(body.referenceLocation.id).toBe(updated.referenceLocation.id);
   });
   it('requires a reason for rejection and keeps the original Shop rejected after correction', async () => {
     const shop = await createShop(salesman);
@@ -167,7 +165,7 @@ describe('Shop detail and edits', () => {
       .set('Authorization', salesman.token)
       .send({ expectedVersion: 2, primaryPhone: '+918123456789' })
       .expect(200);
-    expect(body.shop).toMatchObject({
+    expect(body).toMatchObject({
       id: shop.id,
       version: 3,
       approvalStatus: 'rejected',

@@ -1,177 +1,159 @@
 import { create } from "zustand";
+import {
+  loginResponseSchema,
+  logoutResponseSchema,
+  tokenPairSchema,
+  userSchema,
+  type AuthState,
+  type LoginResponse,
+  type LoginInput,
+  type RegisterBusinessInput,
+  type RegisterSalesmanInput,
+  type User,
+} from "@sales-app/shared";
 import { storage } from "../lib/storage";
-import { apiClient } from "../lib/apiClient";
+import { ApiError, requestJson } from "../lib/http";
 import { queryClient } from "../lib/queryClient";
-import type { User } from "../types";
+import { useUIStore } from "./uiStore";
 
-interface AuthState {
-  token: string | null;
-  refreshToken: string | null;
+interface AuthStore {
+  status: AuthState["status"];
   user: User | null;
-  isAuthenticated: boolean;
-  isLoading: boolean;
-
-  login: (username: string, password: string) => Promise<void>;
-  register: (
-    businessName: string,
-    username: string,
-    email: string,
-    phone: string,
-    password: string,
-  ) => Promise<void>;
-  registerSalesman: (
-    token: string,
-    username: string,
-    password: string,
-    email: string,
-    phone: string,
-  ) => Promise<void>;
-  resetPassword: (email: string) => Promise<void>;
+  login: (input: LoginInput) => Promise<void>;
+  register: (input: RegisterBusinessInput) => Promise<void>;
+  registerSalesman: (input: RegisterSalesmanInput) => Promise<void>;
   logout: () => Promise<void>;
   hydrate: () => Promise<void>;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
-  token: null,
-  refreshToken: null,
+type Tokens = Omit<LoginResponse, "user">;
+type Session = { tokens: Tokens; refreshing?: Promise<void> };
+const storageKey = "sales.session";
+let session: Session | null = null;
+// Login, registration and hydration compete for one identity on this device.
+let currentAttempt = 0;
+
+function clearPrivateData() {
+  queryClient.clear();
+  useUIStore.getState().closeDrawer();
+}
+
+async function endSession() {
+  currentAttempt++;
+  session = null;
+  useAuthStore.setState({ status: "signedOut", user: null });
+  clearPrivateData();
+  await storage.deleteItem(storageKey);
+}
+
+async function signIn(path: string, body: unknown) {
+  const attempt = ++currentAttempt;
+  const { user, ...tokens } = await requestJson(path, loginResponseSchema, {
+    method: "POST",
+    body,
+  });
+  if (attempt !== currentAttempt) return;
+  await storage.setItem(storageKey, JSON.stringify(tokens));
+  if (attempt !== currentAttempt) return;
+  session = { tokens };
+  clearPrivateData();
+  useAuthStore.setState({ status: "signedIn", user });
+}
+
+async function refresh(owner: Session) {
+  const tokens = await requestJson("/auth/refresh", tokenPairSchema, {
+    method: "POST",
+    body: { refreshToken: owner.tokens.refreshToken },
+  });
+  if (session !== owner) return;
+  await storage.setItem(storageKey, JSON.stringify(tokens));
+  owner.tokens = tokens;
+}
+
+function unauthorized(error: unknown) {
+  return error instanceof ApiError && error.status === 401;
+}
+
+// The owner object changes on sign-in and logout. A late response from a
+// previous account must never retry a command using the next account's token.
+export async function withSession<T>(
+  send: (token: string) => Promise<T>,
+): Promise<T> {
+  const owner = session;
+  if (!owner) throw new ApiError(401, { error: "Please sign in." });
+  const { tokens } = owner;
+
+  let result: T;
+  try {
+    result = await send(tokens.accessToken);
+  } catch (error) {
+    if (!unauthorized(error) || session !== owner) throw error;
+    try {
+      if (tokens === owner.tokens) {
+        owner.refreshing ??= refresh(owner).finally(() => {
+          owner.refreshing = undefined;
+        });
+        await owner.refreshing;
+      }
+      if (session !== owner) throw error;
+      result = await send(owner.tokens.accessToken);
+    } catch (retryError) {
+      if (unauthorized(retryError) && session === owner) await endSession();
+      throw retryError;
+    }
+  }
+  if (session !== owner) throw new Error("Account changed.");
+  return result;
+}
+
+export const useAuthStore = create<AuthStore>((set) => ({
+  status: "loading",
   user: null,
-  isAuthenticated: false,
-  isLoading: true,
-
-  login: async (username: string, password: string) => {
-    const data = await apiClient<{
-      accessToken: string;
-      refreshToken: string;
-      user: User;
-    }>("/auth/login", {
-      method: "POST",
-      body: { username, password },
-    });
-
-    await storage.setItem("accessToken", data.accessToken);
-    await storage.setItem("refreshToken", data.refreshToken);
-
-    set({
-      token: data.accessToken,
-      refreshToken: data.refreshToken,
-      user: data.user,
-      isAuthenticated: true,
-    });
-  },
-
-  register: async (
-    businessName: string,
-    username: string,
-    email: string,
-    phone: string,
-    password: string,
-  ) => {
-    const data = await apiClient<{
-      accessToken: string;
-      refreshToken: string;
-      user: User;
-    }>("/auth/register", {
-      method: "POST",
-      body: { businessName, username, email, phone, password },
-    });
-
-    await storage.setItem("accessToken", data.accessToken);
-    await storage.setItem("refreshToken", data.refreshToken);
-
-    set({
-      token: data.accessToken,
-      refreshToken: data.refreshToken,
-      user: data.user,
-      isAuthenticated: true,
-    });
-  },
-
-  registerSalesman: async (
-    token: string,
-    username: string,
-    password: string,
-    email: string,
-    phone: string,
-  ) => {
-    const data = await apiClient<{
-      accessToken: string;
-      refreshToken: string;
-      user: User;
-    }>("/auth/register-salesman", {
-      method: "POST",
-      body: { token, username, password, email, phone },
-    });
-
-    await storage.setItem("accessToken", data.accessToken);
-    await storage.setItem("refreshToken", data.refreshToken);
-
-    set({
-      token: data.accessToken,
-      refreshToken: data.refreshToken,
-      user: data.user,
-      isAuthenticated: true,
-    });
-  },
-
-  resetPassword: async (email: string) => {
-    await apiClient("/auth/reset-password", {
-      method: "POST",
-      body: { email },
-    });
-  },
+  login: (input) => signIn("/auth/login", input),
+  register: (input) => signIn("/auth/register", input),
+  registerSalesman: (input) => signIn("/auth/register-salesman", input),
 
   logout: async () => {
-    // Best-effort server-side revocation: bump tokenVersion so the whole
-    // token family dies server-side. Never fail or hang the UI on network issues.
-    try {
-      const refreshToken = await storage.getItem("refreshToken");
-      if (refreshToken) {
-        await apiClient("/auth/logout", {
-          method: "POST",
-          body: { refreshToken },
-        });
-      }
-    } catch {
-      // Ignore — local logout must still proceed offline.
+    const refreshToken = session?.tokens.refreshToken;
+    await endSession();
+    if (refreshToken) {
+      // Local logout is immediate, even if the server is unreachable.
+      void requestJson("/auth/logout", logoutResponseSchema, {
+        method: "POST",
+        body: { refreshToken },
+      }).catch(() => {});
     }
-
-    await storage.deleteItem("accessToken");
-    await storage.deleteItem("refreshToken");
-
-    // Clear react-query cache: with staleTime 5min it would otherwise retain
-    // the previous user's shops/products/orders/visits and the next account
-    // on this device would render the prior tenant's data instantly.
-    queryClient.clear();
-
-    set({
-      token: null,
-      refreshToken: null,
-      user: null,
-      isAuthenticated: false,
-    });
   },
 
   hydrate: async () => {
+    const attempt = ++currentAttempt;
+    set({ status: "loading", user: null });
     try {
-      const token = await storage.getItem("accessToken");
-      const refreshToken = await storage.getItem("refreshToken");
-
-      if (token) {
-        const user = await apiClient<User>("/api/users/me");
-        set({
-          token,
-          refreshToken,
-          user,
-          isAuthenticated: true,
-          isLoading: false,
-        });
-      } else {
-        set({ isLoading: false });
+      const saved = await storage.getItem(storageKey);
+      if (attempt !== currentAttempt) return;
+      if (!saved) {
+        session = null;
+        set({ status: "signedOut" });
+        return;
       }
-    } catch {
-      await storage.deleteItem("accessToken");
-      await storage.deleteItem("refreshToken");
-      set({ isLoading: false });
+      let tokens: Tokens;
+      try {
+        tokens = tokenPairSchema.parse(JSON.parse(saved));
+      } catch {
+        await endSession();
+        return;
+      }
+      const owner = { tokens };
+      session = owner;
+      const user = await withSession((token) =>
+        requestJson("/api/users/me", userSchema, {}, token),
+      );
+      if (attempt === currentAttempt) set({ status: "signedIn", user });
+    } catch (error) {
+      // A rejected refresh already cleared the session. Transport errors and
+      // malformed server responses cannot establish access or revoke credentials.
+      if (attempt === currentAttempt && !unauthorized(error))
+        set({ status: "offline", user: null });
     }
   },
 }));

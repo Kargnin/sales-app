@@ -23,7 +23,7 @@ npm exec -- firebase emulators:exec --project demo-sales-app --only firestore,au
 
 ## Run locally
 
-Use the variables in [the environment example](.env.example) in your local `server/.env`. Set separate random values for `JWT_SECRET` and `JWT_REFRESH_SECRET`. Keep existing secrets and other local project settings private.
+Use the variables in [the environment example](.env.example) in your local `server/.env`. Set separate random values for `JWT_SECRET`, `JWT_REFRESH_SECRET` and `ORDER_LINK_SECRET` (at least 32 characters). Set `PUBLIC_APP_ORIGIN` to the Retailer web origin, including the scheme and port with no path. Production requires HTTPS. Keep existing secrets and other local project settings private.
 
 1. Run `npm run emulators --workspace=server` from the repository root.
 2. In another terminal run `npm run dev:server`. The health endpoint is `GET /api/health` on port 3001 by default.

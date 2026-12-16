@@ -4,6 +4,12 @@ import jwt from 'jsonwebtoken';
 import {
   registerBusinessSchema,
   loginSchema,
+  loginResponseSchema,
+  logoutResponseSchema,
+  refreshSchema,
+  tokenPairSchema,
+  verifyInviteSchema,
+  verifiedInviteSchema,
   registerSalesmanSchema,
   type AuthPayload,
 } from '@sales-app/shared';
@@ -45,7 +51,10 @@ function tokens(user: Membership) {
 }
 
 function session(user: Membership, tenantName: string) {
-  return { ...tokens(user), user: { ...profile(user), tenantName } };
+  return loginResponseSchema.parse({
+    ...tokens(user),
+    user: { ...profile(user), tenantName },
+  });
 }
 
 router.post('/register', validate(registerBusinessSchema), async (req, res) => {
@@ -74,9 +83,8 @@ router.post('/login', validate(loginSchema), async (req, res) => {
   res.json(session(user, tenant.name));
 });
 
-router.post('/refresh', async (req, res) => {
+router.post('/refresh', validate(refreshSchema), async (req, res) => {
   const { refreshToken } = req.body;
-  if (!refreshToken) throw new CommandError(400, 'Refresh token is required');
   try {
     const decoded = jwt.verify(
       refreshToken,
@@ -90,16 +98,15 @@ router.post('/refresh', async (req, res) => {
     const tenant = (await tenantRef(user.tenantId).get()).data();
     if (tenant?.status !== 'active')
       throw new CommandError(401, 'Inactive business');
-    res.json(tokens(user));
+    res.json(tokenPairSchema.parse(tokens(user)));
   } catch (error) {
     if (!(error instanceof jwt.JsonWebTokenError)) throw error;
     res.status(401).json({ error: 'Invalid or expired refresh token' });
   }
 });
 
-router.post('/logout', async (req, res) => {
+router.post('/logout', validate(refreshSchema), async (req, res) => {
   const { refreshToken } = req.body;
-  if (!refreshToken) throw new CommandError(400, 'Refresh token is required');
   try {
     const decoded = jwt.verify(
       refreshToken,
@@ -114,7 +121,7 @@ router.post('/logout', async (req, res) => {
   } catch (error) {
     if (!(error instanceof jwt.JsonWebTokenError)) throw error;
   }
-  res.json({ message: 'Logged out successfully' });
+  res.json(logoutResponseSchema.parse({ message: 'Logged out successfully' }));
 });
 
 function inviteTenant(token: string) {
@@ -132,12 +139,22 @@ function inviteTenant(token: string) {
   throw new CommandError(400, 'Invalid or expired invitation token');
 }
 
-router.post('/verify-invite', async (req, res) => {
-  const tenant = (await tenantRef(inviteTenant(req.body.token)).get()).data();
-  if (tenant?.status !== 'active')
-    throw new CommandError(404, 'Tenant not found');
-  res.json({ tenantId: tenant.id, tenantName: tenant.name, role: 'salesman' });
-});
+router.post(
+  '/verify-invite',
+  validate(verifyInviteSchema),
+  async (req, res) => {
+    const tenant = (await tenantRef(inviteTenant(req.body.token)).get()).data();
+    if (tenant?.status !== 'active')
+      throw new CommandError(404, 'Tenant not found');
+    res.json(
+      verifiedInviteSchema.parse({
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        role: 'salesman',
+      }),
+    );
+  },
+);
 
 router.post(
   '/register-salesman',

@@ -32,7 +32,35 @@ export function firebaseProject(env: NodeJS.ProcessEnv): string {
   return project;
 }
 
+export function publicAppOrigin(value: string, production: boolean): string {
+  const url = new URL(value);
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    (production && url.protocol !== 'https:') ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error(
+      'PUBLIC_APP_ORIGIN must be a web origin and use HTTPS in production.',
+    );
+  }
+  return url.origin;
+}
+
+const orderLinkSecret = requireEnv('ORDER_LINK_SECRET');
+if (orderLinkSecret.length < 32) {
+  throw new Error('ORDER_LINK_SECRET must be at least 32 characters.');
+}
+
 export const config = {
+  PUBLIC_APP_ORIGIN: publicAppOrigin(
+    requireEnv('PUBLIC_APP_ORIGIN'),
+    process.env.NODE_ENV === 'production',
+  ),
+  ORDER_LINK_SECRET: orderLinkSecret,
   JWT_SECRET: requireEnv('JWT_SECRET'),
   JWT_REFRESH_SECRET: requireEnv('JWT_REFRESH_SECRET'),
   PORT: parseInt(process.env.PORT || '3001', 10),

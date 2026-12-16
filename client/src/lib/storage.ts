@@ -5,7 +5,7 @@ const isWeb = Platform.OS === "web";
 export const storage = {
   async getItem(key: string): Promise<string | null> {
     if (isWeb) {
-      return localStorage.getItem(key);
+      return sessionStorage.getItem(key);
     }
     const SecureStore = await import("expo-secure-store");
     return SecureStore.getItemAsync(key);
@@ -13,7 +13,7 @@ export const storage = {
 
   async setItem(key: string, value: string): Promise<void> {
     if (isWeb) {
-      localStorage.setItem(key, value);
+      sessionStorage.setItem(key, value);
       return;
     }
     const SecureStore = await import("expo-secure-store");
@@ -22,7 +22,7 @@ export const storage = {
 
   async deleteItem(key: string): Promise<void> {
     if (isWeb) {
-      localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
       return;
     }
     const SecureStore = await import("expo-secure-store");

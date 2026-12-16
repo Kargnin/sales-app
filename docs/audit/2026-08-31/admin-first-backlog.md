@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. Completed decision checkboxes record accepted policy, `FND-02` is in progress, and all other unchecked active tasks are pending. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
+This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 and FND-02 have passed. FND-03 is under independent verification. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
 
 ## Working rules
 
@@ -89,7 +89,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** completed `FND-01`, [ADR 0006](../../adr/0006-firestore-and-provider-auth.md) and [minimal v1 contracts](./minimal-v1-data-contracts.md)
 
-**Status:** Local checks passed on 17 December 2026. CI pending.
+**Status:** Complete. Local checks and [CI at e267f50](https://github.com/Kargnin/sales-app/actions/runs/49893461456) passed for [PR #20](https://github.com/Kargnin/sales-app/pull/20) on 17 December 2026.
 
 - [x] Replace SQL runtime, migrations, bootstrap, fixture and CI dependencies with one Cloud Firestore path. Keep fresh fixtures in an isolated emulator. Reject hosted targets for test resets. Preserve existing prototype data untouched.
 - [x] Separate Express application construction from listening and runtime validation. Importing the app must not bind a port. Fail on missing required runtime configuration and stop the listener and SDK resources cleanly on shutdown.
@@ -97,7 +97,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Commit default-deny Firestore rules, indexes for implemented queries and isolated emulator setup. Reject direct client writes, anonymous reads and reads of private documents. Do not expose unprotected collections while waiting for FND-04.
 - [x] Preserve relevant server regression coverage. Test transaction rollback and contention, Tenant isolation, identity and sole Admin invariants, overlapping Visit Sessions, lifecycle races and concurrent money movements against the implemented commands. Verify repeated transaction callbacks cannot duplicate business effects. ADM-06 owns the complete Order transition matrix.
 - [x] Run `npm run typecheck`, affected suites, `npm run build --workspace=server` and `npm run test:emulator --workspace=server`. Exercise the built server's start and shutdown.
-- [ ] Verify Client, Server and Shared pass in CI, including the emulator suite without hosted credentials. Missing database coverage must fail the required run.
+- [x] Verify Client, Server and Shared pass in CI, including the emulator suite without hosted credentials. Missing database coverage must fail the required run.
 
 **Local evidence.** 332 tests passed without skips. The 200 Firebase emulator tests passed twice, alongside 46 Shared and 86 Client tests. Typecheck, the server build, Android export, compiled server restart and health checks and a concurrent payment HTTP smoke test passed. The hosted default-deny probe returned HTTP 403. Full hosted checks remain at REL-01.
 
@@ -111,23 +111,32 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`, `FND-02`
 
-- [ ] Preserve stable document IDs, server revisions and client submission IDs in shared contracts. Keep editable local drafts distinct from server receipts.
-- [ ] Define shared runtime schemas for requests, query parameters, success responses, pagination, and a standard error envelope.
-- [ ] Include trusted Shop location provenance/accuracy and Visit fix timestamps, `evidenceCapturedAt`, `ageAtCaptureMs`, `serverReceivedAt`, per-reading distance, inter-reading separation, permission/mock signals, photo provenance, policy version, and review reasons in the executable evidence contracts.
-- [ ] Normalize JSON dates and decimal/money representation explicitly.
-- [ ] Implement the accepted Product/Shop v1 contracts, immutable submitted Order Item snapshots, Shop Reference Location Revisions, Dashboard metrics, and a redacted non-statutory Order Summary DTO; remove unaccepted prototype fields, every tax/invoice field, and legacy stock/status claims from current-scope contracts.
-- [ ] Define executable Payment contracts with decimal-safe amount, server-derived recording User/time, cumulative paid and outstanding totals, and the three-state Payment Status; do not introduce a Collection DTO or reconciliation state.
-- [ ] Define executable Refund contracts with decimal-safe amount, server-derived recording User/time, cumulative refunded and refundable totals, the four-state Refund Status, Admin/Salesman write/read projections, and the minimal redacted public summary.
-- [ ] Define the Admin-only Payment Correction contract with Payment ID, corrected effective amount, required reason, server-derived actor/time, immutable history, no-Refund eligibility, and recalculated projections; do not use paid/repaid booleans, rewrite financial records, or add post-Refund correction.
-- [ ] Remove role from every member-create/invitation input in v1; derive every post-signup member as Salesman, reject unknown/overposted privilege fields, and expose the sole Administrator separately from manageable Salesmen in response projections.
-- [ ] Define the Order Status Link contract: the server creates it only after acknowledged submission and returns an environment-correct `shareUrl` only from authorized Order creation/detail responses; generic lists omit the raw token, and no share-attempt, sent, delivered, read, or reminder state enters the v1 transport model.
-- [ ] Validate API responses and Firebase SDK read projections at the client boundary. Separate private server records from authorized list and detail data.
-- [ ] Define Better Auth session states, private cache ownership and invalidation, and the optional Documenso request and status contracts. Accept recipient email only for explicit signing requests.
-- [ ] Define the PostHog event allowlist and sanitization tests under DEC-040. Exclude sensitive data from analytics and error metadata.
-- [ ] Clear Zustand identity, local credentials, Firebase sessions and subscriptions, private caches and sensitive drafts on logout, account change or terminal authentication failure.
-- [ ] Distinguish network/transient failures from invalid credentials; never delete valid credentials merely because `/me` is unreachable, and show a connectivity-required state instead.
-- [ ] Revalidate `docs/onboarding-gotchas.md` against the implemented shared contracts, forms, navigation guards, and Firestore setup; remove superseded recipes, date the result, and retain only reproducible current lessons.
-- [ ] Add contract/error/auth-state regression tests.
+**Status:** Implemented HTTP and shared contract changes are under independent verification. Runtime integrations remain with their named tasks.
+
+- [x] Preserve stable document IDs, server revisions and client submission IDs in shared contracts. Keep editable local drafts distinct from server receipts.
+- [x] Define shared runtime schemas for requests, query parameters, success responses, pagination, and a standard error envelope.
+- [x] Include trusted Shop location provenance/accuracy and Visit fix timestamps, `evidenceCapturedAt`, `ageAtCaptureMs`, `serverReceivedAt`, per-reading distance, inter-reading separation, permission/mock signals, photo provenance, policy version, and review reasons in the executable evidence contracts.
+- [x] Normalize JSON dates and decimal/money representation explicitly.
+- [x] Implement the accepted Product/Shop v1 contracts, immutable submitted Order Item snapshots, Shop Reference Location Revisions, Dashboard metrics, and a redacted non-statutory Order Summary DTO; remove unaccepted prototype fields, every tax/invoice field, and legacy stock/status claims from current-scope contracts.
+- [x] Define executable Payment contracts with decimal-safe amount, server-derived recording User/time, cumulative paid and outstanding totals, and the three-state Payment Status; do not introduce a Collection DTO or reconciliation state.
+- [x] Define executable Refund contracts with decimal-safe amount, server-derived recording User/time, cumulative refunded and refundable totals, the four-state Refund Status, Admin/Salesman write/read projections, and the minimal redacted public summary.
+- [x] Define the Admin-only Payment Correction contract with Payment ID, corrected effective amount, required reason, server-derived actor/time, immutable history, no-Refund eligibility, and recalculated projections; do not use paid/repaid booleans, rewrite financial records, or add post-Refund correction.
+- [x] Remove role from every member-create/invitation input in v1; derive every post-signup member as Salesman, reject unknown/overposted privilege fields, and expose the sole Administrator separately from manageable Salesmen in response projections.
+- [x] Define the Order Status Link contract: the server creates it only after acknowledged submission and returns an environment-correct `shareUrl` only from authorized Order creation/detail responses; generic lists omit the raw token, and no share-attempt, sent, delivered, read, or reminder state enters the v1 transport model.
+- [x] Validate API responses at the client boundary. Separate private server records from authorized list and detail data using strict shared read projections.
+- [x] Validate the Firebase Product read projection at the client boundary with [snapshot fixtures](../../../client/src/__tests__/lib/productSnapshot.test.ts). Reject malformed data, private fields, ID or Tenant mismatches and responses after logout. Live read policy and Firebase session checks belong to FND-04 and FND-05.
+- [x] Define Better Auth session states, private cache ownership and invalidation, and the optional Documenso request and status contracts. Accept recipient email only for explicit signing requests.
+- [x] Define the PostHog event allowlist and sanitization tests under DEC-040. Exclude sensitive data from analytics and error metadata.
+- [x] Clear Zustand identity, local credentials, private Query data and mounted form state on logout, account change or terminal authentication failure.
+- [x] Distinguish network/transient failures from invalid credentials; never delete valid credentials merely because `/me` is unreachable, and show a connectivity-required state instead.
+- [x] Revalidate `docs/onboarding-gotchas.md` against the implemented shared contracts, forms, navigation guards, and Firestore setup; remove superseded recipes, date the result, and retain only reproducible current lessons.
+- [x] Add contract/error/auth-state regression tests.
+
+**Integration boundary.** Apply the same session cleanup to Firebase grants and subscriptions when introduced in FND-05 and to persisted drafts in ADM-07 and SAL-06. No live Firebase client session, subscriptions or persistent Order draft store exist yet.
+
+**Demo.** Follow the [local walkthrough](../../onboarding-gotchas.md) to register with test data, save a Product, reproduce an edit conflict and restore the session after an API restart. Run the listed tests to exercise field errors, redacted Order projections, rejected refresh and account switching.
+
+**Evidence on 17 December 2026.** Independent QA passed 370 distinct tests across 38 suites without skips, workspace typecheck, server build, compiled health and shutdown checks, and Android and web exports. The complete Client run includes eight Product snapshot fixture tests. See [implementation status](./implementation-status.md) for scope and outstanding checks.
 
 **Acceptance:** client and server consume the same executable wire schemas; field errors survive the API boundary; a network failure does not become a logout or false success; an invalid session clears all authenticated state once.
 
@@ -160,6 +169,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Resolve a verified provider identity. Reserve the normalized globally unique email and enforce one Tenant per User. Create the Tenant and sole Admin atomically. Reject ambiguous identity, unverified signup, duplicate membership and arbitrary role fields.
 - [ ] Bind Salesman-only invitations to the intended verified recipient. Use hashed, expiring, revocable, atomically single-use tokens with resend, plan limits and correct deep links. Directly created members also need verified sign-in before receiving access.
 - [ ] Exchange a live Better Auth session with active membership for a Firebase custom token on the server. Bind read access to the same session, User and Tenant. A cached or renewed Firebase token cannot outlive that authorization. Invalidate both access paths on sign-out, session expiry, deactivation or closure. Allow only the designated closure recovery actions in the grace period.
+- [ ] Clear Firebase sessions and subscriptions on sign-out, account change or terminal authentication failure. Verify that late snapshots cannot repopulate private caches.
 - [ ] Integrate authorized reads through the Firebase SDK in React Native. Test provider callbacks, repeated sign-in, protected Admin recovery via provider, invitation replay, wrong recipient, revocation and account switching. Use controlled provider responses in CI and verify configured providers at REL-01.
 
 **Acceptance:** Provider reauthentication returns the same identity and Tenant. An invitation creates at most one Salesman. An inactive or revoked session can neither access protected Firestore data nor execute commands. No parallel credentials or Admin replacement path exists.
@@ -801,4 +811,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` is complete, `FND-02` is the only in-progress task, and `FND-03` must not start until `FND-02` passes. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` and `FND-02` are complete. Finish the independent checks for `FND-03` before starting `FND-04`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.

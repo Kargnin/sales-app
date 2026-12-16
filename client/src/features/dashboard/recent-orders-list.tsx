@@ -1,50 +1,78 @@
-import { View, FlatList } from "react-native";
-import { Card } from "../../components/ui/card";
+import { useState } from "react";
+import { FlatList, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../../components/ui/text";
-import { MOCK_RECENT_ORDERS } from "../../lib/mockData";
-
-const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
-  pending_approval: { bg: "#ffbb26", text: "#ffbb26" },
-  confirmed:       { bg: "#0090ff", text: "#0090ff" },
-  dispatched:      { bg: "#00ca48", text: "#00ca48" },
-  delivered:       { bg: "#00ca48", text: "#00ca48" },
-  cancelled:       { bg: "#ff3e00", text: "#ff3e00" },
-};
+import { LoadError } from "../../components/shared/LoadError";
+import { PageControls } from "../../components/shared/PageControls";
+import { useOrders } from "../../hooks/queries/useOrders";
+import { formatCurrency } from "../../lib/format";
 
 export function RecentOrdersList() {
+  const insets = useSafeAreaInsets();
+  const [page, setPage] = useState(1);
+  const { data, isPending, error, refetch, isRefetching } = useOrders(page);
+
   return (
-    <View className="gap-3 px-4">
-      <Text variant="heading-sm" color="charcoal">Recent Orders</Text>
-      <FlatList
-        data={MOCK_RECENT_ORDERS}
-        scrollEnabled={false}
-        keyExtractor={(item) => item.id}
-        ItemSeparatorComponent={() => <View className="h-2" />}
-        renderItem={({ item }) => {
-          const statusStyle = STATUS_COLORS[item.status] || { bg: "#f2f0ed", text: "#848281" };
-          return (
-            <Card>
-              <View className="flex-row justify-between items-center">
-                <View className="flex-1 gap-0.5">
-                  <Text variant="label-medium" color="charcoal">{item.shopName}</Text>
-                  <Text variant="caption" color="ash">{item.salesmanName}</Text>
-                </View>
-                <View className="items-end gap-1">
-                  <Text variant="label-medium" color="charcoal">Rs. {item.totalAmount}</Text>
-                  <View
-                    className="px-2 py-0.5 rounded-full"
-                    style={{ backgroundColor: statusStyle.bg + "20" }}
-                  >
-                    <Text variant="caption" style={{ color: statusStyle.text }}>
-                      {item.status.replace("_", " ")}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            </Card>
-          );
-        }}
-      />
-    </View>
+    <FlatList
+      key={page}
+      className="flex-1 bg-canvas"
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 80 }}
+      data={data?.orders}
+      keyExtractor={(item) => item.id}
+      refreshing={isRefetching}
+      onRefresh={refetch}
+      ListHeaderComponent={
+        error && (
+          <LoadError
+            message={
+              data
+                ? "Couldn’t refresh the list. Showing saved orders."
+                : error.message
+            }
+            onRetry={refetch}
+          />
+        )
+      }
+      ListEmptyComponent={
+        isPending ? (
+          <View accessibilityLabel="Loading orders" className="gap-2">
+            <View className="h-20 bg-stone-border rounded-10" />
+            <View className="h-20 bg-stone-border rounded-10" />
+          </View>
+        ) : data ? (
+          <Text className="text-center">No orders yet.</Text>
+        ) : null
+      }
+      renderItem={({ item }) => (
+        <View className="flex-row flex-wrap items-center justify-between gap-3 p-4 bg-surface border-b border-stone-border">
+          <View className="flex-1 min-w-36 gap-1">
+            <Text variant="label-medium" color="midnight">
+              {item.shopName}
+            </Text>
+            <Text variant="caption">
+              {new Date(item.createdAt).toLocaleString()}
+            </Text>
+          </View>
+          <View className="items-end gap-1">
+            <Text variant="label-medium" color="midnight">
+              {formatCurrency(item.totalAmount)}
+            </Text>
+            <Text variant="caption" className="capitalize">
+              {item.cancelledAt
+                ? "Cancelled"
+                : item.fulfilmentStage.replace(/_/g, " ")}
+            </Text>
+          </View>
+        </View>
+      )}
+      ListFooterComponent={
+        data && (
+          <View className="pt-4">
+            <PageControls pagination={data.pagination} onPageChange={setPage} />
+          </View>
+        )
+      }
+    />
   );
 }

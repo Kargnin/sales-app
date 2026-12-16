@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
-import { createVisitSchema } from '@sales-app/shared';
+import {
+  createVisitSchema,
+  visitQuerySchema,
+  visitListSchema,
+  visitSchema,
+  type Visit,
+} from '@sales-app/shared';
 import { db } from '../db/connection.js';
 import { CommandError } from '../db/errors.js';
 import { checkActor, shops, tenantRef } from '../db/schema.js';
@@ -8,6 +14,7 @@ import {
   authenticate,
   authorize,
   tenantScope,
+  parseQuery,
   validate,
 } from '../middleware/index.js';
 import { notifyUser } from '../services/notification.service.js';
@@ -18,32 +25,30 @@ router.use(authenticate, tenantScope);
 
 router.get('/', async (req, res) => {
   const { tenantId, role, sub } = req.user!;
+  const filters = parseQuery(visitQuerySchema, req);
   let query = tenantRef(tenantId)
     .collection('visits')
     .orderBy('startedAt', 'desc');
   if (role !== 'admin') query = query.where('salesmanId', '==', sub);
-  if (typeof req.query.shopId === 'string')
-    query = query.where('shopId', '==', req.query.shopId);
-  if (typeof req.query.filter_shop === 'string')
-    query = query.where('shopName', '==', req.query.filter_shop);
+  if (filters.shopId) query = query.where('shopId', '==', filters.shopId);
+  if (filters.shopName) query = query.where('shopName', '==', filters.shopName);
   const now = new Date().toISOString();
-  res.json(
-    await readList(query, req, 'visits', (visit) => ({
-      id: visit.id,
-      tenantId,
-      shopId: visit.shopId,
-      shopName: visit.shopName,
-      salesmanId: visit.salesmanId,
-      startedAt: visit.startedAt,
-      expiresAt: visit.expiresAt,
-      sessionStatus:
-        visit.sessionStatus === 'active' && visit.expiresAt <= now
-          ? 'expired'
-          : visit.sessionStatus,
-      reviewStatus: visit.reviewStatus,
-      notes: visit.notes,
-    })),
-  );
+  const page = await readList(query, filters, 'visits', (visit) => ({
+    id: visit.id,
+    tenantId,
+    shopId: visit.shopId,
+    shopName: visit.shopName,
+    salesmanId: visit.salesmanId,
+    startedAt: visit.startedAt,
+    expiresAt: visit.expiresAt,
+    sessionStatus:
+      visit.sessionStatus === 'active' && visit.expiresAt <= now
+        ? 'expired'
+        : visit.sessionStatus,
+    reviewStatus: visit.reviewStatus,
+    notes: visit.notes,
+  }));
+  res.json(visitListSchema.parse(page));
 });
 
 router.post(
@@ -80,7 +85,7 @@ router.post(
           endedAt: prior.expiresAt,
         });
       }
-      const created = {
+      const created: Visit = {
         id,
         tenantId,
         salesmanId: sub,
@@ -108,7 +113,7 @@ router.post(
       });
       return created;
     });
-    res.status(201).json(visit);
+    res.status(201).json(visitSchema.parse(visit));
   },
 );
 

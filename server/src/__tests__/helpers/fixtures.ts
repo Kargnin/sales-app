@@ -79,7 +79,12 @@ export async function createProduct(
 }
 
 export function orderBody(shopId: string, productId: string, quantity = 1) {
-  return { shopId, intakeMethod: 'phone', items: [{ productId, quantity }] };
+  return {
+    submissionId: randomUUID(),
+    shopId,
+    intakeMethod: 'phone',
+    items: [{ productId, quantity }],
+  };
 }
 
 export async function createOrder(
@@ -94,4 +99,8 @@ export async function createOrder(
     .send(orderBody(shopId, productId, quantity))
     .expect(201);
   return body;
+}
+
+export function publicTokenFrom(order: { shareUrl: string }) {
+  return new URL(order.shareUrl).hash.slice(1);
 }

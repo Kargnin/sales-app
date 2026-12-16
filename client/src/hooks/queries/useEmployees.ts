@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
+import { teamSchema } from "@sales-app/shared";
 import { apiClient } from "../../lib/apiClient";
-import type { User } from "../../types";
+import { usePrivateKey } from "../usePrivateKey";
 
-export function useEmployees() {
+export function useEmployees(page: number) {
+  const key = usePrivateKey("employees");
   return useQuery({
-    queryKey: ["employees"],
-    queryFn: () => apiClient<User[]>("/api/users"),
+    queryKey: [...key, page],
+    queryFn: ({ signal }) =>
+      apiClient(`/api/users?page=${page}`, teamSchema, { signal }),
   });
 }

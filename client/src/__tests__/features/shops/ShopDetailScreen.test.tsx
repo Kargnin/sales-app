@@ -1,92 +1,104 @@
-import React from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react-native";
+import { render, screen, userEvent } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ShopDetailScreen from "../../../../app/(admin)/shops/[id]";
-import type { Shop } from "../../../types";
+import { store } from "../../../test/shop-fixtures";
 
-const mockShopData: Shop = {
-  id: "shop-123",
-  tenantId: "tenant-1",
-  name: "Apex Super Store",
-  ownerName: "Alice Walker",
-  phone: "9876543210",
-  address: "123 Commercial St, Mumbai, PIN: 400001",
-  imageUrl: "https://example.com/store.jpg",
-  additionalOwners: [{ name: "Bob Walker", phone: "9876543211" }],
-  latitude: "19.0760",
-  longitude: "72.8777",
-  status: "approved",
-  createdAt: "2026-01-01T00:00:00Z",
-};
-
-jest.mock("../../../hooks/queries/useShops", () => ({
-  useShop: jest.fn(() => ({
-    data: mockShopData,
-    isLoading: false,
-    isError: false,
-    refetch: jest.fn(),
-  })),
+jest.mock("../../../lib/constants", () => ({
+  API_BASE_URL: "https://api.test",
 }));
-
 jest.mock("../../../stores/authStore", () => ({
-  useAuthStore: jest.fn((selector) =>
+  withSession: (send: (token: string) => Promise<unknown>) => send("token"),
+  useAuthStore: (selector: (state: unknown) => unknown) =>
     selector({
-      user: { role: "admin", id: "admin-1", tenantId: "tenant-1" },
+      user: { role: "admin", id: "admin", tenantId: "business" },
     }),
-  ),
 }));
-
 jest.mock("expo-router", () => ({
-  useLocalSearchParams: () => ({ id: "shop-123" }),
-  useNavigation: () => ({ setOptions: jest.fn() }),
-  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
+  useLocalSearchParams: () => ({ id: "4939da4d-19eb-45c1-be3a-fdb311874194" }),
+  useNavigation: () => ({ addListener: () => jest.fn() }),
   Stack: { Screen: () => null },
 }));
 
-describe("ShopDetailScreen", () => {
-  let queryClient: QueryClient;
+const fetchMock = jest.fn();
+const originalFetch = globalThis.fetch;
+const response = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status });
+const detailKey = ["business", "admin", "shops", store.id];
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-    queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+beforeEach(() => {
+  globalThis.fetch = fetchMock;
+  fetchMock.mockResolvedValueOnce(response(store));
+});
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  fetchMock.mockReset();
+});
+
+async function renderShop() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
+  await render(
+    <QueryClientProvider client={queryClient}>
+      <ShopDetailScreen />
+    </QueryClientProvider>,
+  );
+  await screen.findByText(store.name);
+  return queryClient;
+}
 
-  it("renders shop view mode with details and quick actions", async () => {
-    await render(
-      <QueryClientProvider client={queryClient}>
-        <ShopDetailScreen />
-      </QueryClientProvider>,
-    );
+it("shows the server-reported revision and trust separately from approval", async () => {
+  const client = await renderShop();
+  expect(client.getQueryData(detailKey)).toEqual(store);
+  expect(screen.getByText(store.primaryPhone)).toBeOnTheScreen();
+  expect(screen.getByText("Approved")).toBeOnTheScreen();
+  expect(screen.getByText("Manual pin · Revision 2")).toBeOnTheScreen();
+  expect(
+    screen.getByText("Awaiting confirmation · Untrusted"),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", { name: "Open in Maps" }),
+  ).toBeOnTheScreen();
+  expect(screen.getByTestId("shop-map-canvas")).toBeOnTheScreen();
+});
 
-    expect(screen.getByText("Apex Super Store")).toBeTruthy();
-    expect(screen.getByText("Alice Walker")).toBeTruthy();
-    expect(screen.getByText("9876543210")).toBeTruthy();
-    expect(screen.getByText("Approved")).toBeTruthy();
-    expect(screen.getByText("Call Owner")).toBeTruthy();
-    expect(screen.getByText("WhatsApp")).toBeTruthy();
-    expect(screen.getByText("Directions")).toBeTruthy();
-    expect(screen.getByText("Create Order for Outlet")).toBeTruthy();
+it("clears an address without replacing location and keeps the receipt if refresh fails", async () => {
+  const client = await renderShop();
+  const user = userEvent.setup();
+  const updated = { ...store, addressLine: null, version: 4 };
+  fetchMock
+    .mockResolvedValueOnce(response(updated))
+    .mockRejectedValueOnce(new TypeError("offline"));
+  await user.press(screen.getByRole("button", { name: "Edit shop" }));
+  await user.clear(screen.getByLabelText("Address (optional)"));
+  await user.press(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText(/Unable to reach/)).toBeOnTheScreen();
+  expect(client.getQueryData(detailKey)).toEqual(updated);
+  expect(screen.queryByText("12 Market Road")).not.toBeOnTheScreen();
+  expect(fetchMock.mock.calls[1][1].method).toBe("PATCH");
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    expectedVersion: 3,
+    addressLine: null,
   });
+});
 
-  it("renders co-owners list correctly", async () => {
-    await render(
-      <QueryClientProvider client={queryClient}>
-        <ShopDetailScreen />
-      </QueryClientProvider>,
-    );
-
-    expect(screen.getByText("Bob Walker (9876543211)")).toBeTruthy();
-  });
-
-  it("renders store location map preview", async () => {
-    await render(
-      <QueryClientProvider client={queryClient}>
-        <ShopDetailScreen />
-      </QueryClientProvider>,
-    );
-
-    expect(screen.getByTestId("shop-map-canvas")).toBeTruthy();
+it("replaces location only with a complete proposal and preserves the draft on conflict", async () => {
+  await renderShop();
+  const user = userEvent.setup();
+  fetchMock
+    .mockResolvedValueOnce(response({ error: "Shop has changed" }, 409))
+    .mockResolvedValueOnce(response({ ...store, version: 4 }));
+  await user.press(screen.getByRole("button", { name: "Edit shop" }));
+  await user.press(screen.getByRole("button", { name: "Replace location" }));
+  await user.type(screen.getByLabelText("Latitude"), "19");
+  await user.press(screen.getByRole("button", { name: "Save changes" }));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await user.type(screen.getByLabelText("Longitude"), "72");
+  await user.press(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText(/This shop has changed/)).toBeOnTheScreen();
+  expect(screen.getByLabelText("Latitude")).toHaveDisplayValue("19");
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    expectedVersion: 3,
+    referenceLocation: { source: "manual", latitude: 19, longitude: 72 },
   });
 });

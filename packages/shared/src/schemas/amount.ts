@@ -8,6 +8,7 @@ export function positiveAmount(wholeDigits: number) {
       new RegExp(
         '^(0|[1-9][0-9]{0,' + (wholeDigits - 1) + '})(?:[.][0-9]{1,2})?$',
       ),
+      `Enter an amount with up to ${wholeDigits} whole digits and two decimal places`,
     )
     .transform((input) => {
       const [whole, fraction = ''] = input.split('.');

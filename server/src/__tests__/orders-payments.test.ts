@@ -8,11 +8,16 @@ import {
   createShop,
   createOrder,
   orderBody,
+  publicTokenFrom,
   type Actor,
 } from './helpers/fixtures.js';
 import { app } from '../app.js';
 import { products, shops } from '../db/schema.js';
-import { correctPayment, orders } from '../services/order.service.js';
+import {
+  correctPayment,
+  orders,
+  recordRefund,
+} from '../services/order.service.js';
 import { db } from '../db/connection.js';
 
 describe('Order persistence, Retailer access and payments', () => {
@@ -146,9 +151,9 @@ describe('Order persistence, Retailer access and payments', () => {
         .get(base + '/shop/' + otherShop.id)
         .set('Authorization', salesman.token)
         .expect(200);
-      expect(list.body.map((order: { id: string }) => order.id)).toEqual([
-        own.id,
-      ]);
+      expect(list.body.orders.map((order: { id: string }) => order.id)).toEqual(
+        [own.id],
+      );
       const page = await request(app)
         .get(base + '?page=1&limit=1&shopId=' + otherShop.id)
         .set('Authorization', admin.token)
@@ -198,7 +203,7 @@ describe('Order persistence, Retailer access and payments', () => {
         archivedAt: new Date().toISOString(),
         archivedByUserId: admin.id,
       });
-      const { body } = await publicOrder(order.publicToken).expect(200);
+      const { body } = await publicOrder(publicTokenFrom(order)).expect(200);
       expect(body.items).toEqual([
         {
           productNameSnapshot: 'Old Name',
@@ -229,7 +234,7 @@ describe('Order persistence, Retailer access and payments', () => {
   describe('Public scope and cancellation', () => {
     it('returns tracking and commercial totals without internal identifiers', async () => {
       const order = await newOrder();
-      const { body } = await publicOrder(order.publicToken).expect(200);
+      const { body } = await publicOrder(publicTokenFrom(order)).expect(200);
       expect(body).toMatchObject({
         shopName: 'Corner Store',
         businessName: 'Sales',
@@ -242,7 +247,7 @@ describe('Order persistence, Retailer access and payments', () => {
         salesman.id,
         shopId,
         productId,
-        order.publicToken,
+        publicTokenFrom(order),
         '+919876543210',
       ]) {
         expect(JSON.stringify(body)).not.toContain(secret);
@@ -259,13 +264,18 @@ describe('Order persistence, Retailer access and payments', () => {
       'denies %s public credentials',
       async (reason) => {
         const order = await newOrder();
-        await link(order.publicToken).update(
+        await link(publicTokenFrom(order)).update(
           reason === 'expired'
             ? { expiresAt: new Date(Date.now() - 3600000).toISOString() }
             : { revokedAt: new Date().toISOString() },
         );
-        await publicOrder(order.publicToken).expect(404);
-        await cancel(order.publicToken).expect(404);
+        await publicOrder(publicTokenFrom(order)).expect(404);
+        await cancel(publicTokenFrom(order)).expect(404);
+        const { body } = await request(app)
+          .get(path(order.id))
+          .set('Authorization', admin.token)
+          .expect(200);
+        expect(body.shareUrl).toBeNull();
       },
     );
     it('sets the cancellation deadline to 24 hours and permits a single direct cancellation before fulfilment', async () => {
@@ -274,9 +284,9 @@ describe('Order persistence, Retailer access and payments', () => {
         Date.parse(order.cancellationWindowExpiresAt) -
           Date.parse(order.createdAt),
       ).toBe(86400000);
-      await cancel(order.publicToken).expect(200);
-      await cancel(order.publicToken).expect(409);
-      const { body } = await publicOrder(order.publicToken).expect(200);
+      await cancel(publicTokenFrom(order)).expect(200);
+      await cancel(publicTokenFrom(order)).expect(409);
+      const { body } = await publicOrder(publicTokenFrom(order)).expect(200);
       expect(body.cancelledAt).toBeTruthy();
       expect(body.items).toHaveLength(1);
       expect(body.fulfilmentStage).toBe('not_started');
@@ -286,8 +296,8 @@ describe('Order persistence, Retailer access and payments', () => {
       await saved(order.id).update({
         cancellationWindowExpiresAt: new Date(Date.now() - 1000).toISOString(),
       });
-      await cancel(order.publicToken).expect(409);
-      await publicOrder(order.publicToken).expect(200);
+      await cancel(publicTokenFrom(order)).expect(409);
+      await publicOrder(publicTokenFrom(order)).expect(200);
     });
     it.each([
       'preparing',
@@ -297,26 +307,96 @@ describe('Order persistence, Retailer access and payments', () => {
     ] as const)('denies direct cancellation at %s', async (fulfilmentStage) => {
       const order = await newOrder();
       await saved(order.id).update({ fulfilmentStage });
-      await cancel(order.publicToken).expect(409);
+      await cancel(publicTokenFrom(order)).expect(409);
     });
     it('never reopens direct cancellation after a fulfilment correction', async () => {
       const order = await newOrder();
       await saved(order.id).update({
         fulfilmentStartedAt: new Date().toISOString(),
       });
-      await cancel(order.publicToken).expect(409);
+      await cancel(publicTokenFrom(order)).expect(409);
     });
     it('accepts only one concurrent cancellation', async () => {
       const order = await newOrder();
       const responses = await Promise.all([
-        cancel(order.publicToken),
-        cancel(order.publicToken),
+        cancel(publicTokenFrom(order)),
+        cancel(publicTokenFrom(order)),
       ]);
       expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
     });
   });
 
   describe('Payments', () => {
+    it('projects effective collections to field staff, protects correction history, and shows only totals publicly', async () => {
+      const order = await newOrder();
+      const actor = {
+        tenantId: admin.tenantId,
+        sub: admin.id,
+        role: 'admin' as const,
+        tokenVersion: 0,
+      };
+      const { body: first } = await pay(order.id, '10.10').expect(201);
+      expect(first).toMatchObject({
+        outstandingAmount: '15.40',
+        payment: { recordedByUserId: admin.id, amountPaid: '10.10' },
+      });
+      const corrected = await correctPayment(
+        actor,
+        order.id,
+        first.payment.id,
+        { effectiveAmount: '9.12', reason: 'Correction visible to Admin only' },
+      );
+      expect(corrected).toMatchObject({
+        outstandingAmount: '16.38',
+        paidAmount: '9.12',
+      });
+      const detail = (who: Actor) =>
+        request(app)
+          .get(path(order.id))
+          .set('Authorization', who.token)
+          .expect(200);
+      const { body: adminView } = await detail(admin);
+      expect(adminView.canCorrectPayments).toBe(true);
+      expect(adminView.payments[0]).toMatchObject({
+        amountPaid: '10.10',
+        effectiveAmount: '9.12',
+      });
+      expect(adminView.corrections).toEqual([corrected.correction]);
+      await cancel(publicTokenFrom(order)).expect(200);
+      const refunded = await recordRefund(actor, order.id, {
+        amount: '2.12',
+        refundMethod: 'upi',
+      });
+      expect(refunded).toMatchObject({
+        refundDue: '7.00',
+        refundStatus: 'partially_refunded',
+        outstandingAmount: '0.00',
+      });
+      const { body: field } = await detail(salesman);
+      expect(field.payments[0].effectiveAmount).toBe('9.12');
+      expect(field.payments[0]).not.toHaveProperty('amountPaid');
+      expect(field).not.toHaveProperty('corrections');
+      expect(field).not.toHaveProperty('canCorrectPayments');
+      expect(field.refunds).toEqual([refunded.refund]);
+      expect((await detail(admin)).body.canCorrectPayments).toBe(false);
+      const { body: view } = await publicOrder(publicTokenFrom(order)).expect(
+        200,
+      );
+      expect(view).toMatchObject({
+        refundDue: '7.00',
+        refundedAmount: '2.12',
+        updatedAt: refunded.updatedAt,
+        disclaimer: 'Not a tax invoice',
+      });
+      for (const key of [
+        'refunds',
+        'payments',
+        'corrections',
+        'shareUrl',
+        'submissionId',
+      ])
+        expect(view).not.toHaveProperty(key);
+    });
     it('records full payment from an Admin with the correct actor', async () => {
       const order = await newOrder();
       const { body } = await pay(order.id, '25.50').expect(201);
@@ -363,10 +443,10 @@ describe('Order persistence, Retailer access and payments', () => {
     it('blocks further payment on cancellation and preserves original collections', async () => {
       const order = await newOrder();
       await pay(order.id, '15.25').expect(201);
-      await cancel(order.publicToken).expect(200);
+      await cancel(publicTokenFrom(order)).expect(200);
       await quickPay(order.id).expect(409);
       await pay(order.id, '1').expect(409);
-      const result = await publicOrder(order.publicToken).expect(200);
+      const result = await publicOrder(publicTokenFrom(order)).expect(200);
       expect(result.body).toMatchObject({
         paymentStatus: 'partially_paid',
         paidAmount: '15.25',
@@ -413,24 +493,55 @@ describe('Order persistence, Retailer access and payments', () => {
     it('stores a SHA-256 digest only and denies public access using the digest', async () => {
       const order = await newOrder();
       const row = (await saved(order.id).get()).data();
-      const hash = createHash('sha256').update(order.publicToken).digest('hex');
-      const locator = (await link(order.publicToken).get()).data();
+      const hash = createHash('sha256')
+        .update(publicTokenFrom(order))
+        .digest('hex');
+      const locator = (await link(publicTokenFrom(order)).get()).data();
       expect(locator).toMatchObject({
         tenantId: admin.tenantId,
         orderId: order.id,
       });
-      expect(JSON.stringify([row, locator])).not.toContain(order.publicToken);
+      expect(JSON.stringify([row, locator])).not.toContain(
+        publicTokenFrom(order),
+      );
       expect(JSON.stringify(row)).not.toContain(hash);
       expect(order).not.toHaveProperty('publicTokenHash');
       await publicOrder(hash).expect(404);
     });
-    it('omits tokens from list, detail, Shop, pagination and payment responses', async () => {
+    it('returns the same configured URL to Admin and Creator only after acknowledgement', async () => {
+      const input = orderBody(shopId, productId);
+      const created = await submit(input)
+        .set('Host', 'wrong.example.org')
+        .expect(201);
+      const { id, shareUrl, submissionId } = created.body;
+      expect(submissionId).toBe(input.submissionId);
+      expect(shareUrl).toMatch(/^http:\/\/localhost:8081\/order#[\w-]{43}$/);
+      expect(created.headers['cache-control']).toBe('no-store');
+      expect(created.body).not.toHaveProperty('publicToken');
+      for (const actor of [admin, salesman]) {
+        const response = await request(app)
+          .get(path(id))
+          .set('Authorization', actor.token)
+          .expect(200);
+        expect(response.body.shareUrl).toBe(shareUrl);
+        expect(response.headers['cache-control']).toBe('no-store');
+      }
+      const otherSalesman = await registerSalesman(admin);
+      await request(app)
+        .get(path(id))
+        .set('Authorization', otherSalesman.token)
+        .expect(403);
+      await request(app)
+        .get(path(id))
+        .set('Authorization', outsider.token)
+        .expect(404);
+    });
+    it('omits tokens from list, Shop, pagination and payment responses', async () => {
       const order = await newOrder();
       const payment = await pay(order.id, '1').expect(201);
       const responses = [payment];
       for (const url of [
         base,
-        path(order.id),
         base + '/shop/' + shopId,
         base + '?page=1&limit=5',
       ]) {
@@ -442,7 +553,7 @@ describe('Order persistence, Retailer access and payments', () => {
         );
       }
       for (const { body } of responses) {
-        expect(JSON.stringify(body)).not.toContain(order.publicToken);
+        expect(JSON.stringify(body)).not.toContain(publicTokenFrom(order));
         expect(JSON.stringify(body)).not.toContain('publicToken');
       }
     });

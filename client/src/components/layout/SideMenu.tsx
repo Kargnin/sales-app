@@ -71,10 +71,10 @@ export function SideMenu({ children }: { children: React.ReactNode }) {
     };
   });
 
-  const username = user?.username || "Michael Chen";
-  const userRole = user?.role === "admin" ? "Verified Admin" : "Sales Representative";
-  const role = user?.role || "admin";
-  const menuItems = getMenuItems(role);
+  const username = user?.username;
+  const userRole =
+    user?.role === "admin" ? "Verified Admin" : "Sales Representative";
+  const menuItems = user && getMenuItems(user.role);
 
   const handleNavigate = useCallback(
     (route: string) => {
@@ -87,7 +87,6 @@ export function SideMenu({ children }: { children: React.ReactNode }) {
   const handleLogout = useCallback(async () => {
     closeDrawer();
     await logout();
-    router.replace("/login");
   }, [closeDrawer, logout]);
 
   const renderItem = useCallback(
@@ -98,8 +97,11 @@ export function SideMenu({ children }: { children: React.ReactNode }) {
         <TouchableOpacity
           key={item.label}
           onPress={() => handleNavigate(item.route)}
-          className={`flex-row items-center gap-3 rounded-xl p-3.5 mx-2 my-0.5 ${isActive ? "bg-surface-recessed border border-stone-border" : "active:bg-surface-recessed/50"
-            }`}
+          className={`flex-row items-center gap-3 rounded-xl p-3.5 mx-2 my-0.5 ${
+            isActive
+              ? "bg-surface-recessed border border-stone-border"
+              : "active:bg-surface-recessed/50"
+          }`}
           activeOpacity={0.7}
           accessibilityRole="link"
           accessibilityLabel={`Navigate to ${item.label}`}
@@ -120,6 +122,8 @@ export function SideMenu({ children }: { children: React.ReactNode }) {
     },
     [pathname, handleNavigate],
   );
+
+  if (!menuItems) return null;
 
   return (
     <View className="flex-1 relative">
@@ -154,7 +158,11 @@ export function SideMenu({ children }: { children: React.ReactNode }) {
           <View className="w-12 h-12 rounded-full overflow-hidden bg-mascot-peach border border-stone-border flex-shrink-0">
             <Image
               source={mascotPartner}
-              style={{ width: "100%", height: "100%", transform: [{ scale: 1.15 }] }}
+              style={{
+                width: "100%",
+                height: "100%",
+                transform: [{ scale: 1.15 }],
+              }}
               resizeMode="cover"
             />
           </View>
@@ -177,7 +185,10 @@ export function SideMenu({ children }: { children: React.ReactNode }) {
         </View>
 
         {/* Primary Navigation Links */}
-        <ScrollView className="flex-1 px-2" showsVerticalScrollIndicator={false}>
+        <ScrollView
+          className="flex-1 px-2"
+          showsVerticalScrollIndicator={false}
+        >
           {menuItems.primary.map((item) => renderItem(item))}
         </ScrollView>
 
@@ -194,7 +205,11 @@ export function SideMenu({ children }: { children: React.ReactNode }) {
             accessibilityLabel="Logout from account"
           >
             <Ionicons name="log-out-outline" size={20} color="#ff3e00" />
-            <Text variant="label-medium" color="ember" className="font-body text-[#ff3e00]">
+            <Text
+              variant="label-medium"
+              color="ember"
+              className="font-body text-[#ff3e00]"
+            >
               Logout
             </Text>
           </TouchableOpacity>

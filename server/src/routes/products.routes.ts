@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import {
   createProductSchema,
+  productSchema,
+  productListSchema,
+  productQuerySchema,
   updateProductSchema,
   type UpdateProductInput,
 } from '@sales-app/shared';
@@ -19,6 +22,7 @@ import {
   authenticate,
   authorize,
   tenantScope,
+  parseQuery,
   validate,
 } from '../middleware/index.js';
 import { readList } from './paging.js';
@@ -36,14 +40,17 @@ function nameRef(tenantId: string, name: string) {
 
 router.get('/', async (req, res) => {
   const { tenantId, role } = req.user!;
+  const filters = parseQuery(productQuerySchema, req);
   let query = products(tenantId).orderBy('nameKey');
-  if (role !== 'admin' || req.query.includeArchived !== 'true')
+  if (role !== 'admin' || filters.includeArchived !== 'true')
     query = query.where('archivedAt', '==', null);
-  const search =
-    typeof req.query.search === 'string' &&
-    req.query.search.trim().toLowerCase();
+  const search = filters.search?.toLowerCase();
   if (search) query = query.startAt(search).endAt(search + '\uf8ff');
-  res.json(await readList(query, req, 'products', productData));
+  res.json(
+    productListSchema.parse(
+      await readList(query, filters, 'products', productData),
+    ),
+  );
 });
 
 router.get('/:id', async (req, res) => {
@@ -53,7 +60,7 @@ router.get('/:id', async (req, res) => {
   ).data();
   if (!product || (role !== 'admin' && product.archivedAt))
     throw new CommandError(404, 'Product not found');
-  res.json(productData(product));
+  res.json(productSchema.parse(productData(product)));
 });
 
 router.post(
@@ -85,7 +92,7 @@ router.post(
       tx.create(nameRef(tenantId, name), { productId: id });
       tx.create(products(tenantId).doc(id), product);
     });
-    res.status(201).json(productData(product));
+    res.status(201).json(productSchema.parse(productData(product)));
   },
 );
 
@@ -106,7 +113,7 @@ router.patch(
         throw new CommandError(
           409,
           'Product cannot be edited at this version',
-          productData(current),
+          productSchema.parse(productData(current)),
         );
       const nameKey = (fields.name ?? current.name).toLowerCase();
       if (nameKey !== current.nameKey) {
@@ -124,7 +131,7 @@ router.patch(
       tx.set(ref, updated);
       return productData(updated);
     });
-    res.json({ product });
+    res.json(productSchema.parse(product));
   },
 );
 

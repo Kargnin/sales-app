@@ -13,6 +13,9 @@ import {
 import { CommandError } from '../db/errors.js';
 import {
   createShopSchema,
+  shopSchema,
+  shopQuerySchema,
+  shopListSchema,
   updateShopSchema,
   approveShopSchema,
   rejectShopSchema,
@@ -24,6 +27,7 @@ import {
   authenticate,
   authorize,
   tenantScope,
+  parseQuery,
   validate,
 } from '../middleware/index.js';
 import { notifyUser } from '../services/notification.service.js';
@@ -40,7 +44,7 @@ function visibleShop(shop: Shop | undefined, actor: AuthPayload) {
       (shop.archivedAt || shop.approvalStatus !== 'approved'))
   )
     throw new CommandError(404, 'Shop not found');
-  return shop;
+  return shopSchema.parse(shop);
 }
 
 async function editableShop(
@@ -114,6 +118,7 @@ function recordEvent(
 
 router.get('/', async (req, res) => {
   const { role, sub, tenantId } = req.user!;
+  const filters = parseQuery(shopQuerySchema, req);
   let query = shops(tenantId).orderBy('name');
   if (role !== 'admin') {
     query = query.where(
@@ -126,7 +131,7 @@ router.get('/', async (req, res) => {
       ),
     );
   }
-  res.json(await readList(query, req, 'shops'));
+  res.json(shopListSchema.parse(await readList(query, filters, 'shops')));
 });
 
 router.get('/:id', async (req, res) => {
@@ -178,7 +183,7 @@ router.post('/', validate(createShopSchema), async (req, res) => {
     }
     return created;
   });
-  res.status(201).json(shop);
+  res.status(201).json(shopSchema.parse(shop));
 });
 
 for (const action of ['approve', 'reject'] as const) {
@@ -213,7 +218,7 @@ for (const action of ['approve', 'reject'] as const) {
         });
         return updated;
       });
-      res.json(shop);
+      res.json(shopSchema.parse(shop));
     },
   );
 }
@@ -257,7 +262,7 @@ router.patch('/:id', validate(updateShopSchema), async (req, res) => {
     recordEvent(tx, updated, 'edited');
     return updated;
   });
-  res.json({ shop });
+  res.json(shopSchema.parse(shop));
 });
 
 export default router;
