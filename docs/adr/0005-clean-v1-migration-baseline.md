@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-09-03)
+Superseded on 17 December 2026 by [ADR 0006](./0006-firestore-and-provider-auth.md). The following records the September decision for historical context.
 
 ## Context
 

@@ -1,6 +1,8 @@
 # Product decision log
 
-Last updated: 3 September 2026
+Updated 17 December 2026
+
+> **Current architecture and signing policy.** Decisions DEC-038 through DEC-041 cover Cloud Firestore, Better Auth, PostHog and optional Documenso signing. They supersede conflicting parts of DEC-013, DEC-035 and DEC-037. Earlier implementation findings record the audit snapshot. See the [current status](./implementation-status.md) for delivery progress.
 
 This is the durable record of decisions made while reviewing the implementation audit. `CONTEXT.md` remains the concise domain glossary; this file records rationale, trade-offs, and effects on the implementation backlog.
 
@@ -12,9 +14,9 @@ This is the durable record of decisions made while reviewing the implementation 
 
 **Decision:** A User belongs to exactly one Tenant, and a User's email is globally unique across the platform.
 
-**Why:** Login, invitation, and password-reset lookup must resolve one unambiguous User. Supporting one person in several Tenants would require an explicit Account-and-Membership model rather than duplicated User rows.
+**Why:** Provider sign-in, invitation and account recovery must resolve one unambiguous User. Supporting one person in several Tenants would require an explicit Account-and-Membership model rather than duplicated User rows.
 
-**Consequence:** The database must enforce a unique normalized email, registration/invitation must reject an existing email safely, and authentication/password reset must not use ambiguous `findFirst(email)` behavior. A future multi-Tenant-person requirement would be a deliberate model migration.
+**Consequence:** Reserve the normalized verified email transactionally in Firestore. Resolve subsequent sign-ins by linked provider identity. Reject ambiguous, conflicting or unverified identities safely. A future multi-Tenant account would need an explicit membership model.
 
 **Recorded in:** `CONTEXT.md`, `FND-01`, `FND-05`, and risk `AUTH-01`.
 
@@ -122,9 +124,9 @@ This is the durable record of decisions made while reviewing the implementation 
 
 **Decision:** Offline operation is deferred. The initial release requires an acknowledged server connection to start or complete a Visit Session, register a Shop, and submit an Order.
 
-**Why:** Persisted drafts, dependency-aware mutation replay, media queues, conflict resolution, and offline overlap handling would materially expand the first release. Online-only behavior keeps the initial workflow simpler while core Admin and Salesman lifecycle rules stabilize.
+**Why:** Dependency-aware mutation replay, media queues, conflict resolution, and offline overlap handling would materially expand the first release. Online-only behavior keeps the initial workflow simpler while core Admin and Salesman lifecycle rules stabilize.
 
-**Consequence:** Remove the Field Sync Module from the initial Salesman critical path and place it in a future milestone. The app shows a connectivity-required state instead of pretending an operation succeeded. Temporary network failure must not erase valid credentials, but the initial release does not promise offline screens, drafts, or queued mutations.
+**Consequence:** Remove the Field Sync Module from the initial Salesman critical path and place it in a future milestone. The app shows a connectivity-required state instead of pretending an operation succeeded. Temporary network failure must not erase valid credentials, but the initial release does not promise offline operation or queued mutations. DEC-042 specifies the safe draft exception.
 
 **Recorded in:** `CONTEXT.md`, `FND-01`, `FND-03`, Salesman tasks, future task `FUT-01`, and offline risks.
 
@@ -158,7 +160,7 @@ This is the durable record of decisions made while reviewing the implementation 
 
 ### DEC-013 — Retailer signature capture is deferred
 
-**Status:** Deferred
+**Status:** Superseded by DEC-041 on 17 December 2026. The original decision follows for historical context.
 
 **Decision:** The initial release will not capture or store a Retailer signature. Retailer acceptance remains presumed at Order submission under `DEC-012`, including for Orders taken by phone.
 
@@ -438,15 +440,15 @@ Recording a Refund does not trigger a separate SMS, WhatsApp, push, or approval 
 
 **Decision:** Tenant signup atomically creates exactly one active Admin. “Business owner” is the Admin persona, not a separate Owner role. Every additional User created or invited in v1 is a Salesman. No normal product command may create or invite a second Admin, promote a Salesman to Admin, demote the Admin, deactivate or delete the sole Admin, or transfer the Tenant to another User.
 
-The Admin may invite/create and activate/deactivate Salesmen only. Admin signup requires a globally unique recovery email, and the account must verify it. Loss of Admin access is handled through a hardened password-reset and session-recovery flow, which is a production blocker for this model. Loss of both credentials and that verified channel fails closed; there is no self-service bypass that creates or promotes another Admin. Emergency recovery, multiple/delegated Admins, an explicit Owner hierarchy, and ownership transfer are deferred together to [`FUT-09`](../../future-enhancements.md#fut-09--multi-admin-and-tenant-ownership-transfer-discovery).
+The Admin may create, invite, activate and deactivate Salesmen only. DEC-039 requires a verified, globally unique provider email and recovery through the linked Google or Apple account. Losing access does not authorize another Admin. Emergency recovery, multiple Admins and ownership transfer are deferred to [FUT-09](../../future-enhancements.md#fut-09--multi-admin-and-tenant-ownership-transfer-discovery).
 
 **Why:** This is the smallest authority model that matches the singular business-owner persona, atomic Tenant/Admin signup, Salesman-only invitation behavior, and the existing `maxAdmins: 1` intent. It avoids introducing an Owner hierarchy or equal-Admin conflicts before there is evidence they are needed, and it prevents peer Admins from deactivating each other or leaving the Tenant with no administrator.
 
-**Consequence:** The server and database are authoritative: member-create and invitation inputs do not accept a role, and the server always derives `salesman`; direct or overposted `{ role: 'admin' }` requests are rejected. Structural database protection prevents a second Admin, while transactional mutation guards prevent the Tenant from reaching zero Admins under concurrent commands. The Team UI shows the sole Administrator separately as read-only identity information and presents management controls only for Salesmen. Client-hidden controls are usability, not authorization.
+**Consequence:** The server derives `salesman` for new members and rejects overposted role fields. Enforce the sole Admin identity in the Tenant's Firestore transaction, including concurrent changes. Show that identity separately as read-only in Team.
 
-The clean v1 baseline enforces the invariant from its first row; `DEC-037` excludes anomalous prototype data instead of importing or silently repairing it. Tests must cover direct endpoints, role overposting, sole-Admin mutation attempts, concurrent member/status operations, session recovery, and fresh invalid fixtures that attempt zero or multiple active Admins.
+Enforce this invariant from the first Tenant created under DEC-038. Tests must cover direct endpoints, role overposting, sole-Admin mutation attempts, concurrent member/status operations, session recovery, and fresh invalid fixtures that attempt zero or multiple active Admins.
 
-> **Existing implementation gap:** Signup creates an active Admin and invitations are Salesman-only, but direct employee creation still accepts and persists `role: admin` instead of rejecting the privilege field and deriving Salesman. PostgreSQL's `users_one_active_admin_per_tenant_idx` partial unique index now enforces at most one active Admin per Tenant, so a second active-Admin insert reaches a persistence error rather than a deliberate role-policy rejection. The index cannot enforce at least one active Admin; sole-Admin protection still depends on scattered route checks, and secure recovery remains incomplete. The clean baseline imports no prototype rows, so commands and fresh invalid fixtures—not an anomalous-data migration—must prove that zero/multiple active-Admin attempts fail closed.
+> **September audit:** Signup creates an active Admin and invitations are Salesman-only, but direct employee creation still accepts and persists `role: admin` instead of rejecting the privilege field and deriving Salesman. PostgreSQL's `users_one_active_admin_per_tenant_idx` partial unique index now enforces at most one active Admin per Tenant, so a second active-Admin insert reaches a persistence error rather than a deliberate role-policy rejection. The index cannot enforce at least one active Admin; sole-Admin protection still depends on scattered route checks, and secure recovery remains incomplete. The clean baseline imports no prototype rows, so commands and fresh invalid fixtures—not an anomalous-data migration—must prove that zero/multiple active-Admin attempts fail closed.
 
 **Recorded in:** `CONTEXT.md`, `PRODUCT.md`, `FND-01`, `FND-03`–`FND-05`, `ADM-09`, `ADM-14`, implementation status, route traceability, documentation staleness, risk `SEC-04`, and `FUT-09`.
 
@@ -500,7 +502,7 @@ Web must not show a map toggle, location picker, map preview, or tappable placeh
 
 ### DEC-035 — Neon-hosted PostgreSQL is the v1 primary datastore
 
-**Status:** Accepted
+**Status:** Superseded by DEC-038 on 17 December 2026. The original decision follows for historical context.
 
 **Decision:** PostgreSQL hosted on Neon is the v1 primary system of record for all Tenant and business data, and Drizzle ORM remains the schema/query layer. Neon is the managed hosting choice for PostgreSQL, not a separate database model. Firebase/Firestore is excluded as the primary domain datastore and as a second authoritative or dual-write store.
 
@@ -534,15 +536,15 @@ Purge eligibility and holds are server-derived and explicit. An idempotent appli
 
 **Why:** Active businesses need reliable commercial and financial history, but retaining identifiable people, raw photos, and precise movement evidence forever adds privacy and breach impact after their operational value has ended. One year after a Visit's final resolution supplies a simple evidence window, while review/dispute/legal holds prevent destroying material that is still needed. Immediate access revocation separates security from slower data minimization, and pseudonymous actor references preserve accountable history. A 30-day Tenant grace period protects against accidental closure without turning erasure into an indefinite soft delete.
 
-**Consequence:** Implement one Retention and Erasure Module rather than scattering deletes across routes. The PostgreSQL baseline needs terminal-offboarding and Tenant-closure states plus server-owned review-resolution, `purgeAfter`, hold, sealing, worker-claim/result, and minimal-receipt metadata. User/session authorization must fail immediately after deactivation, permanent offboarding, or the relevant closure boundary regardless of client state. Media storage must support object deletion and retry-safe receipts. Normal Shop/Product archive behavior never invokes this path, and normal business commands never hard-delete retained Orders, Payments, Refunds, or audit provenance. Deployment runbooks must publish and test the backup/PITR age-out schedule and restore-time purge replay.
+**Consequence:** Implement one Retention and Erasure Module rather than scattering deletes across routes. The Firestore model needs terminal-offboarding and Tenant-closure states plus server-owned review-resolution, `purgeAfter`, hold, sealing, worker-claim/result, and minimal-receipt metadata. User/session authorization must fail immediately after deactivation, permanent offboarding, or the relevant closure boundary regardless of client state. Media storage must support object deletion and retry-safe receipts. Normal Shop/Product archive behavior never invokes this path, and normal business commands never hard-delete retained Orders, Payments, Refunds, or audit provenance. Deployment runbooks must publish and test the backup/PITR age-out schedule and restore-time purge replay.
 
-> **Existing implementation gap:** The PostgreSQL port replaced the former broad cascade policy with restrictive business foreign keys, but current Shop and Product routes still expose hard-delete commands and there is no accepted archive/restore or governed erasure workflow (`server/src/routes/shops.routes.ts`; `server/src/routes/products.routes.ts`; `server/src/db/schema.ts`). Visit evidence stores only a photo URL and has no object-lifecycle coordination. No schema or service represents final-review retention eligibility, dispute/legal holds, permanent offboarding/pseudonymization, Tenant closure/grace/sealing, purge claims/receipts, or restore-time tombstone replay. Sessions are also not comprehensively revocable, and no bounded backup age-out schedule is documented.
+> **September audit:** The PostgreSQL port replaced the former broad cascade policy with restrictive business foreign keys, but current Shop and Product routes still expose hard-delete commands and there is no accepted archive/restore or governed erasure workflow (`server/src/routes/shops.routes.ts`; `server/src/routes/products.routes.ts`; `server/src/db/schema.ts`). Visit evidence stores only a photo URL and has no object-lifecycle coordination. No schema or service represents final-review retention eligibility, dispute/legal holds, permanent offboarding/pseudonymization, Tenant closure/grace/sealing, purge claims/receipts, or restore-time tombstone replay. Sessions are also not comprehensively revocable, and no bounded backup age-out schedule is documented.
 
 **Recorded in:** [`ADR 0004`](../../adr/0004-governed-retention-and-erasure.md), `PRODUCT.md`, `FND-01`, `FND-02`, `FND-05`–`FND-06`, `FND-08`, `ADM-01`, `ADM-09`, `ADM-12`, `ADM-14`, `REL-01`, implementation status, documentation staleness, the minimal v1 privacy contract, risk `DATA-05`, and the future-scope boundary.
 
 ### DEC-037 — V1 starts from a clean PostgreSQL baseline without prototype-data import
 
-**Status:** Accepted
+**Status:** Superseded by DEC-038 on 17 December 2026. The original decision follows for historical context.
 
 **Decision:** MySQL and local PostgreSQL prototype datasets are non-authoritative and are not imported into v1. Existing prototype databases are isolated and are not deleted automatically; cleanup requires a separate explicitly authorized operational action.
 
@@ -554,9 +556,39 @@ Before the first durable shared or production-like PostgreSQL database applies m
 
 **Recorded in:** [`ADR 0005`](../../adr/0005-clean-v1-migration-baseline.md), the [final implementation plan](./final-implementation-plan.md), `PRODUCT.md`, the minimal v1 data contract rollout, `FND-01`–`FND-02`, `ADM-14`, `REL-01`, implementation status, risks, and documentation staleness.
 
+### DEC-038 — Cloud Firestore is the only database
+
+**Accepted 17 December 2026.** The product owner selected Firebase for React Native. [ADR 0006](../../adr/0006-firestore-and-provider-auth.md) replaces DEC-035 and the SQL migration policy in DEC-037. Start from fresh documents, keep prototype data isolated and never introduce a second store or compatibility path.
+
+Use the Firebase SDK for authorized, bounded reads and Admin SDK transactions on the server for business commands. Require live permission checks and deny client writes. Cache scoped read results and prefetch likely next views, with invalidation on acknowledged writes and private-state clearing at logout or account change. DEC-010 still requires connectivity. The Firestore emulator runs the database and rules suite locally and in CI at FND-02. Validate deployed rules, indexes and hosted operation at REL-01.
+
+### DEC-039 — Better Auth manages Google and Apple sign-in
+
+**Accepted 17 December 2026.** Use Better Auth with its Expo integration, Google and Apple providers and a Firestore adapter for the mobile apps and supported Admin web flows. Recovery goes through the linked provider. Remove the app password, custom reset and independent refresh-token flows. Retain one globally unique verified email per User, one Tenant and the protected sole Admin under DEC-001 and DEC-031. Authenticate the provider account before binding an invitation to its intended recipient. Never grant access from a client-supplied email or role.
+
+The server may issue a Firebase custom token only to a live Better Auth session with active membership. Check that session's current validity, User, Tenant and access state for reads, including after logout, expiry, deactivation and closure. A Firebase token never confers independent membership or command authority. Test both paths under FND-04 and FND-05.
+
+### DEC-040 — PostHog provides analytics and crash reports
+
+**Accepted 17 December 2026.** Track a small allowlist of product events, outcomes and sanitized crash diagnostics. Exclude PII, commercial records, free text, credentials, raw URLs, tokens, photos, GPS and signed documents. Keep session replay off. Test actual outbound payloads and identity reset. A reporting failure cannot block a business action. Define the contract at FND-03, integrate during ADM-13, check the Salesman flow at SAL-09 and verify controlled hosted events and crash symbolication at REL-01.
+
+### DEC-041 — Shop owners can optionally sign with Documenso
+
+**Accepted 17 December 2026.** This supersedes DEC-013 for optional Documenso signing only. DEC-012 still grants presumed acceptance on acknowledged submission. Only an Admin for the Tenant or the Salesman Creator may initiate signing. An explicit request creates a separate manually shared signing link bound to the immutable, public-safe Order Summary. Collect a recipient email only for that action. Do not add it to Shop registration or trigger automatic delivery.
+
+No signature is required for an in-person or phone Order. Signing, declining, expiry, outage or no request has no effect on acceptance, cancellation timing, fulfilment, Holds, Visits, Payments or Refunds. Use authenticated provider results to show status. Limit metadata and provider access, exclude signing secrets from public responses and telemetry, and apply DEC-036 to linked data. The server owns requests and duplicate protection at ADM-06. Order detail exposes the optional action at ADM-08 and SAL-06. Verify hosted signing at REL-01.
+
+### DEC-042 — Preserve unfinished work for later online submission
+
+**Accepted 17 December 2026.** Keep DEC-010’s online acknowledgement requirement. Use stable resource IDs, server revisions and a submission ID reused for retries of the same intent. Separate private drafts, cached reads and server receipts. A cached view or draft never proves a write succeeded.
+
+Use the Firebase JavaScript SDK on Expo React Native and web with a bounded TanStack Query cache and prefetch scoped to the active User and Tenant. Keep the minimal mobile draft store independent of Firestore persistence. Assume no native background sync. On mobile, restore an unfinished Order’s Product IDs and quantities from app-private storage only for the same authorized account. Keep secrets, contact details, prices, photos, GPS and payment data out of drafts. Clear drafts on discard, acknowledgement, account change or sign-out. Revalidate current permissions, availability and prices before explicit submission. Resolve any uncertain prior outcome by submission ID before retrying.
+
+Offline queues, automatic replay, media sync and conflict resolution remain with FUT-01. The app never grants direct client writes to obtain offline behavior.
+
 ## Product-decision status
 
-All main product and architecture decisions identified by this audit are now resolved through `DEC-037`. No additional User decision is blocking the implementation sequence.
+The decisions through `DEC-042` define the current v1 scope. No additional User decision is blocking the implementation sequence.
 
 Non-major v1 details follow the smallest safe workflow by default. A more capable alternative is added to `docs/future-enhancements.md` when it introduces meaningful extra state, permissions, integrations, or exception handling; it is not brought back to the User as a design question unless it changes the core product or release boundary.
 

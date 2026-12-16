@@ -23,12 +23,13 @@
 
 ## Server and database
 
-- PostgreSQL 17 through Drizzle is authoritative. Use `DATABASE_URL` for runtime; production `MIGRATION_DATABASE_URL` must be direct/unpooled and use the distinct migration/admin role. See `server/.env.example`.
-- Generate, review, and commit migrations. Apply them with `npm run db:migrate`; never use `drizzle-kit push`.
-- `npm run db:seed --workspace=server` is destructive. Run it only against an explicitly disposable local/test database with `ALLOW_DESTRUCTIVE_SEED=true`; never against Neon.
+- Cloud Firestore is the only database. Use the Firebase SDK in React Native for scoped, rule-protected reads. The server uses the Admin SDK for transactional business writes. Deny direct client writes and require online acknowledgement. Never import, reset or delete prototype data.
+- Better Auth with Google and Apple owns identity and sessions. Only a live session with active membership may authorize a Firebase read session. Test both server authorization and Firestore Security Rules. Keep credentials and sensitive data out of logs and PostHog.
+- Commit rules, indexes and data changes for review. Run fixture creation and resets only against an isolated local emulator. Keep hosted credentials out of ordinary CI. See [ADR 0006](docs/adr/0006-firestore-and-provider-auth.md).
 
 ## Verification and Git
 
 - Run `npm run typecheck` and affected tests. Server changes also require `npm run build --workspace=server`; client bundle, routing, or configuration changes require `(cd client && npx expo export --platform android)`.
-- Database integration tests currently require `DATABASE_URL` before discovery; `FND-02` tracks the bootstrap fix. CI must never skip database tests.
+- Run `npm run test:emulator --workspace=server` for Firestore integration and rules checks. See [server setup](server/README.md). Required runs and CI must fail if the emulator or database tests are skipped.
+- Keep implementation, independent review and independent testing separate. Record the demo path, checks and remaining device or provider verification for each task.
 - Do not push directly to `main` or bypass hooks. Use a pull request with Client, Server, and Shared CI green.

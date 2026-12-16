@@ -6,7 +6,7 @@ Accepted (2026-09-03)
 
 ## Context
 
-The product needs durable Order and financial history while a business is operating, but Visit photos, precise GPS evidence, and User identity data create avoidable privacy exposure if retained forever. Erasure is irreversible and spans PostgreSQL rows, public tokens, object storage, and backups, so database cascades or a generic TTL cannot safely express the policy.
+The product needs durable Order and financial history while a business is operating, but Visit photos, precise GPS evidence, and User identity data create avoidable privacy exposure if retained forever. Erasure is irreversible and spans Firestore documents, linked provider records, public tokens, object storage and backups, so database cascades or a generic TTL cannot safely express the policy.
 
 ## Decision
 

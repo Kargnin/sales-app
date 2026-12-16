@@ -4,13 +4,14 @@
 
 ### Actors
 
-- **Admin** (Business Administrator): The Tenant's single active administrative User in v1, created with the Tenant. “Business owner” describes this persona, not a separate Owner role. The Admin has a required, globally unique, verified recovery email; the Admin works on laptops/desktop and tablet, manages Salesmen, approves Shops, and monitors Order operations.
+- **Admin** (Business Administrator): The Tenant's single active administrative User in v1, created with the Tenant. “Business owner” describes this persona, not a separate Owner role. The Admin uses a globally unique email verified through Google or Apple. The Admin works on laptops/desktop and tablet, manages Salesmen, approves Shops, and monitors Order operations.
 - **Salesman** (Field Salesman): A field worker visiting retail shops to collect soap orders. Uses a mid-to-low range Android phone in bright daylight; the initial release requires connectivity, with offline operation deferred.
 - **Retailer** (Shop Owner): A store owner who has no dedicated app account in the initial release and views Order Summaries, tracking, and cancellation options through a secure link manually shared by an Admin or the Order's Salesman Creator.
 
 ### Core Entities
 
 - **User**: An authenticated Admin or Salesman who belongs to exactly one Tenant. A User's email identity is unique across the platform. Every additional User created or invited after Tenant signup is a Salesman in v1.
+- **Sign-in session**: Better Auth identifies the User through Google or Apple. A Firebase read session depends on the same live session and active Tenant membership. Business actions always require server acknowledgement.
 - **Tenant**: A business organization (e.g., a soap manufacture/distribution company). All data is scoped to one Tenant. In v1, it has exactly one active Admin and zero or more Salesmen; the sole Admin cannot be deactivated, deleted, demoted, replaced, or transferred through a normal product workflow.
 - **Tenant Settings**: Admin-managed business policy that applies to one Tenant. Visit Session timeout defaults to 30 minutes and may be configured in whole minutes from 5 through 30 for newly started Sessions.
 - **Shop** (Outlet): A retail store identified in v1 by its name, primary phone, optional one-line address, and required Shop Reference Location. Its approval status is pending approval, approved, or rejected; a rejected Shop remains the same Shop and may be corrected and resubmitted.
@@ -51,6 +52,7 @@
 - **Order Summary**: A printable, shareable, non-statutory representation of an Order's immutable items and commercial total plus its current operational and payment/refund status. It is explicitly not a tax invoice, has no invoice number or tax fields, and does not replace any statutory document the business issues outside the app.
 - **Order Status Link**: A secure public link manually shared with the Retailer after Order submission to view the Order Summary, tracking, minimal Refund progress, and cancellation options while policy permits. It is not confirmation, proof of delivery, or a Refund action because Retailer acceptance is presumed at submission and Refunds are recorded internally.
 - **Manual Link Share**: A User-initiated sharing of an acknowledged Order's Status Link. An Admin may share any same-Tenant Order and a Salesman may share only an Order they created; the action creates no delivery or receipt status and does not change Order acceptance or the Retailer Cancellation Window.
+- **Optional Order signature**: After submission, the Admin or Salesman Creator may offer the shop owner a separate Documenso signing link for the immutable Order Summary. The Retailer can decline or take no action. The Order is already accepted and its cancellation window continues unchanged.
 
 ## Example Dialogue
 
@@ -66,7 +68,7 @@
 
 **Developer:** “Can the Admin invite another Admin or hand over the Tenant?”
 
-**Domain expert:** “Not in v1. Every additional member is a Salesman, and the sole Admin recovers access through the secure account-recovery flow. Multi-Admin roles and ownership transfer belong to [`FUT-09`](./docs/future-enhancements.md#fut-09--multi-admin-and-tenant-ownership-transfer-discovery).”
+**Domain expert:** “Not in v1. Every additional member is a Salesman, and the sole Admin recovers access through their Google or Apple account. Multi-Admin roles and ownership transfer belong to [`FUT-09`](./docs/future-enhancements.md#fut-09--multi-admin-and-tenant-ownership-transfer-discovery).”
 
 **Developer:** “Should the Retailer document be called an Invoice because it shows prices and totals?”
 
@@ -75,6 +77,10 @@
 **Developer:** “Does submitting an Order automatically message the Retailer?”
 
 **Domain expert:** “No. Submission starts the Order and cancellation clock; the Admin or Salesman Creator manually shares its Status Link afterward. Automatic delivery belongs to [`FUT-11`](./docs/future-enhancements.md#fut-11--automatic-retailer-link-delivery-discovery).”
+
+**Developer:** “Does the shop owner need to sign before the Order can proceed?”
+
+**Domain expert:** “No. Once the server accepts the Order, staff can fulfil it under the usual rules. Request a signature only if useful, including for phone Orders.”
 
 ## Design System
 

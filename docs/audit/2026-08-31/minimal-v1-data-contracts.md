@@ -30,7 +30,7 @@ One Product represents one sellable offering or pack. Its name must therefore be
 | `name`         | Required | Optional replacement | Trimmed text, 1–120 characters; control-only content is rejected.                                                                   |
 | `sellingPrice` | Required | Optional replacement | Positive base-10 decimal string with at most two fractional digits, from `0.01` through `9999999999.99`. JSON numbers are rejected. |
 
-The API canonicalizes `sellingPrice` to two fractional digits and persists it as `DECIMAL(12,2)` (or an exactly equivalent minor-unit integer). Application code must not parse, add, compare, or persist money using binary floating point. The initial release uses INR; currency is not chosen per Product. Supporting another operating currency requires an explicit Tenant-level currency decision rather than adding currency to individual Products.
+The API canonicalizes `sellingPrice` to two fractional digits and stores the value exactly as a canonical decimal string or integer paise in Firestore. Application code must not parse, add, compare, or persist money using binary floating point. The initial release uses INR; currency is not chosen per Product. Supporting another operating currency requires an explicit Tenant-level currency decision rather than adding currency to individual Products.
 
 ### Server-owned fields
 
@@ -178,7 +178,7 @@ Approval, rejection, resubmission, confirmation, archival, and restoration are n
 - Location evidence is append-only; only the current-location pointer changes.
 - Approval and archive histories are append-only. A current status is a projection of valid events, not permission to delete old events.
 - Product and Shop writes use `expectedVersion`; conflicts return `409` with the current representation.
-- All same-entity checks and writes occur in one transaction. Every foreign key must belong to the authenticated Tenant.
+- All same-entity checks and writes occur in one transaction. Check every referenced document belongs to the authenticated Tenant.
 
 ## Explicit field disposition
 
@@ -223,18 +223,16 @@ V1 has no arbitrary record-delete endpoint, record-by-record privacy centre, Ten
 8. A Product price change never changes an existing submitted Order line or total.
 9. Product or Shop archival never deletes or rewrites historical business records.
 10. Order acceptance and quantity are independent of stock or availability data.
-11. Normal routes and foreign-key cascades cannot bypass retention eligibility, hold, sealing, or purge-worker rules.
+11. Normal routes and document writes cannot bypass retention eligibility, hold, sealing, or purge-worker rules.
 12. Pseudonymization preserves opaque provenance but never preserves the former User's original email, phone, or display name in ordinary projections.
 
 ## Migration and rollout
 
-`DEC-035` and [`ADR 0003`](../../adr/0003-postgresql-on-neon.md) make Neon-hosted PostgreSQL the authoritative v1 target. `DEC-037` and [`ADR 0005`](../../adr/0005-clean-v1-migration-baseline.md) state that no MySQL or local PostgreSQL prototype dataset enters v1. The currently tracked prototype baseline therefore remains implementation scaffolding, not a data-compatibility promise.
+Under `DEC-038` and [ADR 0006](../../adr/0006-firestore-and-provider-auth.md), use Firestore with fresh documents only. Do not import, delete or modify prototype databases.
 
-1. Before any durable shared or production-like database applies migrations, rebuild the prototype `0000` migration as one reviewed baseline containing this accepted contract, exact money, lifecycle/history, trusted-location revisions, Holds, final-review retention, permanent-offboarding, Tenant-closure/sealing, worker-state, and minimal purge-receipt structures.
-2. Validate the baseline from an empty PostgreSQL database with fresh v1 seed data and test fixtures; do not carry legacy Product fields, coordinates, creator guesses, statuses, or binary-money artifacts into the accepted schema as migration inputs.
-3. Prove schema invariants, a clean migration application, and idempotent runner behavior before recording the first durable deployment boundary.
-4. After that boundary, never rewrite an applied migration. Use reviewed forward-only migrations for every change and preserve historical Order snapshots and lifecycle/financial records through their accepted commands.
-5. Keep old prototype databases isolated and untouched unless a separately authorized cleanup removes them. Any later import request requires its own scoped export, mapping, reconciliation, rollback, and verification plan.
+1. Commit rules, indexes and executable document contracts. The Admin SDK applies Tenant and lifecycle invariants in transactions. The React Native Firebase SDK reads only authorized projections. No direct client writes.
+2. Verify fresh fixtures, isolation, competing writes and retries in the local emulator and CI. Validate the deployed rules and indexes in a protected hosted environment before release.
+3. Review forward changes to durable documents and preserve submitted snapshots, history and retention obligations. Optional Documenso signing takes a recipient email only on request. It adds no required Shop, Product or Order input.
 
 ## Payload examples
 
@@ -265,4 +263,4 @@ V1 has no arbitrary record-delete endpoint, record-by-record privacy centre, Ten
 
 The second payload creates a pending, untrusted location revision. It becomes trusted only after a separate Admin confirmation of that exact revision.
 
-Accepted by the product owner on 1 September 2026. Later enrichment must follow `FUT-06`; changes to these v1 fields require an explicit contract revision rather than ad hoc additions.
+Product and Shop fields accepted on 1 September 2026. Storage and optional signing references updated on 17 December 2026. Later enrichment must follow `FUT-06`; changes to these v1 fields require an explicit contract revision rather than ad hoc additions.

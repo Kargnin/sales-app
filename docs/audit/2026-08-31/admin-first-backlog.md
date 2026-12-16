@@ -1,6 +1,6 @@
 # Admin-first implementation backlog
 
-Audit date: 31 August 2026
+Updated 17 December 2026 from the 31 August audit.
 
 This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. Completed decision checkboxes record accepted policy, `FND-02` is in progress, and all other unchecked active tasks are pending. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
 
@@ -13,7 +13,7 @@ This is the finalized task-level backlog. The [final v1 implementation plan](./f
 - Record domain decisions before encoding them in routes or screens.
 - Resolve non-major v1 details through the smallest safe workflow; place richer state, permissions, integrations, or exception handling in `docs/future-enhancements.md` unless it changes the core product or release boundary.
 - Escalate only decisions that change v1 scope, actor/Tenant authority, core lifecycle or money/retention semantics, an irreversible operation, or a material external commitment. Routine edge cases are implementation work, not product questions.
-- Keep the existing database integration tests and add focused regression tests for every P0/P1 correction.
+- Preserve database regression coverage in the Firestore emulator and add focused tests for real P0/P1 failures.
 
 ## Definition of done for every task
 
@@ -21,7 +21,8 @@ This is the finalized task-level backlog. The [final v1 implementation plan](./f
 - [ ] Server authorization and tenant/resource scoping are tested where data is read or mutated.
 - [ ] Client states include loading, empty, success, validation, recoverable error, and forbidden states as applicable.
 - [ ] Typecheck, affected unit/integration tests, and an appropriate end-to-end or manual acceptance path pass.
-- [ ] No new migration drift, duplicated wire type, hardcoded environment URL, or persisted local device URI is introduced.
+- [ ] No drift between deployed read policy, indexes and contracts, duplicated wire type, hardcoded environment URL or persisted local device URI is introduced.
+- [ ] Separate review and test agents verify the work independently. Record results and a reproducible demonstration path before moving to the next task.
 - [ ] `CONTEXT.md`, ADRs, API/feature documentation, and this backlog are updated when behavior or decisions change.
 - [ ] Accessibility labels, touch targets, contrast, keyboard behavior, and responsive layouts are checked for changed UI.
 
@@ -37,13 +38,13 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** None
 
-**Status:** Complete through `DEC-037`, including contributor-instruction correction and tracked stale-document cleanup.
+**Status:** Complete through `DEC-042`, including contributor-instruction correction and tracked stale-document cleanup.
 
 - [x] Make each User belong to exactly one Tenant and require email identity to be globally unique.
 - [x] Define rejected Shop correction: rejection requires a reason, retains the same Shop, and only explicit resubmission changes rejected to pending approval.
 - [x] Keep Shop archival separate from approval, prohibit normal hard deletion, retain all history, block new Visits/Orders, and let Admin restore the prior approval state without cancelling existing Orders.
 - [x] Treat successful Order submission as Retailer acceptance by default; do not add a Retailer confirmation state or action, and make the secure public link a summary/tracking/cancellation surface.
-- [x] Defer Retailer signature capture entirely from the initial release; do not add fields, media, skip reasons, review rules, or UI for it.
+- [x] Let the Admin or Salesman Creator optionally request a Documenso signature after submission. Acceptance and all other Order policies remain independent (`DEC-041`).
 - [x] Use a 24-hour maximum Retailer Cancellation Window: direct cancellation before fulfilment starts, an Admin-reviewed Cancellation Request after start but before dispatch, and no normal Retailer cancellation at/after dispatch or expiry.
 - [x] Atomically apply a Cancellation Hold when an eligible request is submitted; keep it valid beyond the 24-hour deadline, block all further fulfilment until Admin decides, then cancel on approval or resume the preserved state on rejection.
 - [x] Make Order review exception-only: direct phone and accepted-Visit Orders need no Admin approval; a `review_required` linked Visit creates a Visit Review Hold, the cancellation clock still starts, and Visit acceptance releases only that hold.
@@ -64,54 +65,45 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Produce only a printable/shareable non-statutory Order Summary in v1, label it “Not a tax invoice,” remove all tax inputs/modeling, issue statutory documents outside the app, and defer the complete tax/invoicing model to [`FUT-10`](../../future-enhancements.md#fut-10--statutory-invoicing-and-tax-model-discovery).
 - [x] Create the secure Order Status Link only after acknowledged Order submission and share it manually in v1: an Admin may share any same-Tenant Order, while a Salesman may share only an Order for which they are the immutable Creator. Sharing is repeatable, does not prove delivery or affect Order validity or the 24-hour cancellation clock, and automatic delivery remains deferred to [`FUT-11`](../../future-enhancements.md#fut-11--automatic-retailer-link-delivery-discovery).
 - [x] Exclude embedded interactive Admin web maps from v1 and its end-to-end acceptance while retaining native maps and the broader responsive Admin web workflows. Web Shops use list/search/detail, address and coordinate/trust/evidence presentation, an external Open in Maps action, and a non-map reference-location proposal path; remove every misleading web Map toggle, picker, and placeholder, and reconsider embedded maps only through [`FUT-12`](../../future-enhancements.md#fut-12--interactive-admin-web-map-discovery).
-- [x] Use PostgreSQL hosted on Neon as the v1 primary datastore, retain Drizzle ORM, exclude Firebase/Firestore as a primary or dual-write domain authority, and require a transaction-capable PostgreSQL connection for atomic domain commands (`DEC-035`; [`ADR 0003`](../../adr/0003-postgresql-on-neon.md)).
+- [x] Use Cloud Firestore as the only database. Use Firebase SDK reads within Security Rules and transactional Admin SDK business writes (`DEC-038`, [ADR 0006](../../adr/0006-firestore-and-provider-auth.md)).
+- [x] Use Better Auth with Google and Apple and a Firestore adapter. Authorize Firebase reads only for live sessions and active membership (`DEC-039`).
+- [x] Use PostHog for privacy-filtered analytics and crash reports (`DEC-040`).
 - [x] Adopt `DEC-036` and [`ADR 0004`](../../adr/0004-governed-retention-and-erasure.md): retain active-Tenant Order/Payment/Refund/minimal audit history; make raw Visit photo/precise GPS evidence purge-eligible one year after final resolution unless held; immediately revoke and then pseudonymize permanently offboarded Users; and erase eligible Tenant data after a 30-day closure grace while sealing only explicitly legally required records.
-- [x] Start v1 from one clean accepted-schema PostgreSQL baseline without importing prototype datasets; keep old databases isolated and untouched unless separately authorized for cleanup, and make migrations append-only after the first durable deployment (`DEC-037`; [`ADR 0005`](../../adr/0005-clean-v1-migration-baseline.md)).
+- [x] Begin with fresh Firestore documents. Leave all prototype datasets isolated and untouched.
 - [x] Retain failed verification as a review-required Visit Attempt; let Admin accept/reject it, distinguish manual acceptance from automatic GPS verification, retain failures/evidence, and keep associated Orders independent.
 - [x] Require live-camera photo for automatic verification, prohibit gallery/file evidence, and send missing/failed camera capture to Admin review without blocking the Visit Attempt.
 - [x] Model a Visit as an explicit Start/Complete Session and permit at most one active Session per Shop, completed with an Order or “Finish without Order.”
 - [x] Make Visit Session timeout an Admin-managed Tenant Setting enforced by the server with a hard maximum of 30 minutes.
 - [x] Default Visit Session timeout to 30 minutes, allow whole-minute values from 5 through 30, and apply setting changes only to newly started Sessions.
 - [x] Let Admin force-close with a required reason and notification; retain evidence, release the Shop, send late completion to review, and retain a valid late Order with flagged Visit linkage.
-- [x] Defer offline operation from the initial release; require acknowledged connectivity for Shop registration, Visit start/completion, and Order submission.
+- [x] Prepare for future sync with stable IDs, revisions, scoped read caching and safe local draft recovery under DEC-042. Require online acknowledgement for all business writes.
 - [x] Capture a trusted Shop coordinate with `High`/`Highest` at 30 m reported accuracy or better and take two precise current Visit readings at least 3 seconds apart. Automatically verify only when each reading is within 50 m, reports 30 m accuracy or better, is no more than 60 seconds old at evidence capture, and their centres are no more than 50 m apart. Send mocked, approximate, stale, inconsistent, missing, untrusted, or otherwise failed evidence to review.
 - [x] Do not assign Shops to Salesmen: retain the registering User as provenance only and let any active Salesman service any approved, non-archived Shop in the same Tenant.
 - [x] Consolidate project instructions and remove stale/superseded documents and legacy workflow metadata as recorded in [documentation staleness](./documentation-staleness.md), including the explicitly confirmed permanent deletion of the ignored Hermes record.
 
-**Acceptance:** all main product/architecture choices identified by the audit are resolved through `DEC-037`; accepted decisions and deliberately deferred capabilities live in the decision log, focused ADRs, current product documents, and `docs/future-enhancements.md`. Contributor instructions are aligned and tracked stale-document cleanup is complete.
+**Acceptance:** all main product/architecture choices identified by the audit are resolved through `DEC-042`; accepted decisions and deliberately deferred capabilities live in the decision log, focused ADRs, current product documents, and `docs/future-enhancements.md`. Contributor instructions are aligned and tracked stale-document cleanup is complete.
 
-## FND-02 — Finish the PostgreSQL persistence foundation
+## FND-02 — Establish the Firestore foundation
 
 **Priority:** P0
 
-**Dependencies:** completed `FND-01`; `DEC-035`–`DEC-037`, [`ADR 0003`](../../adr/0003-postgresql-on-neon.md), [`ADR 0004`](../../adr/0004-governed-retention-and-erasure.md), and [`ADR 0005`](../../adr/0005-clean-v1-migration-baseline.md)
+**Dependencies:** completed `FND-01`, [ADR 0006](../../adr/0006-firestore-and-provider-auth.md) and [minimal v1 contracts](./minimal-v1-data-contracts.md)
 
-**Status:** In progress
+**Status:** Local checks passed on 17 December 2026. CI pending.
 
-- [x] Remove the MySQL runtime, dialect, direct dependency, individual `DB_*` settings, and setup scripts; freeze new MySQL-specific domain work.
-- [x] Exclude MySQL and local PostgreSQL prototype datasets from v1 import. Keep old databases isolated and do not delete them automatically; destructive cleanup remains a separately authorized operation.
-- [x] Port the runtime and prototype schema/query path to PostgreSQL with Drizzle 0.44 and `pg`/`drizzle-orm/node-postgres`, without combining the engine port with a Drizzle major-version migration.
-- [x] Establish purpose-specific connection configuration: pooled `DATABASE_URL` for deployed runtime work and a production-required direct/unpooled `MIGRATION_DATABASE_URL` for migrations/admin work, with server-side URL ownership and a local-only fallback to one direct URL.
-- [x] Translate the existing prototype baseline to PostgreSQL-native UUIDs, timezone-aware timestamps, exact `numeric` money fields, named enums, foreign keys, and required indexes, including normalized global email and one-active-Admin constraints.
-- [ ] Complete transaction/concurrency hardening for atomic domain commands: centralize PostgreSQL SQLSTATE-to-domain-error mapping and test rollback, locking, timeout, pool exhaustion/recovery, and lifecycle races against the actual Neon connection mode. Do not route multi-record commands through a transport that cannot provide their required transaction.
-- [ ] Rebuild the pre-durability `0000` migration as the accepted clean v1 baseline. Include server-owned final-review resolution, `purgeAfter`, dispute/legal-hold, permanent-offboarding, Tenant-closing/grace, legal-seal expiry/review, worker claim/result, and minimal purge-receipt structures; retain restrictive business-history foreign keys. `FND-08` owns the runtime policy/worker behavior.
-- [ ] Add the archival fields and persistence constraints needed by Shop/Product lifecycle. `ADM-01` and `ADM-05` own the named archive/restore commands and routes; normal hard-delete routes must not remain available.
-- [x] Replace ignored/local migration artifacts, the ad-hoc migrator, separately installed MySQL triggers, and schema push with the generated, reviewed, tracked PostgreSQL baseline `server/drizzle/0000_postgresql_baseline.sql` plus its snapshot/journal.
-- [x] Pass `drizzle-kit check`, apply the committed baseline to a fresh PostgreSQL database, and prove reapplication is a clean no-op.
-- [x] Record that prototype transfer/upgrade tests are not v1 work because no prototype data is imported; fresh-baseline, fixture, invariant, and runner-idempotency tests remain mandatory.
-- [x] Replace the MySQL CI service with PostgreSQL 17, validate migration metadata, and apply committed migrations through the compiled runner before server integration tests.
-- [x] Port and pass the existing server database suite on PostgreSQL 17 (151/151), including the current foreign-key, uniqueness, money, and Tenant-scope coverage.
-- [ ] Add the missing transaction/concurrency tests for Admin cardinality, Visit Sessions, lifecycle changes, Payments, Refunds, and cancellation.
-- [ ] Add a minimal Neon smoke test for connection/TLS/migration compatibility without making ordinary CI depend on an external database.
-- [ ] Separate Express app construction from `listen()` so importing the app does not open a port.
-- [ ] Provide a deterministic, repository-owned way to provision/reset the PostgreSQL test database locally, separate each test database from the app listener, and keep contributor instructions aligned. CI provisioning is already deterministic.
-- [ ] Decouple the local database-availability probe from fatal runtime configuration: a missing/unreachable local `DATABASE_URL` must produce one actionable skip/recovery result while still running non-database suites; CI and explicitly required database runs must fail rather than skip.
-- [x] Guard the destructive seed so it runs only with explicit acknowledgement against a local database whose name is marked disposable; validate it successfully on a disposable PostgreSQL database.
-- [ ] Add server-process graceful shutdown that stops accepting work and closes the PostgreSQL pool on termination signals; cover repeated/partial shutdown safely.
+- [x] Replace SQL runtime, migrations, bootstrap, fixture and CI dependencies with one Cloud Firestore path. Keep fresh fixtures in an isolated emulator. Reject hosted targets for test resets. Preserve existing prototype data untouched.
+- [x] Separate Express application construction from listening and runtime validation. Importing the app must not bind a port. Fail on missing required runtime configuration and stop the listener and SDK resources cleanly on shutdown.
+- [x] Define Tenant-scoped document paths, exact money and server timestamps. Validate referenced records and enforce uniqueness inside Admin SDK transactions. Preserve Shop and Product archive state, location revisions, immutable snapshots and history in the persisted model. Lifecycle commands, live read policies and purge behavior remain with their named tasks.
+- [x] Commit default-deny Firestore rules, indexes for implemented queries and isolated emulator setup. Reject direct client writes, anonymous reads and reads of private documents. Do not expose unprotected collections while waiting for FND-04.
+- [x] Preserve relevant server regression coverage. Test transaction rollback and contention, Tenant isolation, identity and sole Admin invariants, overlapping Visit Sessions, lifecycle races and concurrent money movements against the implemented commands. Verify repeated transaction callbacks cannot duplicate business effects. ADM-06 owns the complete Order transition matrix.
+- [x] Run `npm run typecheck`, affected suites, `npm run build --workspace=server` and `npm run test:emulator --workspace=server`. Exercise the built server's start and shutdown.
+- [ ] Verify Client, Server and Shared pass in CI, including the emulator suite without hosted credentials. Missing database coverage must fail the required run.
 
-> **Implementation note — 3 September 2026:** The engine port and tracked prototype baseline are implemented. Runtime uses `pg` plus `drizzle-orm/node-postgres`; CI runs PostgreSQL 17 and committed migrations; Drizzle check, fresh migration, no-op reapplication, all 151 integration tests, and the guarded disposable-local seed passed. `DEC-037` closes retained-data handling. This task remains in progress for the clean accepted-v1 baseline, lifecycle/retention primitives, Neon validation, SQLSTATE, concurrency, deterministic-local-test, app/listener, and shutdown work above.
+**Local evidence.** 332 tests passed without skips. The 200 Firebase emulator tests passed twice, alongside 46 Shared and 86 Client tests. Typecheck, the server build, Android export, compiled server restart and health checks and a concurrent payment HTTP smoke test passed. The hosted default-deny probe returned HTTP 403. Full hosted checks remain at REL-01.
 
-**Acceptance:** before durable deployment, a clean PostgreSQL database reaches the accepted v1 schema through the reviewed baseline with no prototype import; after the recorded durability boundary, migrations are append-only. Transaction/concurrency tests pass locally and in CI; a Neon smoke path proves production compatibility; MySQL is no longer a runtime, CI, migration, or contributor-instruction dependency; and the server test suite imports the app without opening a listener or exiting during local availability detection.
+**Demo.** Follow the [server setup](../../../server/README.md) to run the emulator suite from empty. Check denied client writes and competing payments, then run `npm run test:compiled --workspace=server` after the server build to verify health and shutdown.
+
+**Acceptance:** An independent tester can start from empty, run the documented local emulator suite and demonstrate denied writes, isolation, atomic changes under contention and clean shutdown. The same database coverage passes in CI. No SQL service or prototype import is required. REL-01 owns the protected hosted smoke test.
 
 ## FND-03 — Establish authoritative transport contracts and client auth synchronization
 
@@ -119,6 +111,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`, `FND-02`
 
+- [ ] Preserve stable document IDs, server revisions and client submission IDs in shared contracts. Keep editable local drafts distinct from server receipts.
 - [ ] Define shared runtime schemas for requests, query parameters, success responses, pagination, and a standard error envelope.
 - [ ] Include trusted Shop location provenance/accuracy and Visit fix timestamps, `evidenceCapturedAt`, `ageAtCaptureMs`, `serverReceivedAt`, per-reading distance, inter-reading separation, permission/mock signals, photo provenance, policy version, and review reasons in the executable evidence contracts.
 - [ ] Normalize JSON dates and decimal/money representation explicitly.
@@ -128,13 +121,15 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Define the Admin-only Payment Correction contract with Payment ID, corrected effective amount, required reason, server-derived actor/time, immutable history, no-Refund eligibility, and recalculated projections; do not use paid/repaid booleans, rewrite financial records, or add post-Refund correction.
 - [ ] Remove role from every member-create/invitation input in v1; derive every post-signup member as Salesman, reject unknown/overposted privilege fields, and expose the sole Administrator separately from manageable Salesmen in response projections.
 - [ ] Define the Order Status Link contract: the server creates it only after acknowledged submission and returns an environment-correct `shareUrl` only from authorized Order creation/detail responses; generic lists omit the raw token, and no share-attempt, sent, delivered, read, or reminder state enters the v1 transport model.
-- [ ] Parse responses at the client boundary instead of relying on caller-provided generics.
-- [ ] Make terminal authentication failure atomically clear Zustand identity, secure token storage, user-scoped Query data, and sensitive drafts according to policy.
+- [ ] Validate API responses and Firebase SDK read projections at the client boundary. Separate private server records from authorized list and detail data.
+- [ ] Define Better Auth session states, private cache ownership and invalidation, and the optional Documenso request and status contracts. Accept recipient email only for explicit signing requests.
+- [ ] Define the PostHog event allowlist and sanitization tests under DEC-040. Exclude sensitive data from analytics and error metadata.
+- [ ] Clear Zustand identity, local credentials, Firebase sessions and subscriptions, private caches and sensitive drafts on logout, account change or terminal authentication failure.
 - [ ] Distinguish network/transient failures from invalid credentials; never delete valid credentials merely because `/me` is unreachable, and show a connectivity-required state instead.
-- [ ] Revalidate `docs/onboarding-gotchas.md` against the implemented shared contracts, forms, navigation guards, and PostgreSQL setup; remove superseded recipes, date the result, and retain only reproducible current lessons.
+- [ ] Revalidate `docs/onboarding-gotchas.md` against the implemented shared contracts, forms, navigation guards, and Firestore setup; remove superseded recipes, date the result, and retain only reproducible current lessons.
 - [ ] Add contract/error/auth-state regression tests.
 
-**Acceptance:** client and server consume the same executable wire schemas; field errors survive the API boundary; a network failure does not become a logout or false success; invalid refresh clears all authenticated state once.
+**Acceptance:** client and server consume the same executable wire schemas; field errors survive the API boundary; a network failure does not become a logout or false success; an invalid session clears all authenticated state once.
 
 ## FND-04 — Implement consistent authorization and role-safe route guards
 
@@ -142,11 +137,12 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`–`FND-03`
 
+- [ ] Match Firestore read rules to the server policy. Authorize only the required projection for a live session with active Tenant membership. Test anonymous, stale, revoked, wrong-role, cross-Tenant and overly broad queries. Deny all direct writes.
 - [ ] Define granular permissions and resource policies for current roles, Shop lifecycle actions, Team administration, Products, Visits, Orders, Payments, Refunds, Payment Corrections, and Notifications.
 - [ ] Add a granular `orders:share` permission and enforce the resource policy on the server: Admin may share any Order in their Tenant; Salesman may share only an Order whose immutable Creator is that User; access to record a Refund on another Order never grants sharing authority. Treat client-side button visibility as UX only.
 - [ ] Enforce `DEC-031` at the server/database boundary: Tenant signup is the only Admin-creation path, Team commands manage Salesmen only, and no route can create/promote a second Admin or deactivate/delete/demote the sole Admin.
 - [ ] Deny submitted-Order content mutation for every role and public session; cancellation, fulfilment, Hold, Payment, Refund, and Payment Correction permissions remain named policies rather than generic Order-update authority.
-- [ ] Deepen or replace the shallow `tenantScope` middleware with an access context and tenant/resource-aware data interface.
+- [ ] Require Tenant and resource authorization on all Admin SDK access. Limit Documenso requests to the same Admin or Salesman Creator policy used for manual link sharing.
 - [ ] Add cross-tenant, inactive-user, creator-provenance, lifecycle-status, and role regression tests for every protected route family.
 - [ ] Add an Admin route-group guard that blocks rendering and queries until authentication/permissions resolve.
 - [ ] Add explicit loading and unauthorized states and remove Salesman-to-Admin menu mappings.
@@ -154,24 +150,19 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Acceptance:** unauthorized content cannot mount or query during hydration; server tests prove role plus tenant/resource enforcement; navigation is derived from permissions, not scattered role string checks.
 
-## FND-05 — Harden sessions, invitations, password reset, and identity
+## FND-05 — Integrate Better Auth, Google and Apple
 
 **Priority:** P0
 
-**Dependencies:** `FND-01`, `FND-02`, `FND-03`
+**Dependencies:** `FND-01`–`FND-04`
 
-- [ ] Enforce the chosen email identity rule at the database and query layer.
-- [ ] Require the sole Admin to establish and verify a globally unique recovery email; do not treat an unverified address as a usable recovery channel.
-- [ ] Encode exactly one protected active Admin per Tenant in the clean v1 schema and signup/member commands. Prototype anomalies are not imported; fresh invalid fixtures must fail rather than being silently repaired.
-- [ ] Check token version during refresh; add rotating/revocable refresh sessions and reuse detection.
-- [ ] Add server logout/revoke and a full password-reset request/consume lifecycle with hashed expiring tokens, atomic single use, and session revocation after success; treat successful sole-Admin recovery as a production requirement rather than relying on another Admin.
-- [ ] Make reset requests enumeration-safe and rate-limited; deliver links through an environment-aware Adapter and complete the unauthenticated reset UI.
-- [ ] Replace stateless reusable invites with persisted, hashed, expiring, atomically consumed invitation records.
-- [ ] Support revoke/resend and environment-configured universal/deep links.
-- [ ] Apply shared request validation and tenant plan/member limits.
-- [ ] Add tests for consumed, expired, revoked, replayed, wrong-tenant, inactive-user, password-change, reset enumeration/rate limits, and refresh-reuse cases.
+- [ ] Use Better Auth with Expo, Google, Apple and a Firestore adapter. Configure valid app and web callbacks for each environment. Handle provider cancellation and connection failure with a clear retry path. Remove app passwords, password reset and homegrown authentication tokens.
+- [ ] Resolve a verified provider identity. Reserve the normalized globally unique email and enforce one Tenant per User. Create the Tenant and sole Admin atomically. Reject ambiguous identity, unverified signup, duplicate membership and arbitrary role fields.
+- [ ] Bind Salesman-only invitations to the intended verified recipient. Use hashed, expiring, revocable, atomically single-use tokens with resend, plan limits and correct deep links. Directly created members also need verified sign-in before receiving access.
+- [ ] Exchange a live Better Auth session with active membership for a Firebase custom token on the server. Bind read access to the same session, User and Tenant. A cached or renewed Firebase token cannot outlive that authorization. Invalidate both access paths on sign-out, session expiry, deactivation or closure. Allow only the designated closure recovery actions in the grace period.
+- [ ] Integrate authorized reads through the Firebase SDK in React Native. Test provider callbacks, repeated sign-in, protected Admin recovery via provider, invitation replay, wrong recipient, revocation and account switching. Use controlled provider responses in CI and verify configured providers at REL-01.
 
-**Acceptance:** the same invitation cannot register twice; old refresh credentials cannot mint sessions after revocation/version changes; the sole Admin can complete recovery through the verified channel without changing Tenant identity or Admin cardinality; loss of that channel has no privilege-creating bypass; direct, overposted, and concurrent attempts to create zero/multiple active Admins fail closed; and no UI emits localhost links outside local development.
+**Acceptance:** Provider reauthentication returns the same identity and Tenant. An invitation creates at most one Salesman. An inactive or revoked session can neither access protected Firestore data nor execute commands. No parallel credentials or Admin replacement path exists.
 
 ## FND-06 — Build durable Visit-evidence media infrastructure
 
@@ -195,8 +186,9 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 - [ ] Validate and cap page/limit, define stable sort/cursor behavior, and return pagination metadata.
 - [ ] Add server-side search/status/date filters needed by Admin Shops, Products, Orders, Visits, Team, and Notifications.
-- [ ] Add idempotency keys to create/payment/refund/lifecycle commands that can be retried or double-tapped.
-- [ ] Add duplicate-request and boundary tests.
+- [ ] Reuse the submission ID for retries of the same create, payment, refund or lifecycle command. Reject reuse with changed intent. Reconcile unknown outcomes before a retry.
+- [ ] Use a bounded TanStack Query cache per User and Tenant. Prefetch likely next views with the Firebase JavaScript SDK only after authorization. Do not assume native Firestore persistence. Invalidate on writes, revalidate on reconnect, and clear subscriptions and private data on identity changes. Never queue writes offline.
+- [ ] Test duplicate requests, cursor boundaries, cache isolation, stale data and account switching.
 
 **Acceptance:** no primary list requires loading a whole tenant dataset; repeating an acknowledged mutation with the same key does not duplicate business effects.
 
@@ -212,7 +204,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Derive raw Visit photo/precise-GPS `purgeAfter` from final automatic/Admin review resolution plus one year. Recheck open review, dispute, and explicit legal hold at execution and retain only the accepted non-reconstructive evidence summary after purge.
 - [ ] Keep reversible Salesman deactivation separate from terminal permanent offboarding. On either state, deny access and revoke sessions immediately; on permanent offboarding, also revoke invitations/credentials and pseudonymize personal identity while preserving opaque provenance. Never offer permanent offboarding for the sole Admin of an active Tenant.
 - [ ] Implement Tenant closure as one guarded Admin command with a restricted 30-day grace/cancel path, followed by final access/token revocation, User pseudonymization, and coordinated erasure. Seal only records carrying an explicit applicable legal category/basis and retention end/review date, outside normal product/API access.
-- [ ] Run a bounded, concurrency-safe, idempotent worker that claims eligible work, rechecks holds, coordinates PostgreSQL redaction/deletion, public-token revocation and object deletion, retries partial failures, and records a minimal receipt without deleted personal/evidence data.
+- [ ] Run a bounded, concurrency-safe, idempotent worker that claims eligible work, rechecks holds, coordinates Firestore redaction/deletion and provider record cleanup, public-token revocation and object deletion, retries partial failures, and records a minimal receipt without deleted personal/evidence data.
 - [ ] Define a bounded backup/PITR age-out schedule in the production runbook. Keep completed purge/tombstone records long enough to reapply them before any restored backup can serve data.
 - [ ] Add clock-controlled tests for the one-year and 30-day boundaries, review/hold/purge races, duplicate worker runs, partial object-store failure, cross-Tenant/role bypass, temporary reactivation versus terminal offboarding, closure cancellation, legal-seal expiry, and restore replay.
 
@@ -247,7 +239,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Apply the accepted rejection effects to open Orders through the Order Lifecycle interface.
 - [ ] Replace hard delete with archive/soft-delete and preserve Visits, Orders, Payments, and audit history; only the governed `FND-08` path may later redact or erase data under `DEC-036`.
 - [ ] Store archival separately from approval; exclude Archived Shops from new Visit/Order selection, keep existing Orders independent, and restore the prior approval state.
-- [ ] Write typed domain/outbox events in the same PostgreSQL transaction as the Shop change, then deliver Notification projections through an idempotent bounded dispatcher.
+- [ ] Write typed domain/outbox events in the same Firestore transaction as the Shop change, then deliver Notification projections through an idempotent bounded dispatcher.
 - [ ] Add lifecycle, concurrency, tenant, history-retention, and bypass regression tests.
 
 **Acceptance:** there is exactly one server path for each Shop transition; generic edit cannot change lifecycle state; archiving never erases historical transactions or cancels existing Orders; restore makes the Shop available under its prior approval state.
@@ -290,7 +282,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 - [ ] Implement the accepted [minimal v1 Shop contract](./minimal-v1-data-contracts.md#shop-v1): name, normalized primary phone, nullable one-line address, and mandatory complete reference-location proposal; remove or hide every unaccepted prototype field.
 - [ ] Persist the optional one-line address without flattening or inventing city/state/PIN fields; keep it distinct from location evidence.
-- [ ] Require a valid coordinate proposal for every new Shop; preserve missing coordinates only for flagged legacy remediation, remove Mumbai fallbacks, and model permission denied, unavailable GPS, manual pin, and explicit retry.
+- [ ] Require a valid coordinate proposal for every new Shop; never fabricate coordinates. Model permission denied, unavailable GPS, manual pin, and explicit retry.
 - [ ] Replace Expo `Location.Accuracy.Balanced` with `High`/`Highest`; capture and retain source/reported accuracy instead of treating the requested tier as proof. See [Expo SDK 56 Location](https://docs.expo.dev/versions/v56.0.0/sdk/location/).
 - [ ] Normalize primary phone to E.164 and validate the complete location union, coordinate range, reported accuracy, fix time, permission precision, mocked signal, and source. Keep manual/geocoded proposals untrusted; derive trust only after Admin confirmation of qualifying evidence at 30 m accuracy or better.
 - [ ] Store location proposals as immutable Revisions, reset trust on replacement, and make historical Visits retain the exact Revision used for verification.
@@ -347,6 +339,8 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Create the Cancellation Request and independent Cancellation Hold atomically; block every fulfilment transition while held, keep timely requests actionable after expiry, and implement reason-required idempotent Admin approval/rejection without clearing unrelated holds.
 - [ ] Apply the same cancellation-independent Refund model to Retailer direct cancellation, approved Cancellation Requests, Visit-review cancellation, and direct Admin Cancellation; do not auto-refund or introduce inventory side effects.
 - [ ] Add idempotency, typed domain events, a minimal public DTO, secure token lifecycle, and presumed-acceptance summary/tracking/cancellation semantics without a confirm action. Create the Order Status Link only after acknowledged submission, derive its environment-correct `shareUrl` on authorized creation/detail reads, and omit the raw token from generic Order lists and logs.
+- [ ] Provide a separate idempotent Documenso signing request for an acknowledged Order, limited to its Tenant Admin or Salesman Creator. Bind it to that Order's immutable, non-statutory summary. Keep the signing link and recipient email out of lists, Retailer status responses, logs and analytics. Use authenticated provider results for status. No automatic email or signing dependency during Order creation.
+- [ ] Test unauthorized requests, duplicate requests, declined or expired signatures, failed provider calls and repeated status updates. Verify signing never changes the Order, Holds, money or cancellation clock.
 - [ ] Add state-machine, submitted-content immutability, no-partial-cancellation, double-payment, post-cancellation Payment rejection, pre-Refund Payment Correction/history/recalculation, Correction-versus-first-Refund race, post-Refund correction rejection, partial/double/over-limit Refund, Payment/Refund race, retry, cross-tenant, public Refund redaction, provenance, cancellation, hold-composition, 23:59 request/late-review, dispatch-race, Visit-rejection handoff, Order release/cancel, rejection-resume, inventory-independence, and no-tax-contract tests.
 
 **Acceptance:** invalid transitions are impossible; concurrent or repeated Payment/Refund/Correction commands cannot overpay, accept a Refund above the then-current refundable balance, corrupt totals, or duplicate a ledger entry; the first Refund closes every correction path; cancellation immediately exposes any repayment due without rewriting collection history; Order capture remains independent of the legacy Product stock field; public responses contain only approved fields.
@@ -369,6 +363,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Add the Order Review Hold queue with linked Visit rejection evidence and explicit reason-required release/cancel actions.
 - [ ] Add a bounded Cancellation Request queue/detail action with prior fulfilment state, hold visibility, reason-required approve/reject actions, audit history, notification, and conflict feedback.
 - [ ] Replace all `/orders/new` dead links with the real flow and preserve draft/navigation intent.
+- [ ] Restore only Product IDs and quantities for the same authorized User and Tenant from app-private mobile storage. Label the draft as unsent. Recheck Shop, Products and prices before explicit submission. Clear on discard, acknowledgement, account change or logout. Test restart and interrupted requests.
 - [ ] Handle price changes and duplicate submission without losing the draft; do not show stock conflicts or availability promises.
 
 **Acceptance:** Admin can create, find, view, and validly advance an Order end to end; every CTA is permission/state-correct; stale-price and retry cases have deliberate UX.
@@ -386,7 +381,8 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Keep Refund follow-up on the normal Order list/detail through status indicators and filters; do not build a separate Refund entity screen, approval/reconciliation action, or queue, and never hide the original Payment history.
 - [ ] Before the first Refund, let Admin select a Payment, enter its corrected effective amount including zero plus a mandatory reason, and review original/effective values and immutable Correction history; hide the action permanently after the first Refund and never present a Correction as money returned.
 - [ ] Generate the authenticated Admin preview/print/share controls for a stable Order Summary built from immutable item snapshots and public-safe current statuses; use the Order reference only, display “Not a tax invoice,” and include no invoice numbering or tax field. `RET-02` owns the public Retailer page.
-- [ ] After acknowledged submission, let Admin repeatedly copy or share the server-provided Order Status `shareUrl` for any same-Tenant Order through the device share sheet or a web copy/share fallback. Do not claim or store sent/delivered/read proof, share-attempt audit, reminders, provider state, or retries, and do not make sharing gate Order validity or move, pause, or restart the 24-hour cancellation clock.
+- [ ] After acknowledged submission, let Admin repeatedly copy or share the server-provided Order Status `shareUrl` for any same-Tenant Order through the mobile share sheet or explicit web copy control. Do not claim or store sent/delivered/read proof, share-attempt audit, reminders, provider state, or retries, and do not make sharing gate Order validity or move, pause, or restart the 24-hour cancellation clock.
+- [ ] Offer an optional “Request signature” action on the acknowledged Order. Ask for recipient email only for that action, explain its use, and let the Admin share the separate Documenso link manually. Display request progress, outcome and retry without changing the Order or requiring a signature.
 
 **Acceptance:** Admin can record and inspect partial/full Payments and Refunds directly; before the first Refund, Correct Payment preserves immutable history, recalculates every affected projection, and reports stale races; after the first Refund, no Payment/Refund correction action exists. Payment/Refund statuses and filters remain correct without a reconciliation workflow; Order Summary values match the authoritative Order, it is visibly non-statutory, and the shared link contains neither internal nor tax/invoice data. Manual sharing is available only after acknowledgement, is repeatable, records no delivery claim, and leaves Order validity and cancellation timing unchanged.
 
@@ -401,7 +397,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Implement Salesman invite, resend, revoke, copy/share, expired/consumed feedback, and plan-limit handling; remove Admin role selectors and Admin invite/create affordances.
 - [ ] Add reversible Salesman activate/deactivate/edit controls plus a separately confirmed irreversible permanent-offboarding action. Both revoke access immediately; only permanent offboarding pseudonymizes personal details and it never applies to the sole Admin of an active Tenant.
 - [ ] Replace console-only failure paths with inline/toast recovery.
-- [ ] Keep direct Salesman creation and invitation as separate allowed paths, but make both enforce server-derived `salesman`, same-Tenant membership, plan limits, and safe credential setup; explicitly reject `{ role: 'admin' }` and other privilege overposting.
+- [ ] Keep direct Salesman creation and invitation as separate allowed paths, but make both enforce server-derived `salesman`, same-Tenant membership, plan limits, and verified provider sign-in; explicitly reject `{ role: 'admin' }` and other privilege overposting.
 
 **Acceptance:** the sole Admin can manage the complete Salesman lifecycle safely but cannot mutate Admin cardinality; every link is environment-correct and single-use; inactive Salesmen immediately lose access; reversible deactivation retains reactivation, terminal offboarding preserves only opaque provenance, and direct/concurrent privilege/cardinality bypasses fail server-side.
 
@@ -443,7 +439,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 **Dependencies:** `FND-02`–`FND-05`, `FND-08`
 
 - [ ] Replace the More placeholder with only supported destinations.
-- [ ] Build profile edit/password/session management and useful tenant settings.
+- [ ] Build profile editing, linked provider and session management and useful tenant settings.
 - [ ] Add a typed one-row-per-Tenant Settings model/API and Admin form for `visitSessionTimeoutMinutes`, defaulting to 30 and enforcing whole-minute values from 5 through 30 server-side.
 - [ ] Link only to configured support/legal/about destinations; otherwise remove their menu entries rather than creating placeholder subsystems.
 - [ ] Keep actor/Tenant-aware audit events in the relevant entity timelines and server projections; do not build a separate generic audit-viewer screen in v1.
@@ -461,6 +457,8 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Design explicit phone, tablet, and desktop layouts for Admin-dense screens.
 - [ ] Use virtualized lists and render only active expensive views.
 - [ ] Audit keyboard/focus, screen-reader labels, touch targets, contrast, reduced motion, text scaling, validation announcement, and bright-light readability.
+- [ ] Integrate PostHog analytics and crash reports using the DEC-040 allowlist. Check outbound analytics and crash payloads for sensitive data, prevent session replay, reset on sign-out and verify reporting outages do not delay or break the app.
+- [ ] Measure cold and warm navigation, prefetch behavior and private-data cleanup under slow connections and User changes.
 - [ ] Profile native list/map/detail transitions and web list/detail transitions with large Tenant datasets on representative devices; do not load an embedded map on web.
 
 **Acceptance:** supported breakpoints and accessibility checks are documented and pass; large lists and native maps do not show avoidable jank or memory pressure; responsive Admin web workflows do not depend on an embedded map.
@@ -471,19 +469,20 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-02`–`FND-08`; `ADM-00`–`ADM-13`
 
-- [ ] Run a clean migration and the full shared/server/client suite with the real test database.
-- [ ] Add end-to-end paths for signup/login/Admin recovery, Shop create/edit/approve/reject/archive, Product CRUD, Order create/transition/payment/refund/pre-Refund correction, Salesman invite/deactivate, Visit review, Notifications, and logout/session expiry.
+- [ ] Run the full shared, server and client suites with a fresh Firestore emulator. Require the integration and rules tests to run.
+- [ ] Add end-to-end paths for Google and Apple sign-in, signup and provider recovery, Shop create/edit/approve/reject/archive, Product CRUD, Order create/transition/payment/refund/pre-Refund correction, Salesman invite/deactivate, Visit review, Notifications, and logout/session expiry.
 - [ ] Test manual Order Status Link sharing after acknowledgement: Admin same-Tenant access, Salesman Creator-only access, denial for non-Creator and cross-Tenant callers, repeatable share/copy, environment-correct URLs, raw-token absence from generic lists, and no provider/delivery state or effect on Order validity and the cancellation clock.
 - [ ] Test sole-Admin protections through direct requests, `{ role: 'admin' }` overposting, concurrent member/status actions, and fresh invalid fixtures that attempt zero or multiple active Admins.
 - [ ] Keep embedded Admin web maps outside the v1 end-to-end acceptance matrix. Cover web Shop list/search/detail, reference-location proposal and evidence presentation, external Open in Maps, and the absence of Map toggles/pickers/placeholders; retain appropriate native map workflow coverage separately.
 - [ ] Test forbidden/cross-tenant, duplicate tap, network error, stale data, media failure, empty tenant, and concurrent lifecycle cases.
-- [ ] Prove the clean accepted-v1 baseline from empty on disposable PostgreSQL, confirm there is no prototype import path, and run the full PostgreSQL transaction/concurrency suite; run only a protected minimal Neon compatibility smoke and keep ordinary E2E independent of external Neon availability.
+- [ ] Test server and Firestore SDK authorization independently, including replay of a previously valid Firebase credential after Better Auth logout, expiration, deactivation or closure. Test the full transaction and concurrency suite.
+- [ ] Test optional signing and interrupted or declined requests independently of Order creation. Verify PostHog analytics and crash redaction and sign-out cleanup. Keep hosted validation at REL-01.
 - [ ] Test `DEC-036` boundaries with controlled time: immediate access revocation, reversible deactivation versus permanent pseudonymization, one-year Visit evidence eligibility, review/dispute/legal-hold blocking, 30-day closure cancellation/finality, duplicate/partial purge retries, sealed-record exclusion, and restore-time purge replay.
-- [ ] Confirm no MySQL runtime, migration, CI, test-helper, seed/reset, or contributor-instruction dependency remains.
+- [ ] Confirm there is a single Firestore data path and no prototype import, secondary database or compatibility dependency.
 - [ ] Remove or feature-flag every incomplete production entry point.
 - [ ] Update current-status docs and archive the dated audit/backlog snapshot when superseded.
 
-**Acceptance:** a release candidate passes the agreed Admin acceptance matrix without relying on mock data, missing routes, local-only media, skipped database tests, MySQL, or an always-available external Neon service.
+**Acceptance:** a release candidate passes the agreed Admin acceptance matrix without relying on mock data, missing routes, local-only media, skipped database tests or hosted credentials in ordinary CI.
 
 ---
 
@@ -581,8 +580,10 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] When linked to a Visit, create the Order and complete the Visit as one transactional/idempotent workflow command, or use an equally explicit server-owned transition.
 - [ ] Let a Salesman record a Payment from Order detail using the same outstanding-balance default and maximum, Paid in Full action, editable smaller partial amount, and immediate three-state status as Admin; never present it as awaiting Admin reconciliation.
 - [ ] Let a Salesman record an actual Refund on any same-Tenant Cancelled Order from the same Order detail, default and cap it at the current refundable balance, allow a smaller positive amount or Refund in Full, and count it immediately without Admin approval or reconciliation; do not grant cancellation or Payment Correction authority.
+- [ ] Reuse ADM-07 mobile draft recovery and online revalidation. Never persist Visit evidence in an Order draft or replay submission on reconnect.
 - [ ] Handle price conflicts, duplicate retries, and partial failure without false success.
 - [ ] Show the server acknowledgement/receipt and enable repeatable copy/share of its server-provided Order Status `shareUrl` only afterward and only when the signed-in Salesman is the immutable Order Creator. Do not infer sharing rights from Refund access, claim delivery, or change Order validity or cancellation timing when the link is shared or never shared.
+- [ ] Let the Salesman Creator optionally request a Documenso signature from Order detail and share the separate link manually. Reuse the Admin signing behavior and authorization. A declined or failed request must leave the acknowledged Order intact.
 
 **Acceptance:** a connected Salesman can place a valid direct phone Order or complete a Visit-linked Order without duplicate Orders or false success, regardless of the legacy Product stock field. The Creator can manually share the acknowledged Order; another Salesman cannot, and no sharing result is represented as provider delivery proof.
 
@@ -610,7 +611,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 - [ ] Build Salesman database inbox/unread state and typed deep links. Keep push delivery deferred; v1 does not add provider registration or retry state.
 - [ ] Add role-meaningful dashboard metrics and actionable cards.
-- [ ] Add profile/password/session settings and remove unsupported help/support destinations instead of shipping placeholders.
+- [ ] Add profile, linked provider and session settings and remove unsupported help/support destinations instead of shipping placeholders.
 - [ ] Make session and network-error behavior safe and recoverable without promising offline operation.
 
 **Acceptance:** all Salesman top-level navigation destinations are real, permission-correct, and clearly require connectivity where they mutate or refresh data.
@@ -624,6 +625,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Test on representative low-end Android hardware in bright outdoor conditions.
 - [ ] Cover precise versus approximate permission; trusted versus geocoded/manual/legacy Shop coordinates; 50 m distance, 30 m reported-accuracy, 60 s age-at-capture, 3 s sampling, and 50 m inter-reading boundaries; mocked/inconsistent readings; camera/media failure; duplicate taps; clock skew; slow upload; Session expiry/force-close; transient network interruption; logout; and overlapping Visit prevention.
 - [ ] Verify on Android that an acknowledged Order's Creator can repeatedly share/copy its environment-correct link, another Salesman cannot, and opening or not sharing the link has no effect on validity or the cancellation clock.
+- [ ] Check optional Documenso signing, creator-only access, warm list/detail performance, logout cache cleanup and that no Retailer, Visit, signing or location data reaches PostHog.
 - [ ] Run cross-role flow: Salesman registers Shop → Admin approves → Salesman checks in/places Order → Admin processes → Salesman receives status.
 - [ ] Run load, Tenant-isolation, and lifecycle concurrency tests.
 
@@ -637,7 +639,7 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## FUT-01 — Reconsider offline field operation after the connected release
 
-**Status:** Deferred by `DEC-010`
+**Status:** Synchronization remains deferred under `DEC-010` and `DEC-042`. Scoped read caching and safe Order draft recovery are in v1.
 
 **Dependencies:** Accepted Admin and connected Salesman releases
 
@@ -648,18 +650,9 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 **Acceptance:** offline capability is introduced only through a separately accepted design and never by silently caching or replaying mutations ad hoc inside screens.
 
-## FUT-02 — Reconsider Retailer signature acknowledgement
+## FUT-02 — In-app signature drawing and bespoke storage
 
-**Status:** Deferred by `DEC-013`
-
-**Dependencies:** Accepted Admin, Salesman, and Retailer Order workflows
-
-- [ ] Reassess whether signature evidence adds enough operational value after the simpler Order workflow is in use.
-- [ ] If approved, show the final server-priced submitted Order before capture and bind the evidence to that immutable Order; if `FUT-07` amendments are ever promoted, define their effect before reuse.
-- [ ] Define access, encryption, retention, deletion, audit, and public-response exclusions before storing handwritten signatures.
-- [ ] Keep phone and unsigned Orders valid and preserve the Retailer's cancellation rights.
-
-**Acceptance:** signature capture enters scope only through a separately accepted evidence, privacy, and immutable-Order design.
+**Deferred.** Optional Documenso signing is part of DEC-041, ADM-06, ADM-08 and SAL-06. Custom drawing, storage and signature review would need separate product and privacy decisions.
 
 ## FUT-03 — Reconsider inventory and production management
 
@@ -760,7 +753,7 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 - [ ] Expose the public-safe five-stage fulfilment projection without Hold internals; provide only the Retailer-facing action currently allowed by the cancellation policy.
 - [ ] Recompute the public current-stage projection after a correction without reopening cancellation rights or exposing the internal correction reason.
 - [ ] Keep the public session independent of delivery: an Order remains valid and its cancellation clock continues even if the link is never shared; receiving or opening the link does not acknowledge the Order or move, pause, or restart that clock.
-- [ ] Ensure public tokens/internal fields are not leaked into analytics, logs, errors, or unnecessary persistent storage.
+- [ ] Exclude signing links, provider metadata and recipient email from the public Order Status response. No signature or authentication step may block access. Keep tokens and internal fields out of analytics, logs, errors and unnecessary persistent storage.
 - [ ] Add public-boundary acceptance tests for the 24-hour and fulfilment-start boundaries, hold acknowledgement, request survival after deadline, concurrent fulfilment/cancellation, expiry, revocation, rate limiting, invalid tokens, replay, and sanitized errors without duplicating Order domain rules.
 
 ## RET-02 — Build the public Order Status and Order Summary experience
@@ -797,11 +790,14 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 **Dependencies:** `FND-08`, `ADM-14`, `SAL-09`, `RET-02`
 
-- [ ] Finalize environment validation, CORS/origins, secrets, Expo/EAS IDs, signing, build profiles, observability, error reporting, database backup/restore, migration rollback policy, rate limits, and incident runbooks.
-- [ ] Finalize Neon region/data-residency and PostgreSQL-major choices, least-privilege runtime versus migration/admin credentials, TLS, pooled/direct connection handling, connection/cold-start limits, credential rotation, monitoring/status response, and a tested backup/PITR restore drill.
-- [ ] Publish the bounded backup/PITR age-out schedule, legal-retention schedule ownership, purge-worker monitoring/retry procedure, and restore-time purge/tombstone replay required by `DEC-036`; verify that sealed records never return to normal product access.
-- [ ] Add a lightweight documentation check covering relative links, one active plan pointer, dated validation evidence, accepted ADR references, and the future-scope register.
-- [ ] Add production smoke tests and release checklist.
+- [ ] Validate production configuration, allowed origins, secret management, rate limits, incident response and least-privilege access. Verify Firestore region, indexes, rules, transaction contention, costs and credential rotation in a protected hosted environment. Do not reset hosted data.
+- [ ] Test Google and Apple sign-in through Better Auth in release builds, supported Admin web callbacks, verified provider recovery, invitations, sign-out and immediate revocation for server and Firebase SDK reads. Verify correct production links.
+- [ ] Verify optional Documenso signing with controlled test data. Exercise successful, duplicate and declined requests, provider outage and erasure. Inspect actual PostHog events and a controlled symbolicated crash report for redaction. Confirm private links and business data never leave through diagnostics.
+- [ ] Publish a bounded backup age-out schedule and legal retention ownership. Drill restore, monitoring and replay of DEC-036 purge receipts before restoring access. Verify sealed records remain excluded.
+- [ ] Prepare signed Play Store and App Store builds, app identifiers, provider redirects, permissions, privacy disclosures, account closure paths and device smoke tests. Record which builds were installed and verified. Keep store submission, review, approval and availability separate from build readiness.
+- [ ] Check documentation links, current plan pointer and dated validation evidence. Record independent review, CI, device results, hosted smoke checks and remaining release risks.
+
+**Acceptance:** Release builds, providers, hosted Firestore authorization and restore pass with documented evidence. Missing signing credentials, devices or provider access remain explicit open checks. Do not report an unverified build as shipped.
 
 ## Execution pointer
 

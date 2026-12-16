@@ -1,8 +1,18 @@
 # Implementation status
 
-Audit date: 31 August 2026
+## Current status — 17 December 2026
 
-> **Implementation update — 3 September 2026:** The PostgreSQL engine port is implemented. Runtime uses `pg` with `drizzle-orm/node-postgres`; `DATABASE_URL` is the pooled deployed-runtime URL; production migrations require a direct, non-pooler `MIGRATION_DATABASE_URL`; and PostgreSQL 17 CI validates and applies the committed migration chain through the compiled runner. `server/drizzle/0000_postgresql_baseline.sql` and its snapshot/journal are tracked; Drizzle check, fresh migration, clean reapplication, 151/151 PostgreSQL integration tests, and the guarded seed on a disposable local database passed. The original 31 August findings remain dated evidence, not current datastore status. `DEC-037` now excludes prototype-data import. `FND-02` remains partial because the accepted-v1 clean baseline, Neon deployment/smoke, lifecycle/retention primitives, centralized SQLSTATE mapping, transaction/concurrency hardening, deterministic local test setup/app-listener separation, and graceful shutdown are not complete.
+**FND-02 passed local checks. CI is pending before FND-03.** The [decision log](./decision-log.md) through DEC-042 and [ADR 0006](../../adr/0006-firestore-and-provider-auth.md) establish Cloud Firestore, Better Auth with Google and Apple, PostHog analytics and crash reports, and optional Documenso signing after Order acceptance. DEC-042 also defines safe local draft recovery for upcoming Order screens. No provider, device or store release is certified by this update.
+
+- **Local verification.** All 332 tests passed without skips. The 200-test Firebase emulator suite passed twice, with 46 Shared and 86 Client tests counted once. Typecheck, server build, Android export, compiled server restart and health checks, and a concurrent payment HTTP smoke test passed. See the [FND-02 demonstration](./admin-first-backlog.md#fnd-02--establish-the-firestore-foundation).
+- **Hosted Firestore.** The free project `bmstudio-sales-app` in Mumbai has no app data. A hosted probe returned HTTP 403 under default-deny rules. Authorized hosted reads, index coverage, contention and release provider checks remain pending.
+- **CI gate.** Require green Client, Server and Shared checks with the emulator suite enabled before starting FND-03.
+- **First demonstrations.** ADM-03 covers notification to Shop review. ADM-08 covers phone Order entry through fulfilment and payment, cancellation and repayment, plus optional signing. No Salesman UI before ADM-14.
+- **Open checks.** Real Android acceptance at SAL-09 and protected hosted provider, backup and signed build checks at REL-01 remain pending. Follow the [execution plan](./final-implementation-plan.md).
+
+## Historical audit — 31 August and 3 September 2026
+
+The rest of this report describes the earlier implementation. Its database, authentication and signing recommendations and earlier test counts do not define or validate the current release.
 
 ## How status was assessed
 
