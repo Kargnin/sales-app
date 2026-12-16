@@ -1,96 +1,48 @@
-import { Router, Request, Response } from 'express';
-import { eq, and, ne, sql } from 'drizzle-orm';
-import { db } from '../db/connection.js';
-import { orders, visits, users, shops } from '../db/schema.js';
+import { Router } from 'express';
+import { memberships, shops, tenantRef } from '../db/schema.js';
 import { authenticate, tenantScope } from '../middleware/index.js';
 
 const router = Router();
-
 router.use(authenticate, tenantScope);
 
-// ─── Get Scoped Tenant Dashboard Metrics ─────────────────────────────
-router.get('/metrics', async (req: Request, res: Response): Promise<void> => {
-  try {
-    const tenantId = req.user!.tenantId;
-    const userId = req.user!.sub;
-    const role = req.user!.role;
-
-    const isAdmin = role === 'admin';
-
-    // 1. Total Sales (Revenue)
-    // We sum orders where status is not cancelled
-    const revenueWhere = isAdmin
-      ? and(eq(orders.tenantId, tenantId), ne(orders.status, 'cancelled'))
-      : and(eq(orders.tenantId, tenantId), ne(orders.status, 'cancelled'), eq(orders.salesmanId, userId));
-
-    const revenueResult = await db
-      .select({ value: sql<string>`sum(${orders.totalAmount})` })
-      .from(orders)
-      .where(revenueWhere);
-
-    const totalRevenue = revenueResult[0]?.value || '0.00';
-
-    // 2. Active Salesmen
-    // Admins see total active salesmen in tenant. Salesmen see themselves (1) or tenant-wide active salesmen.
-    // Let's return total active salesmen in tenant for admins, and 1 for salesmen.
-    let activeSalesmen = 0;
-    if (isAdmin) {
-      const salesmenResult = await db
-        .select({ value: sql<number>`count(*)` })
-        .from(users)
-        .where(
-          and(
-            eq(users.tenantId, tenantId),
-            eq(users.role, 'salesman'),
-            eq(users.status, 'active')
-          )
-        );
-      activeSalesmen = Number(salesmenResult[0]?.value || 0);
-    } else {
-      activeSalesmen = 1;
-    }
-
-    // 3. Pending Approvals
-    // Admins see all pending approvals. Salesmen see shops they created that are pending.
-    const shopsWhere = isAdmin
-      ? and(eq(shops.tenantId, tenantId), eq(shops.status, 'pending_approval'))
-      : and(eq(shops.tenantId, tenantId), eq(shops.status, 'pending_approval'), eq(shops.createdByUserId, userId));
-
-    const shopsResult = await db
-      .select({ value: sql<number>`count(*)` })
-      .from(shops)
-      .where(shopsWhere);
-
-    const pendingApprovals = Number(shopsResult[0]?.value || 0);
-
-    // 4. Total Visits
-    // Admins see all visits in tenant. Salesmen see only their own visits.
-    const visitsWhere = isAdmin
-      ? eq(visits.tenantId, tenantId)
-      : and(eq(visits.tenantId, tenantId), eq(visits.salesmanId, userId));
-
-    const visitsResult = await db
-      .select({ value: sql<number>`count(*)` })
-      .from(visits)
-      .where(visitsWhere);
-
-    const totalVisits = Number(visitsResult[0]?.value || 0);
-
-    // 5. Build dynamic changes based on mock/seed references to align with visual presentation
-    // Total Revenue is around 24500.00 in mockup, so let's output realistic percentage increments.
-    res.json({
-      totalRevenue,
-      activeSalesmen,
-      pendingApprovals,
-      totalVisits,
-      revenueChange: 12.0, // Match Stitch mockup: +12%
-      ordersChange: 8.0,
-      visitsChange: 4.5,
-    });
-  } catch (error) {
-    console.error('Error fetching dashboard metrics:', error);
-    res.status(500).json({ error: 'Internal server error' });
+router.get('/metrics', async (req, res) => {
+  const { tenantId, sub, role } = req.user!;
+  const tenant = tenantRef(tenantId);
+  let orders = tenant.collection('orders').where('cancelledAt', '==', null);
+  let visits = tenant
+    .collection('visits')
+    .where('reviewStatus', 'in', ['auto_verified', 'admin_accepted']);
+  let pending = shops(tenantId)
+    .where('archivedAt', '==', null)
+    .where('approvalStatus', '==', 'pending_approval');
+  let salesmen = memberships
+    .where('tenantId', '==', tenantId)
+    .where('role', '==', 'salesman')
+    .where('status', '==', 'active');
+  if (role !== 'admin') {
+    orders = orders.where('createdByUserId', '==', sub);
+    visits = visits.where('salesmanId', '==', sub);
+    pending = pending.where('registeredByUserId', '==', sub);
+    salesmen = salesmen.where('id', '==', sub);
   }
+  const [active, team, queue, accepted] = await Promise.all([
+    orders.select('totalAmount').get(),
+    salesmen.count().get(),
+    pending.count().get(),
+    visits.count().get(),
+  ]);
+  // Firestore numeric aggregates cannot guarantee exact decimal money.
+  const paise = active.docs.reduce(
+    (sum, doc) => sum + BigInt(doc.get('totalAmount').replace('.', '')),
+    0n,
+  );
+  res.json({
+    totalRevenue:
+      String(paise / 100n) + '.' + String(paise % 100n).padStart(2, '0'),
+    activeSalesmen: team.data().count,
+    pendingApprovals: queue.data().count,
+    totalVisits: accepted.data().count,
+  });
 });
 
 export default router;

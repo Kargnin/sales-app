@@ -2,43 +2,41 @@ import 'dotenv/config';
 
 function requireEnv(key: string): string {
   const value = process.env[key]?.trim();
-  if (!value) {
-    console.error(`FATAL: Required environment variable ${key} is not set.`);
-    process.exit(1);
-  }
+  if (!value)
+    throw new Error(`Required environment variable ${key} is not set.`);
   return value;
 }
 
-function validatePostgresUrl(key: string, value: string): string {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
-      throw new Error('unsupported protocol');
+export function firebaseProject(env: NodeJS.ProcessEnv): string {
+  const project = env.GCLOUD_PROJECT?.trim();
+  if (!project) throw new Error('GCLOUD_PROJECT is required.');
+
+  // Auth emulators issue unsigned tokens. Never let a deployed process trust them.
+  const { FIRESTORE_EMULATOR_HOST: store, FIREBASE_AUTH_EMULATOR_HOST: auth } =
+    env;
+  if (env.NODE_ENV === 'test' || project.startsWith('demo-') || store || auth) {
+    const local = /^127\.0\.0\.1:\d+$/;
+    if (
+      env.NODE_ENV === 'production' ||
+      !project.startsWith('demo-') ||
+      !store ||
+      !local.test(store) ||
+      !auth ||
+      !local.test(auth)
+    ) {
+      throw new Error(
+        'A demo project requires both Firestore and Auth on loopback. Emulators are not allowed in production or on live projects.',
+      );
     }
-  } catch {
-    console.error(
-      `FATAL: ${key} must be a valid postgres:// or postgresql:// connection URL.`,
-    );
-    process.exit(1);
   }
-
-  return value;
+  return project;
 }
-
-const databaseUrl = validatePostgresUrl(
-  'DATABASE_URL',
-  requireEnv('DATABASE_URL'),
-);
-const migrationDatabaseUrlValue = process.env.MIGRATION_DATABASE_URL?.trim();
 
 export const config = {
   JWT_SECRET: requireEnv('JWT_SECRET'),
   JWT_REFRESH_SECRET: requireEnv('JWT_REFRESH_SECRET'),
   PORT: parseInt(process.env.PORT || '3001', 10),
-  DATABASE_URL: databaseUrl,
-  MIGRATION_DATABASE_URL: migrationDatabaseUrlValue
-    ? validatePostgresUrl('MIGRATION_DATABASE_URL', migrationDatabaseUrlValue)
-    : undefined,
+  GCLOUD_PROJECT: firebaseProject(process.env),
   REDIS_URL: process.env.REDIS_URL,
   CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:5173',
 } as const;

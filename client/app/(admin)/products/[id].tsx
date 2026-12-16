@@ -36,16 +36,15 @@ import {
   ImageUploader,
 } from "../../../src/components/shared";
 import { useProduct } from "../../../src/hooks/queries/useProduct";
-import { StockBadge, ProductSpecsTable } from "../../../src/features/products";
+import { ProductSpecsTable } from "../../../src/features/products";
 import { useAuthStore } from "../../../src/stores/authStore";
 import { apiClient } from "../../../src/lib/apiClient";
-import { updateProductSchema } from "@sales-app/shared";
+import { productWizardSchema } from "@sales-app/shared";
 import { z } from "zod";
 import { useEditGuard } from "../../../src/hooks/useEditGuard";
 import { formatCurrency } from "../../../src/lib/format";
 
-// Derived from the shared partial CRUD schema; imageUri is the client-only wizard field name.
-const productEditSchema = updateProductSchema.extend({
+const productEditSchema = productWizardSchema.partial().extend({
   imageUri: z.string().nullable().optional(),
 });
 type ProductEditFormValues = z.infer<typeof productEditSchema>;
@@ -124,7 +123,6 @@ function EditForm({
     name: product.name,
     description: product.description ?? "",
     price: parseFloat(product.price),
-    stockQuantity: product.stockQuantity,
     category: product.category ?? "",
     unit: product.unit ?? "",
     imageUri: product.imageUrl ?? null,
@@ -157,7 +155,6 @@ function EditForm({
             name: data.name?.trim() || "",
             description: data.description?.trim() || null,
             price: data.price,
-            stockQuantity: data.stockQuantity,
             category: data.category?.trim() || null,
             unit: data.unit || null,
             imageUrl: data.imageUri || null,
@@ -276,49 +273,6 @@ function EditForm({
                         }}
                         onBlur={onBlur}
                         keyboardType="decimal-pad"
-                      />
-                    </View>
-                    {error && (
-                      <Text variant="caption" color="ember">
-                        {error.message}
-                      </Text>
-                    )}
-                  </View>
-                );
-              }}
-            />
-
-            {/* Stock Quantity (numeric) */}
-            <Controller
-              name="stockQuantity"
-              control={control}
-              render={({
-                field: { onChange, onBlur, value },
-                fieldState: { error },
-              }) => {
-                const displayValue = value != null ? String(value) : "";
-                return (
-                  <View className="gap-1.5">
-                    <Text variant="label-medium" color="charcoal">
-                      Stock Quantity
-                    </Text>
-                    <View
-                      className={`flex-row items-center bg-surface border rounded-lg h-11 px-3 ${
-                        error ? "border-ember-orange" : "border-stone-border"
-                      }`}
-                    >
-                      <TextInput
-                        className="flex-1 font-body text-[15px] text-charcoal p-0"
-                        placeholder="0"
-                        placeholderTextColor="#848281"
-                        value={displayValue}
-                        onChangeText={(text) => {
-                          const filtered = text.replace(/[^0-9]/g, "");
-                          const num = parseInt(filtered, 10);
-                          onChange(isNaN(num) ? 0 : num);
-                        }}
-                        onBlur={onBlur}
-                        keyboardType="number-pad"
                       />
                     </View>
                     {error && (
@@ -529,7 +483,6 @@ export default function ProductDetailScreen() {
               )}
 
               <View className="flex-row items-center justify-between">
-                <StockBadge status={product.stockStatus} />
                 {product.sku && (
                   <Text variant="caption" color="ash">
                     SKU: {product.sku}
@@ -543,9 +496,6 @@ export default function ProductDetailScreen() {
                 </Text>
                 <Text variant="display" color="midnight">
                   {formatCurrency(product.price)}
-                </Text>
-                <Text variant="body" color="ash">
-                  {product.stockQuantity} units in stock
                 </Text>
               </View>
 

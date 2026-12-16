@@ -1,16 +1,46 @@
 import { app } from './app.js';
 import { config } from './config.js';
+import { closeDatabase } from './db/connection.js';
+import { closeRateLimiter } from './middleware/rateLimiter.js';
+import { createShutdown } from './shutdown.js';
 
 // ─── Start Server ────────────────────────────────────
 // NOTE: the HTTP listener lives ONLY in this entry file, never in app.ts.
 // Importing app.ts (e.g. from tests) must not bind a port.
-app.listen(config.PORT, () => {
+const server = app.listen(config.PORT, (error?: Error) => {
+  if (error) {
+    console.error('Unable to start HTTP listener:', error.message);
+    process.exitCode = 1;
+    stop();
+    return;
+  }
+  const address = server.address();
+  const port =
+    address && typeof address === 'object' ? address.port : config.PORT;
   console.log(
     JSON.stringify({
       level: 'info',
-      message: `Server running on http://localhost:${config.PORT}`,
-      health: `http://localhost:${config.PORT}/api/health`,
+      message: `Server running on http://localhost:${port}`,
+      health: `http://localhost:${port}/api/health`,
       timestamp: new Date().toISOString(),
     }),
   );
 });
+
+const shutdown = createShutdown(server, async () => {
+  try {
+    await closeDatabase();
+  } finally {
+    closeRateLimiter();
+  }
+});
+
+function stop() {
+  shutdown().catch(() => {
+    console.error('Server shutdown failed.');
+    process.exitCode = 1;
+  });
+}
+
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);

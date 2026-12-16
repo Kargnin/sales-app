@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
-export const createVisitSchema = z.object({
-  shopId: z.string().uuid(),
-  latitude: z.number().min(-90).max(90),
-  longitude: z.number().min(-180).max(180),
-  photoUrl: z.string().url().optional(),
-  notes: z.string().max(1000).optional(),
-});
+// A Visit without qualifying media / location evidence awaits Admin review.
+export const createVisitSchema = z
+  .object({
+    shopId: z.string().uuid(),
+    notes: z.string().max(1000).optional(),
+  })
+  .strict();
 export type CreateVisitInput = z.infer<typeof createVisitSchema>;

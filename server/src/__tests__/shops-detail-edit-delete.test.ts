@@ -1,249 +1,220 @@
-import { describe, it, expect, beforeAll } from 'vitest';
-import { describeIfDb } from './helpers/dbAvailable.js';
+import { randomUUID } from 'node:crypto';
+import { describe, beforeAll, it, expect } from 'vitest';
 import request from 'supertest';
+import {
+  registerAdmin,
+  registerSalesman,
+  createProduct,
+  createShop,
+  createOrder,
+  shopInput,
+  type Actor,
+} from './helpers/fixtures.js';
 import { app } from '../app.js';
-import { v4 as uuidv4 } from 'uuid';
-import { db } from '../db/connection.js';
-import { orders, products, shops } from '../db/schema.js';
-import { eq } from 'drizzle-orm';
+import { shops, tenantRef } from '../db/schema.js';
 
-describeIfDb('Shops Detail, Edit & Delete Integration Tests', () => {
-  let adminToken: string;
-  let salesmanToken: string;
-  let tenantBAdminToken: string;
-  let adminTenantId: string;
-  let tenantBId: string;
-
-  let testShopId: string;
-  let shopWithOrder: string;
-  let testProductId: string;
-
-  const adminUsername = `admin_${uuidv4().substring(0, 8)}`;
-  const salesmanUsername = `sales_${uuidv4().substring(0, 8)}`;
-  const tenantBAdminUser = `admin_b_${uuidv4().substring(0, 8)}`;
-
+describe('Shop detail and edits', () => {
+  let admin: Actor, salesman: Actor, outsider: Actor;
+  let id: string;
+  const path = (shopId: string) => '/api/shops/' + shopId;
   beforeAll(async () => {
-    // 1. Register Tenant A Admin
-    const regRes = await request(app).post('/auth/register').send({
-      businessName: 'Apex Distribution',
-      username: adminUsername,
-      password: 'password123',
-      email: 'apex_admin@test.com',
-      phone: '9991112222',
-    });
-    adminToken = regRes.body.accessToken;
-    adminTenantId = regRes.body.user.tenantId;
+    admin = await registerAdmin();
+    salesman = await registerSalesman(admin);
+    outsider = await registerAdmin();
+    id = (await createShop(admin)).id;
+  });
 
-    // 2. Create Salesman in Tenant A
+  it('shows current revision to authorized readers', async () => {
+    const { body } = await request(app)
+      .get(path(id))
+      .set('Authorization', salesman.token)
+      .expect(200);
+    expect(body).toMatchObject({
+      ...shopInput,
+      registeredByUserId: admin.id,
+      approvalStatus: 'approved',
+      version: 1,
+    });
+    expect(body.referenceLocation).toMatchObject({
+      id: body.currentReferenceLocationRevisionId,
+      confirmationStatus: 'pending',
+      trustStatus: 'untrusted',
+      revisionNumber: 1,
+      proposedByUserId: admin.id,
+    });
+  });
+  it('returns 404 for an unknown Shop', async () => {
     await request(app)
-      .post('/api/users')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        username: salesmanUsername,
-        password: 'password12345',
-        role: 'salesman',
-      });
-
-    const salesLogin = await request(app).post('/auth/login').send({
-      username: salesmanUsername,
-      password: 'password12345',
-    });
-    salesmanToken = salesLogin.body.accessToken;
-
-    // 3. Register Tenant B Admin
-    const regBRes = await request(app).post('/auth/register').send({
-      businessName: 'Beta Retailers',
-      username: tenantBAdminUser,
-      password: 'password123',
-      email: 'beta_admin@test.com',
-      phone: '8881112222',
-    });
-    tenantBAdminToken = regBRes.body.accessToken;
-    tenantBId = regBRes.body.user.tenantId;
-
-    // 4. Create a test shop for Tenant A
-    const createShopRes = await request(app)
-      .post('/api/shops')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        name: 'Apex Central Store',
-        ownerName: 'John Apex',
-        phone: '9876543210',
-        address: '100 Apex Boulevard',
-        imageUrl: 'https://example.com/apex-store.jpg',
-        additionalOwners: [{ name: 'Jane Apex', phone: '9876543211' }],
-        latitude: 19.076,
-        longitude: 72.8777,
-      });
-    testShopId = createShopRes.body.id;
-
-    // 5. Seed a product & shop for order deletion safety testing
-    const shopOrderRes = await request(app)
-      .post('/api/shops')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        name: 'Shop With Order',
-        ownerName: 'Owner Order',
-        phone: '9998887777',
-        address: '200 Order Street',
-        latitude: 19.076,
-        longitude: 72.8777,
-      });
-    shopWithOrder = shopOrderRes.body.id;
-
-    const prodId = uuidv4();
-    await db.insert(products).values({
-      id: prodId,
-      tenantId: adminTenantId,
-      name: 'Sample Item',
-      sku: 'SAMPLE-1',
-      price: '50.00',
-      stockQuantity: 100,
-    });
-    testProductId = prodId;
+      .get(path(randomUUID()))
+      .set('Authorization', admin.token)
+      .expect(404);
   });
-
-  describe('1. GET /api/shops/:id (Single Shop Details)', () => {
-    it('returns 200 with full shop details for authorized user in same tenant', async () => {
-      const res = await request(app)
-        .get(`/api/shops/${testShopId}`)
-        .set('Authorization', `Bearer ${salesmanToken}`);
-
-      expect(res.status).toBe(200);
-      expect(res.body.id).toBe(testShopId);
-      expect(res.body.name).toBe('Apex Central Store');
-      expect(res.body.ownerName).toBe('John Apex');
-      expect(res.body.phone).toBe('9876543210');
-      expect(res.body.additionalOwners).toEqual([
-        { name: 'Jane Apex', phone: '9876543211' },
-      ]);
-    });
-
-    it('returns 404 when shop does not exist', async () => {
-      const fakeId = uuidv4();
-      const res = await request(app)
-        .get(`/api/shops/${fakeId}`)
-        .set('Authorization', `Bearer ${adminToken}`);
-
-      expect(res.status).toBe(404);
-      expect(res.body.error).toBe('Shop not found');
-    });
-
-    it('returns 404 when trying to access a shop belonging to another tenant', async () => {
-      const res = await request(app)
-        .get(`/api/shops/${testShopId}`)
-        .set('Authorization', `Bearer ${tenantBAdminToken}`);
-
-      expect(res.status).toBe(404);
-      expect(res.body.error).toBe('Shop not found');
-    });
+  it('does not let other Tenants read, approve or edit the Shop', async () => {
+    await request(app)
+      .get(path(id))
+      .set('Authorization', outsider.token)
+      .expect(404);
+    await request(app)
+      .post(path(id) + '/approve')
+      .set('Authorization', outsider.token)
+      .send({ expectedVersion: 1 })
+      .expect(404);
+    await request(app)
+      .patch(path(id))
+      .set('Authorization', outsider.token)
+      .send({ expectedVersion: 1, name: 'Stolen' })
+      .expect(404);
   });
-
-  describe('2. PATCH /api/shops/:id (Edit Shop Details)', () => {
-    it('allows Admin to update shop details including additionalOwners JSON', async () => {
-      const res = await request(app)
-        .patch(`/api/shops/${testShopId}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Apex Super Center',
-          ownerName: 'Johnathan Apex',
-          additionalOwners: [
-            { name: 'Co-Owner 1', phone: '1112223333' },
-            { name: 'Co-Owner 2', phone: '4445556666' },
-          ],
-        });
-
-      expect(res.status).toBe(200);
-      expect(res.body.shop.name).toBe('Apex Super Center');
-      expect(res.body.shop.ownerName).toBe('Johnathan Apex');
-      expect(res.body.shop.additionalOwners).toEqual([
-        { name: 'Co-Owner 1', phone: '1112223333' },
-        { name: 'Co-Owner 2', phone: '4445556666' },
-      ]);
-    });
-
-    it('blocks Salesman from editing shop details (403 Forbidden)', async () => {
-      const res = await request(app)
-        .patch(`/api/shops/${testShopId}`)
-        .set('Authorization', `Bearer ${salesmanToken}`)
-        .send({
-          name: 'Unauthorized Rename',
-        });
-
-      expect(res.status).toBe(403);
-    });
-
-    it('blocks Admin B from editing Tenant A shop (404 Not Found)', async () => {
-      const res = await request(app)
-        .patch(`/api/shops/${testShopId}`)
-        .set('Authorization', `Bearer ${tenantBAdminToken}`)
-        .send({
-          name: 'Cross-Tenant Rename',
-        });
-
-      expect(res.status).toBe(404);
-    });
+  it('does not allow Salesmen to edit an approved Shop', async () => {
+    await request(app)
+      .patch(path(id))
+      .set('Authorization', salesman.token)
+      .send({ expectedVersion: 1, name: 'Edited' })
+      .expect(403);
   });
-
-  describe('3. DELETE /api/shops/:id (Delete Shop)', () => {
-    it('blocks Salesman from deleting shop (403 Forbidden)', async () => {
-      const res = await request(app)
-        .delete(`/api/shops/${testShopId}`)
-        .set('Authorization', `Bearer ${salesmanToken}`);
-
-      expect(res.status).toBe(403);
+  it.each([
+    { ownerName: 'Owner' },
+    { approvalStatus: 'approved' },
+    { registeredByUserId: randomUUID() },
+    { archivedAt: new Date() },
+    { referenceLocation: { source: 'manual', latitude: 19 } },
+    { addressLine: 'A\nB' },
+    {},
+  ])('blocks generic edits to %o', async (fields) => {
+    await request(app)
+      .patch(path(id))
+      .set('Authorization', admin.token)
+      .send({ expectedVersion: 1, ...fields })
+      .expect(400);
+  });
+  it('appends a complete location replacement and retains history', async () => {
+    const shop = await createShop(admin);
+    const revision = {
+      source: 'device_current',
+      latitude: 18,
+      longitude: 72,
+      requestedAccuracy: 'highest',
+      reportedHorizontalAccuracyM: 20,
+      permissionPrecision: 'precise',
+      mockedSignal: 'not_mocked',
+      fixTime: new Date().toISOString(),
+    };
+    const {
+      body: { shop: updated },
+    } = await request(app)
+      .patch(path(shop.id))
+      .set('Authorization', admin.token)
+      .send({
+        expectedVersion: 1,
+        name: ' New Name ',
+        addressLine: ' Test Road ',
+        referenceLocation: revision,
+      })
+      .expect(200);
+    expect(updated).toMatchObject({
+      name: 'New Name',
+      addressLine: 'Test Road',
+      version: 2,
+      registeredByUserId: admin.id,
     });
-
-    it('blocks Admin B from deleting Tenant A shop (404 Not Found)', async () => {
-      const res = await request(app)
-        .delete(`/api/shops/${testShopId}`)
-        .set('Authorization', `Bearer ${tenantBAdminToken}`);
-
-      expect(res.status).toBe(404);
+    expect(updated.referenceLocation).toMatchObject({
+      ...revision,
+      revisionNumber: 2,
+      trustStatus: 'untrusted',
+      confirmationStatus: 'pending',
     });
-
-    it('blocks deletion if shop has a dispatched or delivered order (400 Safety Guard)', async () => {
-      // 1. Create an order for shopWithOrder
-      const orderRes = await request(app)
-        .post('/api/orders')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          shopId: shopWithOrder,
-          items: [{ productId: testProductId, quantity: 2, unitPrice: 50.0 }],
-        });
-      const orderId = orderRes.body.id;
-
-      // 2. Mark order as delivered in DB
-      await db
-        .update(orders)
-        .set({ status: 'delivered' })
-        .where(eq(orders.id, orderId));
-
-      // 3. Attempt DELETE /api/shops/:id
-      const delRes = await request(app)
-        .delete(`/api/shops/${shopWithOrder}`)
-        .set('Authorization', `Bearer ${adminToken}`);
-
-      expect(delRes.status).toBe(400);
-      expect(delRes.body.error).toBe('non_cancellable_orders');
-      expect(delRes.body.orders.length).toBe(1);
+    const stale = await request(app)
+      .patch(path(shop.id))
+      .set('Authorization', admin.token)
+      .send({ expectedVersion: 1, primaryPhone: '+918000000000' })
+      .expect(409);
+    expect(stale.body.current.referenceLocation.id).toBe(
+      updated.referenceLocation.id,
+    );
+    const history = (
+      await tenantRef(admin.tenantId)
+        .collection('shopReferenceLocationRevisions')
+        .where('shopId', '==', shop.id)
+        .get()
+    ).docs
+      .map((doc) => doc.data())
+      .sort((a, b) => a.revisionNumber - b.revisionNumber);
+    expect(history).toHaveLength(2);
+    expect(history[0].id).toBe(shop.referenceLocation.id);
+    const { body } = await request(app)
+      .patch(path(shop.id))
+      .set('Authorization', admin.token)
+      .send({ expectedVersion: 2, addressLine: null })
+      .expect(200);
+    expect(body.shop.addressLine).toBeNull();
+    expect(body.shop.referenceLocation.id).toBe(updated.referenceLocation.id);
+  });
+  it('requires a reason for rejection and keeps the original Shop rejected after correction', async () => {
+    const shop = await createShop(salesman);
+    const endpoint = path(shop.id) + '/reject';
+    await request(app)
+      .post(endpoint)
+      .set('Authorization', admin.token)
+      .send({ expectedVersion: 1, reason: ' ' })
+      .expect(400);
+    await request(app)
+      .post(endpoint)
+      .set('Authorization', admin.token)
+      .send({ expectedVersion: 1, reason: 'Wrong phone' })
+      .expect(200);
+    const { body } = await request(app)
+      .patch(path(shop.id))
+      .set('Authorization', salesman.token)
+      .send({ expectedVersion: 2, primaryPhone: '+918123456789' })
+      .expect(200);
+    expect(body.shop).toMatchObject({
+      id: shop.id,
+      version: 3,
+      approvalStatus: 'rejected',
+      registeredByUserId: salesman.id,
     });
-
-    it('allows Admin to delete shop when no non-cancellable orders exist', async () => {
-      const res = await request(app)
-        .delete(`/api/shops/${testShopId}`)
-        .set('Authorization', `Bearer ${adminToken}`);
-
-      expect(res.status).toBe(200);
-      expect(res.body.message).toBe('Shop deleted successfully');
-      expect(res.body.id).toBe(testShopId);
-
-      // Verify shop is gone from GET /api/shops/:id
-      const getRes = await request(app)
-        .get(`/api/shops/${testShopId}`)
-        .set('Authorization', `Bearer ${adminToken}`);
-
-      expect(getRes.status).toBe(404);
+    const events = (
+      await tenantRef(admin.tenantId)
+        .collection('auditLogs')
+        .where('entityId', '==', shop.id)
+        .get()
+    ).docs.map((doc) => doc.data());
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        actorUserId: admin.id,
+        eventType: 'rejected',
+        reason: 'Wrong phone',
+      }),
+    );
+  });
+  it('rejects edits while archived', async () => {
+    const shop = await createShop(admin);
+    await shops(admin.tenantId).doc(shop.id).update({
+      archivedAt: new Date().toISOString(),
+      archivedByUserId: admin.id,
     });
+    await request(app)
+      .patch(path(shop.id))
+      .set('Authorization', admin.token)
+      .send({ name: 'Changed', expectedVersion: 1 })
+      .expect(409);
+  });
+  it('removes hard delete for every role even before submission', async () => {
+    for (const actor of [admin, salesman, outsider]) {
+      await request(app)
+        .delete(path(id))
+        .set('Authorization', actor.token)
+        .expect(404);
+    }
+    const product = await createProduct(admin);
+    await createOrder(admin, id, product.id);
+    await request(app)
+      .delete(path(id))
+      .set('Authorization', admin.token)
+      .expect(404);
+    await request(app)
+      .get(path(id))
+      .set('Authorization', admin.token)
+      .expect(200);
   });
 });

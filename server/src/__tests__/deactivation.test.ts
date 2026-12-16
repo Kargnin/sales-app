@@ -1,10 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { describeIfDb } from './helpers/dbAvailable.js';
 import request from 'supertest';
 import { app } from '../app.js';
 import { v4 as uuidv4 } from 'uuid';
 
-describeIfDb('Admin Self-Deactivation & Session Check Regression Tests', () => {
+describe('Admin Self-Deactivation & Session Check Regression Tests', () => {
   let adminToken: string;
   let adminUser: any;
   let salesmanToken: string;
@@ -15,12 +14,14 @@ describeIfDb('Admin Self-Deactivation & Session Check Regression Tests', () => {
   const salesmanUsername = `sales_${uuidv4().substring(0, 8)}`;
 
   it('1. Register Admin Business & Retrieve tenantName', async () => {
-    const res = await request(app).post('/auth/register').send({
-      businessName: 'ApexSoap Inc',
-      username: adminUsername,
-      password: 'password123',
-      email: 'admin_apex@soap.com',
-    });
+    const res = await request(app)
+      .post('/auth/register')
+      .send({
+        businessName: 'ApexSoap Inc',
+        username: adminUsername,
+        password: 'password123',
+        email: adminUsername + '@soap.com',
+      });
 
     expect(res.status).toBe(201);
     expect(res.body.accessToken).toBeDefined();

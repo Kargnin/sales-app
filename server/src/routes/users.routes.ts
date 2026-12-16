@@ -1,11 +1,17 @@
-import { Router, Request, Response } from 'express';
+import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { v4 as uuidv4 } from 'uuid';
-import { eq, and } from 'drizzle-orm';
-import { db } from '../db/connection.js';
-import { tenants, users } from '../db/schema.js';
+import { z } from 'zod';
 import { createEmployeeSchema } from '@sales-app/shared';
+import { db } from '../db/connection.js';
+import { CommandError } from '../db/errors.js';
+import {
+  checkActor,
+  entityId,
+  membershipRef,
+  memberships,
+  tenantRef,
+} from '../db/schema.js';
 import {
   authenticate,
   authorize,
@@ -14,286 +20,126 @@ import {
   validate,
 } from '../middleware/index.js';
 import { config } from '../config.js';
-import { normalizeEmail, normalizeUsername } from '../utils/identity.js';
+import { profile, registerMembership } from '../services/membership.service.js';
 
 const router = Router();
-
 router.use(authenticate, tenantScope);
 
-// ─── Get Own Profile ────────────────────────────────────────────────
-router.get('/me', async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = req.user!.sub;
-    const tenantId = req.user!.tenantId;
-
-    const dbUser = await db.query.users.findFirst({
-      where: and(eq(users.id, userId), eq(users.tenantId, tenantId)),
-    });
-
-    if (!dbUser) {
-      res.status(404).json({ error: 'User not found' });
-      return;
-    }
-
-    const tenant = await db.query.tenants.findFirst({
-      where: eq(tenants.id, tenantId),
-    });
-
-    const { passwordHash, ...userWithoutPassword } = dbUser;
-    res.json({
-      ...userWithoutPassword,
-      tenantName: tenant?.name,
-    });
-  } catch (error) {
-    console.error('Error fetching profile:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
+router.get('/me', async (req, res) => {
+  const { sub, tenantId } = req.user!;
+  const [member, tenant] = await Promise.all([
+    membershipRef(sub).get(),
+    tenantRef(tenantId).get(),
+  ]);
+  const user = member.data();
+  if (user?.tenantId !== tenantId)
+    throw new CommandError(404, 'User not found');
+  res.json({ ...profile(user), tenantName: tenant.data()!.name });
 });
 
-// ─── Update Own Profile ──────────────────────────────────────────────
-router.patch('/me', async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = req.user!.sub;
-    const tenantId = req.user!.tenantId;
-    const { email, phone, currentPassword, newPassword } = req.body;
-
-    const user = await db.query.users.findFirst({
-      where: and(eq(users.id, userId), eq(users.tenantId, tenantId)),
-    });
-
-    if (!user) {
-      res.status(404).json({ error: 'User not found' });
-      return;
-    }
-
-    const updates: Partial<typeof users.$inferInsert> = {};
-
-    if (email !== undefined) updates.email = normalizeEmail(email);
-    if (phone !== undefined) updates.phone = phone || null;
-
+const phone = z.string().trim().min(10).max(20).nullable().optional();
+router.patch(
+  '/me',
+  validate(
+    z
+      .object({
+        phone,
+        currentPassword: z.string().optional(),
+        newPassword: z.string().min(8).max(128).optional(),
+      })
+      .strict(),
+  ),
+  async (req, res) => {
+    const actor = req.user!;
+    const { phone, currentPassword, newPassword } = req.body;
+    const ref = membershipRef(actor.sub);
+    const user = (await ref.get()).data()!;
+    const updates: Partial<typeof user> = {};
+    if (phone !== undefined) updates.phone = phone;
     if (newPassword) {
-      if (!currentPassword) {
-        res.status(400).json({
-          error: 'Current password is required to set a new password',
-        });
-        return;
-      }
-      const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
-      if (!isMatch) {
-        res.status(400).json({ error: 'Incorrect current password' });
-        return;
-      }
-      if (newPassword.length < 8) {
-        res
-          .status(400)
-          .json({ error: 'New password must be at least 8 characters long' });
-        return;
-      }
+      if (
+        !currentPassword ||
+        !(await bcrypt.compare(currentPassword, user.passwordHash))
+      )
+        throw new CommandError(400, 'Incorrect current password');
       updates.passwordHash = await bcrypt.hash(newPassword, 10);
-      (updates as any).tokenVersion = (user.tokenVersion ?? 0) + 1;
+      updates.tokenVersion = user.tokenVersion + 1;
     }
-
-    if (Object.keys(updates).length === 0) {
-      res.status(400).json({ error: 'No update fields provided' });
-      return;
-    }
-
-    await db
-      .update(users)
-      .set(updates)
-      .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)));
-
-    const updatedUser = await db.query.users.findFirst({
-      where: eq(users.id, userId),
+    if (!Object.keys(updates).length)
+      throw new CommandError(400, 'No update fields provided');
+    const tenant = await db.runTransaction(async (tx) => {
+      const tenant = await checkActor(tx, actor);
+      tx.update(ref, updates);
+      return tenant;
     });
+    res.json({ ...profile({ ...user, ...updates }), tenantName: tenant.name });
+  },
+);
 
-    const tenant = await db.query.tenants.findFirst({
-      where: eq(tenants.id, tenantId),
-    });
-
-    const { passwordHash, ...safeUser } = updatedUser!;
-    res.json({
-      ...safeUser,
-      tenantName: tenant?.name,
-    });
-  } catch (error) {
-    console.error('Error updating own profile:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-// ─── Create Employee (Admin Only) ───────────────────────────────────
+router.use(authorize('admin'));
 router.post(
   '/',
-  authorize('admin'),
   fieldGuard({ admin: { reject: ['id', 'tenantId'] } }),
   validate(createEmployeeSchema),
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const { username, email, phone, password, role } = req.body;
-      const normalizedUsername = normalizeUsername(username);
-      const normalizedEmail = normalizeEmail(email);
-      const tenantId = req.user!.tenantId;
-
-      const existingUser = await db.query.users.findFirst({
-        where: eq(users.username, normalizedUsername),
-      });
-
-      if (existingUser) {
-        res.status(400).json({ error: 'Username is already taken' });
-        return;
-      }
-
-      const userId = uuidv4();
-      const passwordHash = await bcrypt.hash(password, 10);
-
-      await db.insert(users).values({
-        id: userId,
-        tenantId,
-        username: normalizedUsername,
-        email: normalizedEmail,
-        phone: phone || null,
-        passwordHash,
-        role: role || 'salesman',
-        status: 'active',
-      });
-
-      res.status(201).json({
-        id: userId,
-        tenantId,
-        username: normalizedUsername,
-        email: normalizedEmail,
-        phone: phone || null,
-        role: role || 'salesman',
-        status: 'active',
-      });
-    } catch (error) {
-      console.error('Error creating employee:', error);
-      res.status(500).json({ error: 'Internal server error' });
-    }
+  async (req, res) => {
+    const actor = req.user!;
+    const { user } = await registerMembership(req.body, {
+      tenantId: actor.tenantId,
+      actor,
+    });
+    res.status(201).json(profile(user));
   },
 );
 
-// ─── List Employees (Admin Only) ────────────────────────────────────
-router.get(
-  '/',
-  authorize('admin'),
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const tenantId = req.user!.tenantId;
+router.get('/', async (req, res) => {
+  const users = await memberships
+    .where('tenantId', '==', req.user!.tenantId)
+    .limit(100)
+    .get();
+  res.json(users.docs.map((doc) => profile(doc.data())));
+});
 
-      const allUsers = await db
-        .select({
-          id: users.id,
-          tenantId: users.tenantId,
-          username: users.username,
-          email: users.email,
-          phone: users.phone,
-          role: users.role,
-          status: users.status,
-          createdAt: users.createdAt,
-        })
-        .from(users)
-        .where(eq(users.tenantId, tenantId));
-
-      res.json(allUsers);
-    } catch (error) {
-      console.error('Error listing employees:', error);
-      res.status(500).json({ error: 'Internal server error' });
-    }
-  },
-);
-
-// ─── Update Employee Status / Details (Admin Only) ──────────────────
 router.patch(
   '/:id',
-  authorize('admin'),
-  fieldGuard({
-    admin: { reject: ['id', 'tenantId', 'role', 'username', 'passwordHash'] },
-  }),
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const id = req.params.id as string;
-      const tenantId = req.user!.tenantId;
-      const { status, email, phone } = req.body;
-
-      if (req.user!.sub === id && status === 'inactive') {
-        res.status(400).json({
-          error: 'Administrators cannot deactivate their own accounts',
-        });
-        return;
-      }
-
-      const employee = await db.query.users.findFirst({
-        where: and(eq(users.id, id), eq(users.tenantId, tenantId)),
-      });
-
-      if (!employee) {
-        res.status(404).json({ error: 'Employee not found in this tenant' });
-        return;
-      }
-
-      const updates: Partial<typeof users.$inferInsert> = {};
-      if (status !== undefined) {
-        if (status !== 'active' && status !== 'inactive') {
-          res
-            .status(400)
-            .json({ error: "Invalid status. Must be 'active' or 'inactive'" });
-          return;
-        }
-        updates.status = status;
-      }
-      if (email !== undefined) updates.email = normalizeEmail(email);
-      if (phone !== undefined) updates.phone = phone || null;
-
-      // Increment tokenVersion to invalidate all existing tokens when deactivating
-      if (status === 'inactive' && employee.status !== 'inactive') {
-        (updates as any).tokenVersion = (employee.tokenVersion ?? 0) + 1;
-      }
-
-      if (Object.keys(updates).length === 0) {
-        res.status(400).json({ error: 'No valid update fields provided' });
-        return;
-      }
-
-      await db
-        .update(users)
-        .set(updates)
-        .where(and(eq(users.id, id), eq(users.tenantId, tenantId)));
-
-      const updatedEmployee = await db.query.users.findFirst({
-        where: eq(users.id, id),
-      });
-
-      const { passwordHash, ...safeUser } = updatedEmployee!;
-      res.json(safeUser);
-    } catch (error) {
-      console.error('Error updating employee:', error);
-      res.status(500).json({ error: 'Internal server error' });
-    }
+  validate(
+    z
+      .object({
+        status: z.enum(['active', 'inactive']).optional(),
+        phone,
+      })
+      .strict()
+      .refine((value) => Object.keys(value).length > 0),
+  ),
+  async (req, res) => {
+    const actor = req.user!;
+    const ref = membershipRef(entityId(req.params.id));
+    const employee = await db.runTransaction(async (tx) => {
+      await checkActor(tx, actor);
+      const current = (await tx.get(ref)).data();
+      if (current?.tenantId !== actor.tenantId)
+        throw new CommandError(404, 'Employee not found in this tenant');
+      if (current.role === 'admin')
+        throw new CommandError(
+          400,
+          'Administrators cannot deactivate their own accounts',
+        );
+      const updates = { ...req.body };
+      if (updates.status === 'inactive' && current.status === 'active')
+        updates.tokenVersion = current.tokenVersion + 1;
+      tx.update(ref, updates);
+      return profile({ ...current, ...updates });
+    });
+    res.json(employee);
   },
 );
 
-// ─── Generate Invite Token (Admin Only) ──────────────────────────────
-router.post(
-  '/generate-invite',
-  authorize('admin'),
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const tenantId = req.user!.tenantId;
-
-      const inviteToken = jwt.sign(
-        { tenantId, role: 'salesman', action: 'invite' },
-        config.JWT_SECRET,
-        { expiresIn: '7d' },
-      );
-
-      res.json({ inviteToken });
-    } catch (error) {
-      console.error('Error generating invite token:', error);
-      res.status(500).json({ error: 'Internal server error' });
-    }
-  },
-);
+router.post('/generate-invite', async (req, res) => {
+  const inviteToken = jwt.sign(
+    { tenantId: req.user!.tenantId, role: 'salesman', action: 'invite' },
+    config.JWT_SECRET,
+    { expiresIn: '7d' },
+  );
+  res.json({ inviteToken });
+});
 
 export default router;

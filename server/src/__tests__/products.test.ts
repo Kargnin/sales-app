@@ -1,426 +1,201 @@
-import { describe, it, expect } from 'vitest';
-import { describeIfDb } from './helpers/dbAvailable.js';
+import { describe, beforeAll, it, expect } from 'vitest';
 import request from 'supertest';
+import {
+  registerAdmin,
+  registerSalesman,
+  createProduct,
+  createOrder,
+  createShop,
+  type Actor,
+} from './helpers/fixtures.js';
 import { app } from '../app.js';
-import { v4 as uuidv4 } from 'uuid';
+import { products } from '../db/schema.js';
 
-describeIfDb('Admin Product Catalog Management E2E Integration Tests', () => {
-  let adminToken: string;
-  let adminUser: any;
-  let salesmanToken: string;
-  let salesmanUser: any;
-
-  let shopId: string;
-  let productId: string;
-  let secondProductId: string;
-
-  const adminUsername = `admin_${uuidv4().substring(0, 8)}`;
-  const salesmanUsername = `sales_${uuidv4().substring(0, 8)}`;
-
-  it('1. Register Admin Business & Retrieve tenantId', async () => {
-    const res = await request(app).post('/auth/register').send({
-      businessName: 'SoapFactory Ltd',
-      username: adminUsername,
-      password: 'password123',
-      email: 'admin@soapfactory.com',
-    });
-
-    expect(res.status).toBe(201);
-    expect(res.body.accessToken).toBeDefined();
-    adminToken = res.body.accessToken;
-    adminUser = res.body.user;
+describe('Product catalog', () => {
+  let admin: Actor, salesman: Actor, outsider: Actor;
+  let id: string;
+  beforeAll(async () => {
+    admin = await registerAdmin();
+    salesman = await registerSalesman(admin);
+    outsider = await registerAdmin();
+    id = (await createProduct(admin)).id;
   });
+  const catalog = '/api/products';
 
-  it('2. Create and Login Salesman under same Tenant', async () => {
-    const res = await request(app)
-      .post('/api/users')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        username: salesmanUsername,
-        password: 'password123',
-        role: 'salesman',
-      });
-
-    expect(res.status).toBe(201);
-    salesmanUser = res.body;
-
-    const loginRes = await request(app).post('/auth/login').send({
-      username: salesmanUsername,
-      password: 'password123',
+  it('accepts only name and price and stamps the authenticated actor', async () => {
+    const created = await createProduct(admin, '  Laundry Soap  ', '43.5');
+    expect(created).toMatchObject({
+      tenantId: admin.tenantId,
+      name: 'Laundry Soap',
+      sellingPrice: '43.50',
+      createdByUserId: admin.id,
+      updatedByUserId: admin.id,
+      version: 1,
+      archivedAt: null,
     });
-
-    expect(loginRes.status).toBe(200);
-    salesmanToken = loginRes.body.accessToken;
+    expect(created).not.toHaveProperty('stockQuantity');
+    expect(created).not.toHaveProperty('stockStatus');
   });
-
-  it('3. Admin Creates Product successfully', async () => {
-    const res = await request(app)
-      .post('/api/products')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        name: 'Sparkle Lavender 500ml',
-        sku: 'SPK-LAV-500',
-        price: 85.5,
-        stockQuantity: 200,
-      });
-
-    expect(res.status).toBe(201);
-    expect(res.body.id).toBeDefined();
-    expect(res.body.name).toBe('Sparkle Lavender 500ml');
-    expect(res.body.price).toBe('85.50');
-    expect(res.body.stockQuantity).toBe(200);
-
-    productId = res.body.id;
+  it.each(['admin', 'salesman'])(
+    'allows catalog and detail reads by %s',
+    async (role) => {
+      const { token } = role === 'admin' ? admin : salesman;
+      const list = await request(app)
+        .get(catalog)
+        .set('Authorization', token)
+        .expect(200);
+      expect(list.body).toContainEqual(expect.objectContaining({ id }));
+      const info = await request(app)
+        .get(catalog + '/' + id)
+        .set('Authorization', token)
+        .expect(200);
+      expect(info.body.id).toBe(id);
+    },
+  );
+  it('filters and pages by product name', async () => {
+    const result = await request(app)
+      .get(catalog + '?search=soap&page=1&limit=1')
+      .set('Authorization', admin.token)
+      .expect(200);
+    expect(result.body.products).toHaveLength(1);
+    expect(result.body.pagination.totalCount).toBeGreaterThanOrEqual(1);
   });
-
-  it('4. Salesman POST Product is Blocked (403)', async () => {
-    const res = await request(app)
-      .post('/api/products')
-      .set('Authorization', `Bearer ${salesmanToken}`)
-      .send({
-        name: 'Illegal Lavender 500ml',
-        sku: 'SPK-ILL-500',
-        price: 40.0,
-        stockQuantity: 10,
-      });
-
-    expect(res.status).toBe(403);
+  it('does not allow a duplicate active name ignoring case and whitespace', async () => {
+    await request(app)
+      .post(catalog)
+      .set('Authorization', admin.token)
+      .send({ name: ' SOAP ', sellingPrice: '1' })
+      .expect(409);
+    await createProduct(outsider);
   });
-
-  it('5. Retrieve Products Catalog (both roles can read)', async () => {
-    const res = await request(app)
-      .get('/api/products')
-      .set('Authorization', `Bearer ${salesmanToken}`);
-
-    expect(res.status).toBe(200);
-    expect(Array.isArray(res.body)).toBe(true);
-    const match = res.body.find((p: any) => p.id === productId);
-    expect(match).toBeDefined();
-    expect(match.name).toBe('Sparkle Lavender 500ml');
+  it('requires authentication', async () => {
+    await request(app).get(catalog).expect(401);
+    await request(app).post(catalog).send({}).expect(401);
   });
-
-  it('6. Admin Updates Product successfully', async () => {
-    const res = await request(app)
-      .patch(`/api/products/${productId}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        price: 90.0,
-        stockQuantity: 180,
-      });
-
-    expect(res.status).toBe(200);
-    expect(res.body.product.price).toBe('90.00');
-    expect(res.body.product.stockQuantity).toBe(180);
+  it('denies Salesman writes', async () => {
+    await request(app)
+      .post(catalog)
+      .set('Authorization', salesman.token)
+      .send({ name: 'Soap', sellingPrice: '2' })
+      .expect(403);
+    await request(app)
+      .patch(catalog + '/' + id)
+      .set('Authorization', salesman.token)
+      .send({ name: 'Edited', expectedVersion: 1 })
+      .expect(403);
   });
-
-  it('7. Salesman PATCH Product is Blocked (403)', async () => {
-    const res = await request(app)
-      .patch(`/api/products/${productId}`)
-      .set('Authorization', `Bearer ${salesmanToken}`)
-      .send({
-        price: 10.0,
-      });
-
-    expect(res.status).toBe(403);
+  it('isolates reads and updates between Tenants', async () => {
+    const list = await request(app)
+      .get(catalog)
+      .set('Authorization', outsider.token)
+      .expect(200);
+    expect(list.body).not.toContainEqual(expect.objectContaining({ id }));
+    await request(app)
+      .get(catalog + '/' + id)
+      .set('Authorization', outsider.token)
+      .expect(404);
+    await request(app)
+      .patch(catalog + '/' + id)
+      .set('Authorization', outsider.token)
+      .send({ name: 'Changed', expectedVersion: 1 })
+      .expect(404);
   });
-
-  it('8. Admin Deletes Unordered Product successfully', async () => {
-    // Let's create a second product to delete
-    const createRes = await request(app)
-      .post('/api/products')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        name: 'Sparkle Mint 250ml',
-        sku: 'SPK-MNT-250',
-        price: 45.0,
-        stockQuantity: 100,
-      });
-
-    expect(createRes.status).toBe(201);
-    secondProductId = createRes.body.id;
-
-    // Salesman attempts delete -> Blocked
-    const salesmanDeleteRes = await request(app)
-      .delete(`/api/products/${secondProductId}`)
-      .set('Authorization', `Bearer ${salesmanToken}`);
-    expect(salesmanDeleteRes.status).toBe(403);
-
-    // Admin attempts delete -> Successful
-    const adminDeleteRes = await request(app)
-      .delete(`/api/products/${secondProductId}`)
-      .set('Authorization', `Bearer ${adminToken}`);
-    expect(adminDeleteRes.status).toBe(200);
-    expect(adminDeleteRes.body.message).toBe('Product deleted successfully');
+  it.each([
+    { name: '' },
+    { name: ' '.repeat(8) },
+    { name: 'X'.repeat(121) },
+    { sellingPrice: 2 },
+    { sellingPrice: '-1' },
+    { sellingPrice: '0' },
+    { sellingPrice: '1.001' },
+    { stockQuantity: 10 },
+    { sku: '111' },
+    { category: 'soap' },
+    { id: 'forged' },
+    { tenantId: 'forged' },
+    { createdByUserId: 'forged' },
+    { archivedAt: new Date() },
+  ])('rejects a bad value or forbidden attribute %o', async (fields) => {
+    await request(app)
+      .post(catalog)
+      .set('Authorization', admin.token)
+      .send({ name: 'Invalid Product', sellingPrice: '2', ...fields })
+      .expect(400);
   });
-
-  it('9. Deletion Safety Guard Blocks Ordered Product', async () => {
-    // 1. Create a shop via admin
-    const shopRes = await request(app)
-      .post('/api/shops')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        name: 'Test Safe Shop',
-        phone: '9888877776',
-        ownerName: 'Subbarao',
-        address: '15 Gandhi Marg, Pune',
-        latitude: 18.5204,
-        longitude: 73.8567,
-      });
-
-    expect(shopRes.status).toBe(201);
-    shopId = shopRes.body.id;
-
-    // 2. Place an order containing `productId`
-    const orderRes = await request(app)
-      .post('/api/orders')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        shopId,
-        source: 'admin_self',
-        items: [
-          {
-            productId,
-            quantity: 5,
-            unitPrice: 85.5,
-          },
-        ],
-      });
-
-    expect(orderRes.status).toBe(201);
-
-    // 3. Attempt to delete `productId` -> Blocked due to active order constraint!
-    const deleteRes = await request(app)
-      .delete(`/api/products/${productId}`)
-      .set('Authorization', `Bearer ${adminToken}`);
-
-    expect(deleteRes.status).toBe(400);
-    expect(deleteRes.body.error).toBe('active_order_conflict');
-    expect(deleteRes.body.message).toContain('Cannot delete product');
+  it('allows partial edits, preserving creator and rejecting stale versions', async () => {
+    const { id } = await createProduct(admin, 'Spare', '10');
+    const path = catalog + '/' + id;
+    const result = await request(app)
+      .patch(path)
+      .set('Authorization', admin.token)
+      .send({ name: 'Spare 500 g', expectedVersion: 1 })
+      .expect(200);
+    expect(result.body.product).toMatchObject({
+      name: 'Spare 500 g',
+      sellingPrice: '10.00',
+      version: 2,
+      createdByUserId: admin.id,
+    });
+    const stale = await request(app)
+      .patch(path)
+      .set('Authorization', admin.token)
+      .send({ sellingPrice: '1.00', expectedVersion: 1 })
+      .expect(409);
+    expect(stale.body.current.version).toBe(2);
+    await request(app)
+      .patch(path)
+      .set('Authorization', admin.token)
+      .send({ expectedVersion: 2 })
+      .expect(400);
+    await request(app)
+      .patch(path)
+      .set('Authorization', admin.token)
+      .send({ name: 'Missing version' })
+      .expect(400);
   });
-
-  describe('Strict Security & Scoping Guards', () => {
-    let secondAdminToken: string;
-    const secondAdminUsername = `adminB_${uuidv4().substring(0, 8)}`;
-
-    it('10. Register Admin B & Retrieve Tenant B context', async () => {
-      const res = await request(app).post('/auth/register').send({
-        businessName: 'BubbleCo Ltd',
-        username: secondAdminUsername,
-        password: 'password123',
-        email: 'adminB@bubbleco.com',
-      });
-
-      expect(res.status).toBe(201);
-      expect(res.body.accessToken).toBeDefined();
-      secondAdminToken = res.body.accessToken;
-    });
-
-    it('11. Cross-Tenant Separation: Admin B GET Products does not leak Tenant A data', async () => {
-      const res = await request(app)
-        .get('/api/products')
-        .set('Authorization', `Bearer ${secondAdminToken}`);
-
-      expect(res.status).toBe(200);
-      expect(Array.isArray(res.body)).toBe(true);
-      const containsTenantAProduct = res.body.some(
-        (p: any) => p.id === productId,
-      );
-      expect(containsTenantAProduct).toBe(false);
-    });
-
-    it('12. Cross-Tenant Separation: Admin B PATCH Tenant A Product returns 404', async () => {
-      const res = await request(app)
-        .patch(`/api/products/${productId}`)
-        .set('Authorization', `Bearer ${secondAdminToken}`)
-        .send({
-          price: 99.99,
-        });
-
-      expect(res.status).toBe(404);
-      expect(res.body.error).toBe('Product not found');
-    });
-
-    it('13. Cross-Tenant Separation: Admin B DELETE Tenant A Product returns 404', async () => {
-      const res = await request(app)
-        .delete(`/api/products/${productId}`)
-        .set('Authorization', `Bearer ${secondAdminToken}`);
-
-      expect(res.status).toBe(404);
-      expect(res.body.error).toBe('Product not found');
-    });
-
-    it('14. Unauthenticated Access is Blocked (401)', async () => {
-      const postRes = await request(app)
-        .post('/api/products')
-        .send({ name: 'Hack Name', price: 10 });
-      expect(postRes.status).toBe(401);
-
-      const patchRes = await request(app)
-        .patch(`/api/products/${productId}`)
-        .send({ price: 10 });
-      expect(patchRes.status).toBe(401);
-
-      const deleteRes = await request(app).delete(`/api/products/${productId}`);
-      expect(deleteRes.status).toBe(401);
-    });
-
-    it('15. FieldGuard Blocks Restricted Fields Injection (400)', async () => {
-      // POST attempt to inject tenantId
-      const postRes = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Inject Test',
-          sku: 'INJ-1',
-          price: 15.0,
-          tenantId: 'some-other-tenant-id',
-        });
-
-      expect(postRes.status).toBe(400);
-      expect(postRes.body.error).toContain("forbidden for role 'admin'");
-
-      // PATCH attempt to inject id
-      const patchRes = await request(app)
-        .patch(`/api/products/${productId}`)
-        .set('Authorization', `Bearer={adminToken}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          id: 'new-injected-id',
-        });
-
-      expect(patchRes.status).toBe(400);
-      expect(patchRes.body.error).toContain("forbidden for role 'admin'");
-    });
-
-    it('16. Validation Schema Blocks Invalid Price/Stock (400)', async () => {
-      const res = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Negative pricing test',
-          price: -10.0,
-          stockQuantity: -5,
-        });
-
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('Validation failed');
-    });
+  it('never exposes hard delete even before an order exists', async () => {
+    const path = catalog + '/' + id;
+    await request(app)
+      .delete(path)
+      .set('Authorization', admin.token)
+      .expect(404);
+    const shop = await createShop(admin);
+    await createOrder(admin, shop.id, id);
+    await request(app)
+      .delete(path)
+      .set('Authorization', admin.token)
+      .expect(404);
+    await request(app).get(path).set('Authorization', admin.token).expect(200);
   });
-
-  describe('Extended Product Fields & Validation', () => {
-    it('17. Create product with all extended fields', async () => {
-      const res = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Organic Honey 250g',
-          price: 350.0,
-          description: 'Pure organic honey from Himalayan farms',
-          category: 'Pantry',
-          unit: '250g',
-        });
-
-      expect(res.status).toBe(201);
-      expect(res.body.id).toBeDefined();
-      expect(res.body.name).toBe('Organic Honey 250g');
-      expect(res.body.price).toBe('350.00');
-      expect(res.body.description).toBe(
-        'Pure organic honey from Himalayan farms',
-      );
-      expect(res.body.category).toBe('Pantry');
-      expect(res.body.unit).toBe('250g');
+  it('prevents editing archived Products and excludes them from the active catalog', async () => {
+    const archived = await createProduct(admin, 'Obsolete');
+    await products(admin.tenantId).doc(archived.id).update({
+      archivedAt: new Date().toISOString(),
+      archivedByUserId: admin.id,
     });
-
-    it('19. Create product with only name and price sets sensible defaults', async () => {
-      const res = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Minimal Product',
-          price: 25.0,
-        });
-
-      expect(res.status).toBe(201);
-      expect(res.body.stockQuantity).toBe(0);
-      expect(res.body.description).toBeNull();
-      expect(res.body.category).toBeNull();
-      expect(res.body.unit).toBeNull();
-    });
-
-    it('20. Validation rejects product with negative price', async () => {
-      const res = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Negative Price',
-          price: -50.0,
-        });
-
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('Validation failed');
-    });
-
-    it('23. Validation rejects product with empty name', async () => {
-      const res = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: '',
-          price: 10.0,
-        });
-
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('Validation failed');
-    });
-
-    it('24. Admin updates product category via PATCH', async () => {
-      // Create a product with an initial category
-      const createRes = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Re-categorizable Product',
-          price: 75.0,
-          category: 'Drinks',
-        });
-      expect(createRes.status).toBe(201);
-      const updateProductId = createRes.body.id;
-
-      // Update the category
-      const res = await request(app)
-        .patch(`/api/products/${updateProductId}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          category: 'Beverages',
-        });
-
-      expect(res.status).toBe(200);
-      expect(res.body.product.category).toBe('Beverages');
-    });
-
-    it('25. Admin updates product description via PATCH with partial payload', async () => {
-      const createRes = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Partially Updatable Product',
-          price: 200.0,
-        });
-      expect(createRes.status).toBe(201);
-      const updateProductId = createRes.body.id;
-
-      const res = await request(app)
-        .patch(`/api/products/${updateProductId}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          description:
-            'Updated description only — verifies partial PATCH works',
-        });
-
-      expect(res.status).toBe(200);
-      expect(res.body.product.description).toBe(
-        'Updated description only — verifies partial PATCH works',
-      );
-    });
+    const path = catalog + '/' + archived.id;
+    await request(app)
+      .patch(path)
+      .set('Authorization', admin.token)
+      .send({ expectedVersion: 1, name: 'Restored' })
+      .expect(409);
+    await request(app)
+      .get(path)
+      .set('Authorization', salesman.token)
+      .expect(404);
+    const sales = await request(app)
+      .get(catalog + '?includeArchived=true')
+      .set('Authorization', salesman.token)
+      .expect(200);
+    expect(sales.body).not.toContainEqual(
+      expect.objectContaining({ id: archived.id }),
+    );
+    const owners = await request(app)
+      .get(catalog + '?includeArchived=true')
+      .set('Authorization', admin.token)
+      .expect(200);
+    expect(owners.body).toContainEqual(
+      expect.objectContaining({ id: archived.id }),
+    );
   });
 });

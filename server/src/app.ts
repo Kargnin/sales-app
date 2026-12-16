@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { requestError } from './db/errors.js';
 import { config } from './config.js';
 import { requestId } from './middleware/requestId.js';
 import { requestLogger } from './middleware/requestLogger.js';
@@ -57,16 +58,22 @@ app.use((_req, res) => {
 // ─── Global Error Handler ────────────────────────────
 app.use(
   (
-    err: Error,
-    _req: express.Request,
+    err: unknown,
+    req: express.Request,
     res: express.Response,
     _next: express.NextFunction,
   ) => {
+    const failure = requestError(err);
+    if (failure) {
+      res.status(failure.status).json(failure.body);
+      return;
+    }
+    // Keep credentials, document contents and SDK diagnostics out of responses and logs.
     console.error(
       JSON.stringify({
         level: 'error',
-        message: err.message,
-        stack: process.env.NODE_ENV !== 'production' ? err.stack : undefined,
+        requestId: req.requestId,
+        message: 'Unhandled request error',
         timestamp: new Date().toISOString(),
       }),
     );

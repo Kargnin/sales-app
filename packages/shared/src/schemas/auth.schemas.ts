@@ -11,10 +11,7 @@ export const registerBusinessSchema = z.object({
     .string()
     .min(3, { message: 'Username must be at least 3 characters' })
     .max(100),
-  email: z.preprocess(
-    emptyToUndefined,
-    z.string().email({ message: 'Invalid email address' }).optional(),
-  ),
+  email: z.string().trim().email({ message: 'Invalid email address' }).max(255),
   phone: z.preprocess(
     emptyToUndefined,
     z
@@ -57,7 +54,7 @@ export const createEmployeeSchema = z.object({
     .string()
     .min(8, { message: 'Password must be at least 8 characters' })
     .max(128),
-  role: z.enum(['salesman', 'admin']).default('salesman'),
+  role: z.literal('salesman').default('salesman'),
 });
 export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
 

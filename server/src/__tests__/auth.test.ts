@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { describeIfDb } from './helpers/dbAvailable.js';
 import request from 'supertest';
 import { app } from '../app.js';
 import { v4 as uuidv4 } from 'uuid';
 
-describeIfDb('Auth, RBAC & Multi-Tenancy Integration', () => {
+describe('Auth, RBAC & Multi-Tenancy Integration', () => {
   let tenantAAdminToken: string;
   let tenantAAdminUser: any;
   let tenantASalesmanToken: string;
@@ -43,6 +42,7 @@ describeIfDb('Auth, RBAC & Multi-Tenancy Integration', () => {
     const res = await request(app).post('/auth/register').send({
       businessName: 'Another Corp',
       username: tenantAUsername, // Duplicate
+      email: tenantAEmail,
       password: 'password123',
     });
 
@@ -116,7 +116,7 @@ describeIfDb('Auth, RBAC & Multi-Tenancy Integration', () => {
       .send({
         username: salesmanUsername,
         password: 'password123',
-        email: 'salesman@soap.com',
+        email: salesmanUsername + '@soap.com',
         phone: '8888888888',
         role: 'salesman',
       });
@@ -152,12 +152,14 @@ describeIfDb('Auth, RBAC & Multi-Tenancy Integration', () => {
 
   it('10. Multi-Tenancy Isolation - Admin B cannot see or edit Tenant A users', async () => {
     // Register Tenant B
-    const registerRes = await request(app).post('/auth/register').send({
-      businessName: 'Tenant B Soap Co',
-      username: tenantBUsername,
-      password: 'password123',
-      email: 'admin_b@soap.com',
-    });
+    const registerRes = await request(app)
+      .post('/auth/register')
+      .send({
+        businessName: 'Tenant B Soap Co',
+        username: tenantBUsername,
+        password: 'password123',
+        email: tenantBUsername + '@soap.com',
+      });
     tenantBAdminToken = registerRes.body.accessToken;
     tenantBAdminUser = registerRes.body.user;
 
@@ -212,7 +214,7 @@ describeIfDb('Auth, RBAC & Multi-Tenancy Integration', () => {
   });
 });
 
-describeIfDb('Session Revocation (Logout & tokenVersion)', () => {
+describe('Session Revocation (Logout & tokenVersion)', () => {
   const unique = Date.now().toString(36);
   const password = 'password123';
 

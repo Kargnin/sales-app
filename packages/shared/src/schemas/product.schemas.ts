@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { positiveAmount } from './amount';
 
 // ─── Step schemas (product onboarding wizard) ─────
 
@@ -18,24 +19,32 @@ export const step2PricingSchema = z.object({
 });
 export type Step2PricingInput = z.infer<typeof step2PricingSchema>;
 
-/** Combined schema matching createProductSchema (all fields from both steps) */
+/** Product entry form values */
 export const productWizardSchema =
   step1BasicInfoSchema.merge(step2PricingSchema);
 export type ProductWizardInput = z.infer<typeof productWizardSchema>;
 
-// ─── CRUD schemas (server-side) ────────────────────
-
-export const createProductSchema = z.object({
-  name: z.string().min(1).max(255),
-  sku: z.string().max(100).nullable().optional(),
-  price: z.number().positive(),
-  stockQuantity: z.number().int().nonnegative().default(0),
-  imageUrl: z.string().max(500).nullable().optional(),
-  category: z.string().max(100).nullable().optional(),
-  description: z.string().nullable().optional(),
-  unit: z.string().max(50).nullable().optional(),
-});
+export const createProductSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .regex(/[^\p{Cc}\s]/u),
+    sellingPrice: positiveAmount(10),
+  })
+  .strict();
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 
-export const updateProductSchema = createProductSchema.partial();
+export const updateProductSchema = createProductSchema
+  .partial()
+  .extend({
+    expectedVersion: z.number().int().positive(),
+  })
+  .refine(
+    ({ name, sellingPrice }) =>
+      name !== undefined || sellingPrice !== undefined,
+    'Provide a product edit',
+  );
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;

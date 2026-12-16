@@ -1,402 +1,263 @@
-import { Router, Request, Response } from 'express';
-import { v4 as uuidv4 } from 'uuid';
-import { eq, and, inArray, sql } from 'drizzle-orm';
+import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
+import { Filter, type Transaction } from 'firebase-admin/firestore';
 import { db } from '../db/connection.js';
-import { shops, orders, users } from '../db/schema.js';
-import { createShopSchema, updateShopSchema } from '@sales-app/shared';
+import {
+  checkActor,
+  entityId,
+  shops,
+  tenantRef,
+  type Shop,
+  type Revision,
+} from '../db/schema.js';
+import { CommandError } from '../db/errors.js';
+import {
+  createShopSchema,
+  updateShopSchema,
+  approveShopSchema,
+  rejectShopSchema,
+  type CreateShopInput,
+  type UpdateShopInput,
+  type AuthPayload,
+} from '@sales-app/shared';
 import {
   authenticate,
   authorize,
   tenantScope,
-  fieldGuard,
   validate,
 } from '../middleware/index.js';
-import { notifyAdmins, notifyUser } from '../services/notification.service.js';
+import { notifyUser } from '../services/notification.service.js';
+import { readList } from './paging.js';
 
 const router = Router();
-
 router.use(authenticate, tenantScope);
 
-// ─── Get Scoped Tenant Shops ──────────────────────────────────────────
-router.get('/', async (req: Request, res: Response): Promise<void> => {
-  try {
-    const tenantId = req.user!.tenantId;
-    const pageParam = req.query.page;
-    const limitParam = req.query.limit;
+function visibleShop(shop: Shop | undefined, actor: AuthPayload) {
+  if (
+    !shop ||
+    (actor.role !== 'admin' &&
+      shop.registeredByUserId !== actor.sub &&
+      (shop.archivedAt || shop.approvalStatus !== 'approved'))
+  )
+    throw new CommandError(404, 'Shop not found');
+  return shop;
+}
 
-    if (pageParam !== undefined) {
-      const page = parseInt(pageParam as string, 10) || 1;
-      const limit = parseInt(limitParam as string, 10) || 10;
-      const offset = (page - 1) * limit;
+async function editableShop(
+  tx: Transaction,
+  actor: AuthPayload,
+  id: string,
+  expectedVersion: number,
+) {
+  await checkActor(tx, actor);
+  const ref = shops(actor.tenantId).doc(id);
+  const current = visibleShop((await tx.get(ref)).data(), actor);
+  if (current.archivedAt || current.version !== expectedVersion)
+    throw new CommandError(
+      409,
+      'Shop cannot be edited at this version',
+      current,
+    );
+  return current;
+}
 
-      const [paginatedShops, countResult] = await Promise.all([
-        db
-          .select()
-          .from(shops)
-          .where(eq(shops.tenantId, tenantId))
-          .limit(limit)
-          .offset(offset),
-        db
-          .select({ value: sql<number>`count(*)` })
-          .from(shops)
-          .where(eq(shops.tenantId, tenantId)),
-      ]);
+// The Shop contains the current revision for single-read lists. Historical
+// references point to the original captured proposal even after replacement.
+function addLocation(
+  tx: Transaction,
+  actor: AuthPayload,
+  shopId: string,
+  revisionNumber: number,
+  input: CreateShopInput['referenceLocation'],
+): Revision {
+  const revision: Revision = {
+    ...input,
+    id: randomUUID(),
+    shopId,
+    tenantId: actor.tenantId,
+    proposedByUserId: actor.sub,
+    revisionNumber,
+    serverReceivedAt: new Date().toISOString(),
+    confirmationStatus: 'pending',
+    confirmedByUserId: null,
+    confirmedAt: null,
+    trustStatus: 'untrusted',
+    trustPolicyVersion: 1,
+  };
+  tx.create(
+    tenantRef(actor.tenantId)
+      .collection('shopReferenceLocationRevisions')
+      .doc(revision.id),
+    revision,
+  );
+  return revision;
+}
 
-      const totalCount = Number(countResult[0]?.value || 0);
-      const totalPages = Math.ceil(totalCount / limit);
+function recordEvent(
+  tx: Transaction,
+  shop: Shop,
+  eventType: string,
+  reason?: string,
+) {
+  const id = randomUUID();
+  tx.create(tenantRef(shop.tenantId).collection('auditLogs').doc(id), {
+    id,
+    tenantId: shop.tenantId,
+    actorUserId: shop.updatedByUserId,
+    entityType: 'shop',
+    entityId: shop.id,
+    eventType,
+    reason: reason ?? null,
+    createdAt: shop.updatedAt,
+  });
+}
 
-      res.json({
-        shops: paginatedShops,
-        pagination: { totalCount, totalPages, currentPage: page, limit },
-      });
-    } else {
-      const tenantShops = await db
-        .select()
-        .from(shops)
-        .where(eq(shops.tenantId, tenantId));
-      res.json(tenantShops);
-    }
-  } catch (error) {
-    console.error('Error fetching shops:', error);
-    res.status(500).json({ error: 'Internal server error' });
+router.get('/', async (req, res) => {
+  const { role, sub, tenantId } = req.user!;
+  let query = shops(tenantId).orderBy('name');
+  if (role !== 'admin') {
+    query = query.where(
+      Filter.or(
+        Filter.and(
+          Filter.where('approvalStatus', '==', 'approved'),
+          Filter.where('archivedAt', '==', null),
+        ),
+        Filter.where('registeredByUserId', '==', sub),
+      ),
+    );
   }
+  res.json(await readList(query, req, 'shops'));
 });
 
-// ─── Create Shop ──────────────────────────────────────────────────────
-router.post(
-  '/',
-  authorize('admin', 'salesman'),
-  fieldGuard({
-    salesman: { reject: ['status', 'id', 'tenantId', 'createdByUserId'] },
-    admin: { reject: ['id', 'tenantId'] },
-  }),
-  validate(createShopSchema),
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const {
-        name,
-        ownerName,
-        phone,
-        address,
-        imageUrl,
-        additionalOwners,
-        latitude,
-        longitude,
-      } = req.body;
-      const tenantId = req.user!.tenantId;
-      const userId = req.user!.sub;
-      const role = req.user!.role;
-
-      const defaultStatus = role === 'admin' ? 'approved' : 'pending_approval';
-      const shopId = uuidv4();
-
-      await db.insert(shops).values({
-        id: shopId,
-        tenantId,
-        name,
-        ownerName: ownerName || null,
-        phone,
-        address: address || null,
-        imageUrl: imageUrl || null,
-        additionalOwners: additionalOwners || null,
-        latitude: latitude !== undefined ? String(latitude) : null,
-        longitude: longitude !== undefined ? String(longitude) : null,
-        status: defaultStatus,
-        createdByUserId: userId,
-      });
-
-      const newShop = await db.query.shops.findFirst({
-        where: eq(shops.id, shopId),
-      });
-
-      if (defaultStatus === 'pending_approval') {
-        await notifyAdmins(
-          tenantId,
-          'New Outlet Requires Approval',
-          `${name} was registered and requires admin approval.`,
-          'shop_approval',
-          shopId,
-        );
-      }
-
-      res.status(201).json(newShop);
-    } catch (error) {
-      console.error('Error creating shop:', error);
-      res.status(500).json({ error: 'Internal server error' });
-    }
-  },
-);
-
-// ─── Approve Shop (Admin Only) ─────────────────────────────────────────
-router.patch(
-  '/:id/approve',
-  authorize('admin'),
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const id = req.params.id as string;
-      const tenantId = req.user!.tenantId;
-
-      const existingShop = await db.query.shops.findFirst({
-        where: and(eq(shops.id, id), eq(shops.tenantId, tenantId)),
-      });
-
-      if (!existingShop) {
-        res.status(404).json({ error: 'Shop not found' });
-        return;
-      }
-
-      await db
-        .update(shops)
-        .set({ status: 'approved' })
-        .where(eq(shops.id, id));
-
-      if (existingShop.createdByUserId) {
-        await notifyUser(
-          tenantId,
-          existingShop.createdByUserId,
-          'Outlet Approved',
-          `${existingShop.name} has been approved by admin.`,
-          'shop_approval',
-          id,
-        );
-      }
-
-      res.json({ message: 'Shop approved successfully', id });
-    } catch (error) {
-      console.error('Error approving shop:', error);
-      res.status(500).json({ error: 'Internal server error' });
-    }
-  },
-);
-
-// ─── Reject Shop (Admin Only) ──────────────────────────────────────────
-router.patch(
-  '/:id/reject',
-  authorize('admin'),
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const id = req.params.id as string;
-      const tenantId = req.user!.tenantId;
-
-      const existingShop = await db.query.shops.findFirst({
-        where: and(eq(shops.id, id), eq(shops.tenantId, tenantId)),
-      });
-
-      if (!existingShop) {
-        res.status(404).json({ error: 'Shop not found' });
-        return;
-      }
-
-      const shopOrders = await db
-        .select()
-        .from(orders)
-        .where(and(eq(orders.shopId, id), eq(orders.tenantId, tenantId)));
-
-      const nonCancellableOrders = shopOrders.filter(
-        (o) => o.status === 'dispatched' || o.status === 'delivered',
-      );
-
-      if (nonCancellableOrders.length > 0) {
-        res.status(400).json({
-          error: 'non_cancellable_orders',
-          message:
-            'Cannot reject this shop because there are orders that have already been dispatched or delivered.',
-          orders: nonCancellableOrders,
-        });
-        return;
-      }
-
-      const cancellableStatuses = ['pending_approval', 'confirmed'] as const;
-      const ordersToCancel = shopOrders.filter((o) =>
-        (cancellableStatuses as readonly string[]).includes(o.status),
-      );
-
-      await db.transaction(async (tx) => {
-        if (ordersToCancel.length > 0) {
-          await tx
-            .update(orders)
-            .set({ status: 'cancelled' })
-            .where(
-              and(
-                eq(orders.shopId, id),
-                eq(orders.tenantId, tenantId),
-                inArray(orders.status, cancellableStatuses),
-              ),
-            );
-        }
-
-        await tx
-          .update(shops)
-          .set({ status: 'rejected' })
-          .where(eq(shops.id, id));
-      });
-
-      // Send notifications outside transaction so failures don't roll back
-      if (existingShop.createdByUserId) {
-        await notifyUser(
-          tenantId,
-          existingShop.createdByUserId,
-          'Outlet Rejected',
-          `${existingShop.name} has been rejected by admin.`,
-          'shop_approval',
-          id,
-        );
-      }
-
-      for (const order of ordersToCancel) {
-        if (order.salesmanId) {
-          await notifyUser(
-            tenantId,
-            order.salesmanId,
-            'Order Cancelled',
-            `Order for ${existingShop.name} has been cancelled because the outlet was rejected.`,
-            'order_status',
-            order.id,
-          );
-        }
-      }
-
-      res.json({
-        message: 'Shop rejected successfully',
-        id,
-        cancelledOrdersCount: ordersToCancel.length,
-      });
-    } catch (error) {
-      console.error('Error rejecting shop:', error);
-      res.status(500).json({ error: 'Internal server error' });
-    }
-  },
-);
-
-// ─── Edit Shop Details (Admin Only) ───────────────────────────────────
-router.patch(
-  '/:id',
-  authorize('admin'),
-  fieldGuard({ admin: { reject: ['id', 'tenantId'] } }),
-  validate(updateShopSchema),
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const id = req.params.id as string;
-      const tenantId = req.user!.tenantId;
-
-      const existingShop = await db.query.shops.findFirst({
-        where: and(eq(shops.id, id), eq(shops.tenantId, tenantId)),
-      });
-
-      if (!existingShop) {
-        res.status(404).json({ error: 'Shop not found' });
-        return;
-      }
-
-      const {
-        name,
-        ownerName,
-        phone,
-        address,
-        imageUrl,
-        additionalOwners,
-        latitude,
-        longitude,
-      } = req.body;
-
-      await db
-        .update(shops)
-        .set({
-          name: name !== undefined ? name : undefined,
-          ownerName: ownerName !== undefined ? ownerName : undefined,
-          phone: phone !== undefined ? phone : undefined,
-          address: address !== undefined ? address : undefined,
-          imageUrl: imageUrl !== undefined ? imageUrl : undefined,
-          additionalOwners:
-            additionalOwners !== undefined ? additionalOwners : undefined,
-          latitude: latitude !== undefined ? String(latitude) : undefined,
-          longitude: longitude !== undefined ? String(longitude) : undefined,
-        })
-        .where(eq(shops.id, id));
-
-      const updatedShop = await db.query.shops.findFirst({
-        where: eq(shops.id, id),
-      });
-      res.json({
-        message: 'Shop details updated successfully',
-        shop: updatedShop,
-      });
-    } catch (error) {
-      console.error('Error editing shop:', error);
-      res.status(500).json({ error: 'Internal server error' });
-    }
-  },
-);
-
-// ─── Get Single Shop Details ──────────────────────────────────────────
-router.get('/:id', async (req: Request, res: Response): Promise<void> => {
-  try {
-    const id = req.params.id as string;
-    const tenantId = req.user!.tenantId;
-
-    const shop = await db.query.shops.findFirst({
-      where: and(eq(shops.id, id), eq(shops.tenantId, tenantId)),
-    });
-
-    if (!shop) {
-      res.status(404).json({ error: 'Shop not found' });
-      return;
-    }
-
-    res.json(shop);
-  } catch (error) {
-    console.error('Error fetching shop detail:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
+router.get('/:id', async (req, res) => {
+  const actor = req.user!;
+  const doc = await shops(actor.tenantId).doc(entityId(req.params.id)).get();
+  res.json(visibleShop(doc.data(), actor));
 });
 
-// ─── Delete Shop (Admin Only) ──────────────────────────────────────────
-router.delete(
-  '/:id',
-  authorize('admin'),
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const id = req.params.id as string;
-      const tenantId = req.user!.tenantId;
-
-      const existingShop = await db.query.shops.findFirst({
-        where: and(eq(shops.id, id), eq(shops.tenantId, tenantId)),
+router.post('/', validate(createShopSchema), async (req, res) => {
+  const actor = req.user!;
+  const { tenantId, sub, role } = actor;
+  const {
+    referenceLocation,
+    name,
+    primaryPhone,
+    addressLine,
+  }: CreateShopInput = req.body;
+  const id = randomUUID();
+  const shop = await db.runTransaction(async (tx) => {
+    const tenant = await checkActor(tx, actor);
+    const revision = addLocation(tx, actor, id, 1, referenceLocation);
+    const now = new Date().toISOString();
+    const created: Shop = {
+      id,
+      name,
+      primaryPhone,
+      addressLine: addressLine ?? null,
+      tenantId,
+      registeredByUserId: sub,
+      updatedByUserId: sub,
+      currentReferenceLocationRevisionId: revision.id,
+      referenceLocation: revision,
+      approvalStatus: role === 'admin' ? 'approved' : 'pending_approval',
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      archivedByUserId: null,
+      version: 1,
+    };
+    tx.create(shops(tenantId).doc(id), created);
+    recordEvent(tx, created, created.approvalStatus);
+    if (created.approvalStatus === 'pending_approval') {
+      notifyUser(tx, tenantId, tenant.adminId, {
+        type: 'shop_approval',
+        relatedEntityId: id,
+        title: 'Shop needs approval',
+        message: name + ' has been submitted for review.',
       });
-
-      if (!existingShop) {
-        res.status(404).json({ error: 'Shop not found' });
-        return;
-      }
-
-      const shopOrders = await db
-        .select()
-        .from(orders)
-        .where(and(eq(orders.shopId, id), eq(orders.tenantId, tenantId)));
-
-      const nonCancellableOrders = shopOrders.filter(
-        (o) => o.status === 'dispatched' || o.status === 'delivered',
-      );
-
-      if (nonCancellableOrders.length > 0) {
-        res.status(400).json({
-          error: 'non_cancellable_orders',
-          message:
-            'Cannot delete this shop because there are orders that have already been dispatched or delivered.',
-          orders: nonCancellableOrders,
-        });
-        return;
-      }
-
-      await db
-        .delete(shops)
-        .where(and(eq(shops.id, id), eq(shops.tenantId, tenantId)));
-
-      res.json({ message: 'Shop deleted successfully', id });
-    } catch (error) {
-      console.error('Error deleting shop:', error);
-      res.status(500).json({ error: 'Internal server error' });
     }
-  },
-);
+    return created;
+  });
+  res.status(201).json(shop);
+});
+
+for (const action of ['approve', 'reject'] as const) {
+  router.post(
+    '/:id/' + action,
+    authorize('admin'),
+    validate(action === 'approve' ? approveShopSchema : rejectShopSchema),
+    async (req, res) => {
+      const actor = req.user!;
+      const { sub, tenantId } = actor;
+      const id = entityId(req.params.id);
+      const { expectedVersion, reason } = req.body;
+      const approvalStatus = action === 'approve' ? 'approved' : 'rejected';
+      const shop = await db.runTransaction(async (tx) => {
+        const current = await editableShop(tx, actor, id, expectedVersion);
+        if (current.approvalStatus !== 'pending_approval')
+          throw new CommandError(409, 'Shop is not awaiting approval', current);
+        const updated: Shop = {
+          ...current,
+          approvalStatus,
+          version: current.version + 1,
+          updatedByUserId: sub,
+          updatedAt: new Date().toISOString(),
+        };
+        tx.set(shops(tenantId).doc(id), updated);
+        recordEvent(tx, updated, approvalStatus, reason);
+        notifyUser(tx, tenantId, current.registeredByUserId, {
+          type: 'shop_approval',
+          relatedEntityId: id,
+          title: 'Shop ' + approvalStatus,
+          message: current.name + ' was ' + approvalStatus + '.',
+        });
+        return updated;
+      });
+      res.json(shop);
+    },
+  );
+}
+
+router.patch('/:id', validate(updateShopSchema), async (req, res) => {
+  const actor = req.user!;
+  const { sub, tenantId } = actor;
+  const id = entityId(req.params.id);
+  const { expectedVersion, referenceLocation, ...fields }: UpdateShopInput =
+    req.body;
+  const shop = await db.runTransaction(async (tx) => {
+    const current = await editableShop(tx, actor, id, expectedVersion);
+    if (
+      actor.role !== 'admin' &&
+      (current.registeredByUserId !== sub ||
+        current.approvalStatus !== 'rejected')
+    )
+      throw new CommandError(
+        403,
+        'You can only correct your own rejected shop',
+      );
+    const revision = referenceLocation
+      ? addLocation(
+          tx,
+          actor,
+          id,
+          current.referenceLocation.revisionNumber + 1,
+          referenceLocation,
+        )
+      : current.referenceLocation;
+    const updated: Shop = {
+      ...current,
+      ...fields,
+      updatedByUserId: sub,
+      version: current.version + 1,
+      updatedAt: new Date().toISOString(),
+      currentReferenceLocationRevisionId: revision.id,
+      referenceLocation: revision,
+    };
+    tx.set(shops(tenantId).doc(id), updated);
+    recordEvent(tx, updated, 'edited');
+    return updated;
+  });
+  res.json({ shop });
+});
 
 export default router;

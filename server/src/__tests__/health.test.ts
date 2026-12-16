@@ -1,9 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { Server } from 'node:http';
+import { describe, it, expect, vi } from 'vitest';
 import request from 'supertest';
-import { app } from '../app.js';
 
 describe('Health Check', () => {
-  it('GET /api/health returns 200 with status ok', async () => {
+  it('imports without opening a port and serves the health endpoint', async () => {
+    const listen = vi.spyOn(Server.prototype, 'listen');
+    const { app } = await import('../app.js');
+    expect(listen).not.toHaveBeenCalled();
+    listen.mockRestore();
+
     const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');

@@ -1,96 +1,52 @@
 import { Router } from 'express';
 import { db } from '../db/connection.js';
-import { notifications } from '../db/schema.js';
-import { eq, desc, and, sql } from 'drizzle-orm';
+import { checkActor, entityId, tenantRef } from '../db/schema.js';
 import { authenticate, tenantScope } from '../middleware/index.js';
+import { readList } from './paging.js';
 
 const router = Router();
-
 router.use(authenticate, tenantScope);
 
-// Get notifications for the authenticated user
 router.get('/', async (req, res) => {
-  try {
-    const user = req.user!;
-    const pageParam = req.query.page;
-    const limitParam = req.query.limit;
-
-    const baseWhere = and(
-      eq(notifications.tenantId, user.tenantId),
-      eq(notifications.userId, user.sub),
-    );
-
-    if (pageParam !== undefined) {
-      const page = parseInt(pageParam as string, 10) || 1;
-      const limit = parseInt(limitParam as string, 10) || 10;
-      const offset = (page - 1) * limit;
-
-      const [userNotifications, countResult] = await Promise.all([
-        db.select().from(notifications).where(baseWhere)
-          .orderBy(desc(notifications.createdAt)).limit(limit).offset(offset),
-        db.select({ value: sql<number>`count(*)` }).from(notifications).where(baseWhere),
-      ]);
-
-      const totalCount = Number(countResult[0]?.value || 0);
-      const totalPages = Math.ceil(totalCount / limit);
-
-      res.json({
-        notifications: userNotifications,
-        pagination: { totalCount, totalPages, currentPage: page, limit },
-      });
-    } else {
-      const limit = parseInt(limitParam as string, 10) || 50;
-      const userNotifications = await db
-        .select().from(notifications).where(baseWhere)
-        .orderBy(desc(notifications.createdAt)).limit(limit);
-
-      res.json(userNotifications);
-    }
-  } catch (error) {
-    console.error('Error fetching notifications:', error);
-    res.status(500).json({ error: 'Failed to fetch notifications' });
-  }
+  const { tenantId, sub } = req.user!;
+  const query = tenantRef(tenantId)
+    .collection('notifications')
+    .where('userId', '==', sub)
+    .orderBy('createdAt', 'desc');
+  res.json(await readList(query, req, 'notifications'));
 });
 
-// Mark a specific notification as read
 router.patch('/:id/read', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const user = req.user!;
-
-    await db.update(notifications)
-      .set({ isRead: true })
-      .where(and(
-        eq(notifications.id, id),
-        eq(notifications.tenantId, user.tenantId),
-        eq(notifications.userId, user.sub),
-      ));
-
-    res.json({ success: true });
-  } catch (error) {
-    console.error('Error updating notification:', error);
-    res.status(500).json({ error: 'Failed to update notification' });
-  }
+  const actor = req.user!;
+  const ref = tenantRef(actor.tenantId)
+    .collection('notifications')
+    .doc(entityId(req.params.id));
+  await db.runTransaction(async (tx) => {
+    await checkActor(tx, actor);
+    const notification = (await tx.get(ref)).data();
+    if (notification?.userId === actor.sub && !notification.isRead)
+      tx.update(ref, { isRead: true });
+  });
+  res.json({ success: true });
 });
 
-// Mark all notifications as read for the user
 router.patch('/mark-all-read', async (req, res) => {
-  try {
-    const user = req.user!;
-
-    await db.update(notifications)
-      .set({ isRead: true })
-      .where(and(
-        eq(notifications.tenantId, user.tenantId),
-        eq(notifications.userId, user.sub),
-        eq(notifications.isRead, false),
-      ));
-
-    res.json({ success: true });
-  } catch (error) {
-    console.error('Error marking all as read:', error);
-    res.status(500).json({ error: 'Failed to update notifications' });
-  }
+  const actor = req.user!;
+  const unread = tenantRef(actor.tenantId)
+    .collection('notifications')
+    .where('userId', '==', actor.sub)
+    .where('isRead', '==', false)
+    .limit(200);
+  let count: number;
+  do {
+    count = await db.runTransaction(async (tx) => {
+      await checkActor(tx, actor);
+      const page = await tx.get(unread);
+      for (const doc of page.docs) tx.update(doc.ref, { isRead: true });
+      return page.size;
+    });
+  } while (count === 200);
+  res.json({ success: true });
 });
 
 export const notificationsRouter = router;

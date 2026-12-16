@@ -1,208 +1,131 @@
-import { Router, Request, Response } from 'express';
-import { v4 as uuidv4 } from 'uuid';
-import { eq, and, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { Router } from 'express';
+import {
+  createProductSchema,
+  updateProductSchema,
+  type UpdateProductInput,
+} from '@sales-app/shared';
 import { db } from '../db/connection.js';
-import { products, orderItems } from '../db/schema.js';
-import { createProductSchema, updateProductSchema } from '@sales-app/shared';
-import { authenticate, authorize, tenantScope, fieldGuard, validate } from '../middleware/index.js';
+import {
+  checkActor,
+  entityId,
+  identityKey,
+  products,
+  tenantRef,
+  type Product,
+} from '../db/schema.js';
+import { CommandError } from '../db/errors.js';
+import {
+  authenticate,
+  authorize,
+  tenantScope,
+  validate,
+} from '../middleware/index.js';
+import { readList } from './paging.js';
 
 const router = Router();
-
 router.use(authenticate, tenantScope);
 
-// ─── Stock Status Helpers ──────────────────────────────────────────
-type StockStatus = 'in_stock' | 'low_stock' | 'out_of_stock';
-
-function computeStockStatus(stockQuantity: number): StockStatus {
-  if (stockQuantity === 0) return 'out_of_stock';
-  if (stockQuantity < 10) return 'low_stock';
-  return 'in_stock';
+function productData({ nameKey, ...data }: Product) {
+  return data;
 }
 
-function attachStockStatus<T extends { stockQuantity: number }>(item: T): T & { stockStatus: StockStatus } {
-  return { ...item, stockStatus: computeStockStatus(item.stockQuantity) };
+function nameRef(tenantId: string, name: string) {
+  return tenantRef(tenantId).collection('productNames').doc(identityKey(name));
 }
 
-// ─── Get Scoped Tenant Products Catalog ──────────────────────────────
-router.get('/', async (req: Request, res: Response): Promise<void> => {
-  try {
-    const tenantId = req.user!.tenantId;
-    const pageParam = req.query.page;
-    const limitParam = req.query.limit;
-    const searchQuery = req.query.search;
-    const categoryParam = req.query.category;
-
-    const whereClauses: any[] = [eq(products.tenantId, tenantId)];
-
-    if (searchQuery) {
-      const q = (searchQuery as string).toLowerCase();
-      whereClauses.push(
-        sql`(lower(${products.name}) like ${'%' + q + '%'} or coalesce(lower(${products.category}), '') like ${'%' + q + '%'})`
-      );
-    }
-
-    if (categoryParam && categoryParam !== 'all') {
-      whereClauses.push(eq(products.category, categoryParam as string));
-    }
-
-    const baseWhere = and(...whereClauses);
-
-    if (pageParam !== undefined) {
-      const page = parseInt(pageParam as string, 10) || 1;
-      const limit = parseInt(limitParam as string, 10) || 10;
-      const offset = (page - 1) * limit;
-
-      const [paginatedProducts, countResult] = await Promise.all([
-        db.select().from(products).where(baseWhere).limit(limit).offset(offset),
-        db.select({ value: sql<number>`count(*)` }).from(products).where(baseWhere),
-      ]);
-
-      const totalCount = Number(countResult[0]?.value || 0);
-      const totalPages = Math.ceil(totalCount / limit);
-
-      res.json({
-        products: paginatedProducts.map(attachStockStatus),
-        pagination: { totalCount, totalPages, currentPage: page, limit },
-      });
-    } else {
-      const allProducts = await db.select().from(products).where(baseWhere);
-      res.json(allProducts.map(attachStockStatus));
-    }
-  } catch (error) {
-    console.error('Error fetching products:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
+router.get('/', async (req, res) => {
+  const { tenantId, role } = req.user!;
+  let query = products(tenantId).orderBy('nameKey');
+  if (role !== 'admin' || req.query.includeArchived !== 'true')
+    query = query.where('archivedAt', '==', null);
+  const search =
+    typeof req.query.search === 'string' &&
+    req.query.search.trim().toLowerCase();
+  if (search) query = query.startAt(search).endAt(search + '\uf8ff');
+  res.json(await readList(query, req, 'products', productData));
 });
 
-// ─── Get Single Product ──────────────────────────────────────────────
-router.get('/:id', async (req: Request, res: Response): Promise<void> => {
-  try {
-    const id = req.params.id as string;
-    const tenantId = req.user!.tenantId;
-
-    const product = await db.query.products.findFirst({
-      where: and(eq(products.id, id), eq(products.tenantId, tenantId)),
-    });
-
-    if (!product) {
-      res.status(404).json({ error: 'Product not found' });
-      return;
-    }
-
-    res.json(attachStockStatus(product));
-  } catch (error) {
-    console.error('Error fetching product:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
+router.get('/:id', async (req, res) => {
+  const { tenantId, role } = req.user!;
+  const product = (
+    await products(tenantId).doc(entityId(req.params.id)).get()
+  ).data();
+  if (!product || (role !== 'admin' && product.archivedAt))
+    throw new CommandError(404, 'Product not found');
+  res.json(productData(product));
 });
 
-// ─── Create Product (Admin Only) ──────────────────────────────────────
 router.post(
   '/',
   authorize('admin'),
-  fieldGuard({ admin: { reject: ['id', 'tenantId'] } }),
   validate(createProductSchema),
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const { name, sku, price, stockQuantity, imageUrl, category, description, unit } = req.body;
-      const tenantId = req.user!.tenantId;
-      const productId = uuidv4();
-
-      await db.insert(products).values({
-        id: productId,
-        tenantId,
-        name,
-        sku: sku || null,
-        price: String(price),
-        stockQuantity: stockQuantity ?? 0,
-        imageUrl: imageUrl || null,
-        category: category || null,
-        description: description || null,
-        unit: unit || null,
-      });
-
-      const newProduct = await db.query.products.findFirst({ where: eq(products.id, productId) });
-      res.status(201).json(attachStockStatus(newProduct!));
-    } catch (error) {
-      console.error('Error creating product:', error);
-      res.status(500).json({ error: 'Internal server error' });
-    }
-  }
+  async (req, res) => {
+    const actor = req.user!;
+    const { tenantId, sub } = actor;
+    const { name, sellingPrice } = req.body;
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    const product: Product = {
+      id,
+      tenantId,
+      name,
+      nameKey: name.toLowerCase(),
+      sellingPrice,
+      createdByUserId: sub,
+      updatedByUserId: sub,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      archivedByUserId: null,
+      version: 1,
+    };
+    await db.runTransaction(async (tx) => {
+      await checkActor(tx, actor);
+      tx.create(nameRef(tenantId, name), { productId: id });
+      tx.create(products(tenantId).doc(id), product);
+    });
+    res.status(201).json(productData(product));
+  },
 );
 
-// ─── Edit Product Details (Admin Only) ──────────────────────────────────
 router.patch(
   '/:id',
   authorize('admin'),
-  fieldGuard({ admin: { reject: ['id', 'tenantId'] } }),
   validate(updateProductSchema),
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const id = req.params.id as string;
-      const tenantId = req.user!.tenantId;
-
-      const existingProduct = await db.query.products.findFirst({
-        where: and(eq(products.id, id), eq(products.tenantId, tenantId)),
-      });
-
-      if (!existingProduct) {
-        res.status(404).json({ error: 'Product not found' });
-        return;
+  async (req, res) => {
+    const actor = req.user!;
+    const { tenantId, sub } = actor;
+    const { expectedVersion, ...fields }: UpdateProductInput = req.body;
+    const ref = products(tenantId).doc(entityId(req.params.id));
+    const product = await db.runTransaction(async (tx) => {
+      await checkActor(tx, actor);
+      const current = (await tx.get(ref)).data();
+      if (!current) throw new CommandError(404, 'Product not found');
+      if (current.archivedAt || current.version !== expectedVersion)
+        throw new CommandError(
+          409,
+          'Product cannot be edited at this version',
+          productData(current),
+        );
+      const nameKey = (fields.name ?? current.name).toLowerCase();
+      if (nameKey !== current.nameKey) {
+        tx.create(nameRef(tenantId, nameKey), { productId: current.id });
+        tx.delete(nameRef(tenantId, current.nameKey));
       }
-
-      const { name, sku, price, stockQuantity, imageUrl, category, description, unit } = req.body;
-
-      await db.update(products).set({
-        name: name !== undefined ? name : undefined,
-        sku: sku !== undefined ? sku : undefined,
-        price: price !== undefined ? String(price) : undefined,
-        stockQuantity: stockQuantity !== undefined ? stockQuantity : undefined,
-        imageUrl: imageUrl !== undefined ? imageUrl : undefined,
-        category: category !== undefined ? category : undefined,
-        description: description !== undefined ? description : undefined,
-        unit: unit !== undefined ? unit : undefined,
-      }).where(eq(products.id, id));
-
-      const updatedProduct = await db.query.products.findFirst({ where: eq(products.id, id) });
-      res.json({ message: 'Product details updated successfully', product: attachStockStatus(updatedProduct!) });
-    } catch (error) {
-      console.error('Error editing product:', error);
-      res.status(500).json({ error: 'Internal server error' });
-    }
-  }
-);
-
-// ─── Delete Product (Admin Only) ───────────────────────────────────────
-router.delete('/:id', authorize('admin'), async (req: Request, res: Response): Promise<void> => {
-  try {
-    const id = req.params.id as string;
-    const tenantId = req.user!.tenantId;
-
-    const existingProduct = await db.query.products.findFirst({
-      where: and(eq(products.id, id), eq(products.tenantId, tenantId)),
+      const updated = {
+        ...current,
+        ...fields,
+        nameKey,
+        updatedByUserId: sub,
+        updatedAt: new Date().toISOString(),
+        version: current.version + 1,
+      };
+      tx.set(ref, updated);
+      return productData(updated);
     });
-
-    if (!existingProduct) {
-      res.status(404).json({ error: 'Product not found' });
-      return;
-    }
-
-    const associatedOrders = await db.select().from(orderItems).where(eq(orderItems.productId, id));
-
-    if (associatedOrders.length > 0) {
-      res.status(400).json({
-        error: 'active_order_conflict',
-        message: 'Cannot delete product because it has been ordered in historical transactions. Try updating its details instead.',
-      });
-      return;
-    }
-
-    await db.delete(products).where(eq(products.id, id));
-    res.json({ message: 'Product deleted successfully', id });
-  } catch (error) {
-    console.error('Error deleting product:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
+    res.json({ product });
+  },
+);
 
 export default router;

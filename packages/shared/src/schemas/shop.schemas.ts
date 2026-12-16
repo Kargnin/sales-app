@@ -31,29 +31,60 @@ export const step2ShopLocationSchema = z.object({
 });
 export type Step2ShopLocationInput = z.infer<typeof step2ShopLocationSchema>;
 
-export const createShopSchema = z.object({
-  name: z.string().min(1).max(255),
-  ownerName: z.string().max(150).optional(),
-  phone: z
-    .string()
-    .regex(/^\d{10}$/, { message: 'Phone number must be exactly 10 digits' }),
-  address: z.string().optional(),
-  imageUrl: z.string().nullable().optional(),
-  additionalOwners: z
-    .array(
-      z.object({
-        name: z.string().optional(),
-        phone: z.string().optional(),
-      }),
-    )
-    .optional(),
-  latitude: z.number().min(-90).max(90).optional(),
-  longitude: z.number().min(-180).max(180).optional(),
-});
+const point = z
+  .object({
+    latitude: z.number().finite().min(-90).max(90),
+    longitude: z.number().finite().min(-180).max(180),
+  })
+  .strict();
+
+const referenceLocationSchema = z.discriminatedUnion('source', [
+  point.extend({ source: z.literal('manual') }),
+  point.extend({ source: z.literal('geocoded') }),
+  point.extend({
+    source: z.literal('device_current'),
+    requestedAccuracy: z.enum(['high', 'highest']),
+    reportedHorizontalAccuracyM: z.number().finite().positive(),
+    fixTime: z
+      .string()
+      .datetime({ offset: true })
+      .refine((s) => Number.isFinite(Date.parse(s))),
+    permissionPrecision: z.enum(['precise', 'approximate']),
+    mockedSignal: z.enum(['not_mocked', 'mocked', 'unknown']),
+  }),
+]);
+
+export const createShopSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160),
+    primaryPhone: z.string().regex(/^\+[0-9]{8,15}$/),
+    addressLine: z
+      .string()
+      .trim()
+      .max(240)
+      .regex(/^[^\p{Cc}]*$/u)
+      .transform((s) => s || null)
+      .optional(),
+    referenceLocation: referenceLocationSchema,
+  })
+  .strict();
 export type CreateShopInput = z.infer<typeof createShopSchema>;
 
-// Status changes are NOT allowed via generic update — shop state transitions
-// must go through the dedicated /approve and /reject action endpoints so the
-// order-cancellation cascade and safety invariants are always enforced.
-export const updateShopSchema = createShopSchema.partial();
+export const updateShopSchema = createShopSchema
+  .partial()
+  .extend({
+    expectedVersion: z.number().int().positive(),
+    addressLine: createShopSchema.shape.addressLine.nullable(),
+  })
+  .refine(
+    ({ expectedVersion, ...fields }) => Object.keys(fields).length > 0,
+    'Provide a shop edit',
+  );
 export type UpdateShopInput = z.infer<typeof updateShopSchema>;
+
+export const approveShopSchema = z
+  .object({ expectedVersion: z.number().int().positive() })
+  .strict();
+export const rejectShopSchema = approveShopSchema.extend({
+  reason: z.string().trim().min(1).max(500),
+});

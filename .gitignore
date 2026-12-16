@@ -20,7 +20,9 @@ build/
 .DS_Store
 Thumbs.db
 
-# Drizzle migration history is source-controlled.
+# Firebase emulator output
+.firebase/
+*-debug.log*
 
 # Test coverage
 coverage/

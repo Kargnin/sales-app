@@ -1,0 +1,12 @@
+rules_version = '2';
+
+// All application data and authentication records are server-owned.
+// No client collection is exposed until its specific read model and live
+// membership/session checks are implemented. Admin SDK commands use IAM.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,217 @@
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { app } from '../app.js';
+import { db } from '../db/connection.js';
+import {
+  identityKey,
+  memberships,
+  products,
+  shops,
+  tenantRef,
+} from '../db/schema.js';
+import {
+  type Actor,
+  createShop,
+  registerAdmin,
+  registerSalesman,
+} from './helpers/fixtures.js';
+
+describe('Firestore command invariants', () => {
+  let admin: Actor;
+  let first: Actor;
+  let second: Actor;
+
+  beforeAll(async () => {
+    admin = await registerAdmin();
+    [first, second] = await Promise.all([
+      registerSalesman(admin),
+      registerSalesman(admin),
+    ]);
+  });
+
+  it('reserves a normalized email once and rolls back the losing signup', async () => {
+    const email = randomUUID() + '@example.org';
+    const businessName = randomUUID();
+    const register = (address: string) =>
+      request(app).post('/auth/register').send({
+        businessName,
+        username: randomUUID(),
+        email: address,
+        password: 'signup-test',
+      });
+    const responses = await Promise.all([
+      register(email),
+      register(email.toUpperCase()),
+    ]);
+    expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+    const tenants = await db
+      .collection('tenants')
+      .where('name', '==', businessName)
+      .get();
+    const users = await memberships.where('email', '==', email).get();
+    expect(tenants.size).toBe(1);
+    expect(users.size).toBe(1);
+    expect(tenants.docs[0].data().adminId).toBe(users.docs[0].id);
+    expect(users.docs[0].data().tenantId).toBe(tenants.docs[0].id);
+  });
+
+  it('keeps one active Admin when team changes are attempted concurrently', async () => {
+    const update = (user: Actor, fields: object) =>
+      request(app)
+        .patch('/api/users/' + user.id)
+        .set('Authorization', admin.token)
+        .send(fields);
+    const replies = await Promise.all([
+      update(first, { role: 'admin' }),
+      update(second, { role: 'admin' }),
+      update(admin, { status: 'inactive' }),
+    ]);
+    expect(replies.map((r) => r.status)).toEqual([400, 400, 400]);
+    const team = await memberships
+      .where('tenantId', '==', admin.tenantId)
+      .get();
+    const admins = team.docs
+      .map((d) => d.data())
+      .filter((user) => user.role === 'admin');
+    expect(admins).toEqual([
+      expect.objectContaining({ id: admin.id, status: 'active' }),
+    ]);
+  });
+
+  it('commits one Shop decision, audit event and notification even under contention', async () => {
+    const shop = await createShop(first);
+    const reviews = await Promise.all([
+      request(app)
+        .post(`/api/shops/${shop.id}/approve`)
+        .set('Authorization', admin.token)
+        .send({ expectedVersion: shop.version }),
+      request(app)
+        .post(`/api/shops/${shop.id}/reject`)
+        .set('Authorization', admin.token)
+        .send({
+          expectedVersion: shop.version,
+          reason: 'Address needs correction',
+        }),
+    ]);
+    expect(reviews.map((r) => r.status).sort()).toEqual([200, 409]);
+    const tenant = tenantRef(admin.tenantId);
+    const saved = (await shops(admin.tenantId).doc(shop.id).get()).data()!;
+    expect(saved.approvalStatus).toBe(
+      reviews.find((r) => r.status === 200)?.body.approvalStatus,
+    );
+    expect(saved.version).toBe(shop.version + 1);
+    const audit = await tenant
+      .collection('auditLogs')
+      .where('entityId', '==', shop.id)
+      .get();
+    const decisions = audit.docs
+      .map((d) => d.data().eventType)
+      .filter((value) => ['approved', 'rejected'].includes(value));
+    expect(decisions).toEqual([saved.approvalStatus]);
+    const notices = await tenant
+      .collection('notifications')
+      .where('relatedEntityId', '==', shop.id)
+      .get();
+    expect(
+      notices.docs.filter((d) => d.data().userId === first.id),
+    ).toHaveLength(1);
+  });
+
+  it('starts one Visit and preserves its location revision across a Shop edit', async () => {
+    const shop = await createShop(admin);
+    const start = (user: Actor) =>
+      request(app)
+        .post('/api/visits')
+        .set('Authorization', user.token)
+        .send({ shopId: shop.id });
+    const starts = await Promise.all([start(first), start(second)]);
+    expect(starts.map((r) => r.status).sort()).toEqual([201, 409]);
+
+    const change = await request(app)
+      .patch('/api/shops/' + shop.id)
+      .set('Authorization', admin.token)
+      .send({
+        expectedVersion: shop.version,
+        referenceLocation: {
+          source: 'manual',
+          latitude: 20.2,
+          longitude: 74.5,
+        },
+      })
+      .expect(200);
+    const current = change.body.shop.referenceLocation;
+    expect(current).toMatchObject({
+      revisionNumber: 2,
+      trustStatus: 'untrusted',
+    });
+    const tenant = tenantRef(admin.tenantId);
+    const sessions = await tenant
+      .collection('visits')
+      .where('shopId', '==', shop.id)
+      .get();
+    expect(sessions.size).toBe(1);
+    expect(sessions.docs[0].data()).toMatchObject({
+      referenceLocationRevisionId: shop.referenceLocation.id,
+      sessionStatus: 'active',
+      reviewStatus: 'review_required',
+    });
+    expect(current.id).not.toBe(shop.referenceLocation.id);
+    const original = await tenant
+      .collection('shopReferenceLocationRevisions')
+      .doc(shop.referenceLocation.id)
+      .get();
+    expect(original.data()).toMatchObject({
+      shopId: shop.id,
+      revisionNumber: 1,
+    });
+    const lock = await tenant.collection('activeVisits').doc(shop.id).get();
+    expect(lock.data()?.visitId).toBe(sessions.docs[0].id);
+  });
+
+  it('rejects attempts to borrow or self-confirm a location revision', async () => {
+    const shop = await createShop(admin);
+    const other = await createShop(admin);
+    for (const fields of [
+      { currentReferenceLocationRevisionId: other.referenceLocation.id },
+      {
+        referenceLocation: {
+          source: 'manual',
+          latitude: 20,
+          longitude: 74,
+          trustStatus: 'trusted',
+        },
+      },
+    ]) {
+      await request(app)
+        .patch('/api/shops/' + shop.id)
+        .set('Authorization', admin.token)
+        .send({ expectedVersion: shop.version, ...fields })
+        .expect(400);
+    }
+    expect(
+      (await shops(admin.tenantId).doc(shop.id).get()).data(),
+    ).toMatchObject({
+      version: shop.version,
+      currentReferenceLocationRevisionId: shop.referenceLocation.id,
+      referenceLocation: { trustStatus: 'untrusted' },
+    });
+  });
+
+  it('reserves one active Product name across simultaneous normalized creates', async () => {
+    const create = (name: string) =>
+      request(app)
+        .post('/api/products')
+        .set('Authorization', admin.token)
+        .send({ name, sellingPrice: '12.50' });
+    const replies = await Promise.all([create('Soap'), create(' SOAP ')]);
+    expect(replies.map((r) => r.status).sort()).toEqual([201, 409]);
+    const catalog = await products(admin.tenantId).get();
+    expect(catalog.size).toBe(1);
+    const reservation = await tenantRef(admin.tenantId)
+      .collection('productNames')
+      .doc(identityKey('Soap'))
+      .get();
+    expect(reservation.data()?.productId).toBe(catalog.docs[0].id);
+  });
+});

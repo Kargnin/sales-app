@@ -10,12 +10,14 @@ interface RateLimiterOptions {
 
 // Instantiate shared Redis store if REDIS_URL environment variable is provided
 let redisStore: RedisStore | undefined;
+let redisClient: ReturnType<typeof createClient> | undefined;
 
 const redisUrl = process.env.REDIS_URL;
 if (redisUrl) {
   try {
     const client = createClient({ url: redisUrl });
-    
+    redisClient = client;
+
     // Connect client asynchronously to avoid blocking the main server boot sequence
     client.connect().catch((err) => {
       console.error('Failed to connect to Redis for rate limiting:', err);
@@ -29,8 +31,15 @@ if (redisUrl) {
     });
     console.log('Redis rate limit store successfully initialized.');
   } catch (error) {
-    console.error('Failed to initialize Redis client for rate limiting:', error);
+    console.error(
+      'Failed to initialize Redis client for rate limiting:',
+      error,
+    );
   }
+}
+
+export function closeRateLimiter(): void {
+  if (redisClient?.isOpen) redisClient.destroy();
 }
 
 /**
@@ -41,9 +50,13 @@ export const rateLimiter = (options: RateLimiterOptions) => {
   return rateLimit({
     windowMs: options.windowMs,
     limit: options.max,
-    message: { error: options.message || 'Too many requests from this IP, please try again later.' },
+    message: {
+      error:
+        options.message ||
+        'Too many requests from this IP, please try again later.',
+    },
     standardHeaders: true, // Return standard HTTP rate limit info headers
-    legacyHeaders: false,  // Disable non-standard X-RateLimit-* headers
-    store: redisStore,     // Fallback to standard memory store if undefined
+    legacyHeaders: false, // Disable non-standard X-RateLimit-* headers
+    store: redisStore, // Fallback to standard memory store if undefined
   });
 };

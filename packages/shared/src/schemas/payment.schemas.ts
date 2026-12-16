@@ -1,22 +1,20 @@
 import { z } from 'zod';
+import { positiveAmount } from './amount';
 
-export const createPaymentSchema = z.object({
-  orderId: z.string().uuid(),
-  amountPaid: z.number().positive(),
-  paymentMethod: z.enum(['cash', 'upi', 'bank_transfer']),
-  notes: z.string().max(500).optional(),
-});
-export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
+export const markAsPaidSchema = z
+  .object({
+    paymentMethod: z.enum(['cash', 'upi', 'bank_transfer']),
+  })
+  .strict();
+export type MarkAsPaidInput = z.infer<typeof markAsPaidSchema>;
 
-export const createPaymentBodySchema = z.object({
-  amountPaid: z.number().positive(),
-  paymentMethod: z.enum(['cash', 'upi', 'bank_transfer']),
+export const createPaymentBodySchema = markAsPaidSchema.extend({
+  amountPaid: positiveAmount(22),
   notes: z.string().max(500).optional(),
 });
 export type CreatePaymentBodyInput = z.infer<typeof createPaymentBodySchema>;
 
-export const markAsPaidSchema = z.object({
-  paymentMethod: z.enum(['cash', 'upi', 'bank_transfer']),
+export const createPaymentSchema = createPaymentBodySchema.extend({
+  orderId: z.string().uuid(),
 });
-export type MarkAsPaidInput = z.infer<typeof markAsPaidSchema>;
-
+export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
