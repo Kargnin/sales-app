@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 through FND-04 have passed. FND-05 awaits CI. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
+This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 through FND-05 have passed. FND-06 awaits CI. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
 
 ## Working rules
 
@@ -38,7 +38,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** None
 
-**Status:** Complete through `DEC-042`, including contributor-instruction correction and tracked stale-document cleanup.
+**Status:** Complete through `DEC-043`, including contributor-instruction correction and tracked stale-document cleanup.
 
 - [x] Make each User belong to exactly one Tenant and require email identity to be globally unique.
 - [x] Define rejected Shop correction: rejection requires a reason, retains the same Shop, and only explicit resubmission changes rejected to pending approval.
@@ -81,7 +81,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Do not assign Shops to Salesmen: retain the registering User as provenance only and let any active Salesman service any approved, non-archived Shop in the same Tenant.
 - [x] Consolidate project instructions and remove stale/superseded documents and legacy workflow metadata as recorded in [documentation staleness](./documentation-staleness.md), including the explicitly confirmed permanent deletion of the ignored Hermes record.
 
-**Acceptance:** all main product/architecture choices identified by the audit are resolved through `DEC-042`; accepted decisions and deliberately deferred capabilities live in the decision log, focused ADRs, current product documents, and `docs/future-enhancements.md`. Contributor instructions are aligned and tracked stale-document cleanup is complete.
+**Acceptance:** all main product/architecture choices identified by the audit are resolved through `DEC-043`; accepted decisions and deliberately deferred capabilities live in the decision log, focused ADRs, current product documents, and `docs/future-enhancements.md`. Contributor instructions are aligned and tracked stale-document cleanup is complete.
 
 ## FND-02 — Establish the Firestore foundation
 
@@ -172,7 +172,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`–`FND-04`
 
-**Status:** Independent checks with controlled Google and Apple responses passed on 17 December 2026. CI pending. REL-01 owns hosted OAuth verification.
+**Status:** Complete. Independent checks with controlled Google and Apple responses and [CI at `09b1a53`](https://github.com/Kargnin/sales-app/actions/runs/49921444007) passed on 17 December 2026. REL-01 owns hosted OAuth verification.
 
 - [x] Use Better Auth with Expo, Google, Apple and a Firestore adapter. Validate app and web callback configuration in controlled tests. Handle provider cancellation and connection failure with a clear retry path. Remove app passwords, password reset and homegrown authentication tokens.
 - [x] Resolve a verified provider identity. Reserve the normalized globally unique email and enforce one Tenant per User. Create the Tenant and sole Admin atomically. Reject ambiguous identity, unverified signup, duplicate membership and arbitrary role fields.
@@ -183,7 +183,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Independently review and retest signup, invitation handling and sign-out if another browser tab changes the verified identity before membership exists.
 - [x] Check native synthetic sign-in, signup, restart and Product reads on an Android emulator.
 - [x] Verify that a directly created Salesman awaiting first sign-in occupies a plan seat but does not count as active on the Dashboard.
-- [ ] Verify Client, Server and Shared CI on the final change with the emulator suite and controlled provider responses.
+- [x] Verify Client, Server and Shared CI on the final change with the emulator suite and controlled provider responses.
 
 **Demo.** Run the [credential-free checks](../../onboarding-gotchas.md#verify-without-live-credentials) to exercise Better Auth callbacks, membership and Firebase revocation. Follow the [configured provider walkthrough](../../onboarding-gotchas.md#check-a-configured-app) to verify registration, invitation and reconnection once credentials are available.
 
@@ -197,11 +197,16 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-02`–`FND-04`
 
-- [ ] Use one deletion-capable object store behind a thin storage adapter plus a local/test fake. Enforce `DEC-036`: raw Visit photos become purge-eligible one year after final review resolution, an open review/dispute/legal hold blocks deletion, and worker retries can prove object removal without retaining the evidence itself. Provider selection is an implementation choice unless it creates a material cost, residency, or contractual commitment.
-- [ ] Add signed upload or server upload flow with MIME/type, byte-size, dimension, and authorization validation.
-- [ ] Keep local draft URI distinct from uploaded durable URL.
-- [ ] Provide compression/progress/retry/cancel/cleanup behavior and a test adapter.
-- [ ] Integrate with live-camera Visit evidence. Product and Shop profile media are excluded from v1 and may reuse this infrastructure only if later promoted through `FUT-06`.
+**Status:** Independent local checks passed on 17 December 2026, including both cancellation races and the Android emulator camera check. CI pending.
+
+- [x] Use a private S3-compatible object store behind a server adapter and a local test fake. Keep metadata in Firestore. Enforce DEC-036 and DEC-043 with an internal purge operation that checks final resolution plus one year, open review, dispute and legal hold, then confirms absence before recording removal. FND-08 owns the scheduled worker.
+- [x] Authorize uploads for an Available Shop, validate JPEG content and MIME type, limit bytes to 2 MiB and each axis to 2048 pixels, and re-encode without embedded metadata.
+- [x] Separate local drafts from server receipts. Attach the receipt once in a Visit transaction. Require a fresh authorized request for the private photo. Keep local URIs, bucket keys and public download links out of Visit records returned to clients.
+- [x] Cover lost acknowledgements, cancellation during an upload or retry, cleanup of abandoned uploads after 24 hours, cross-session retrieval and isolation. Prevent delayed writes from reviving cancelled drafts.
+- [x] Verify native live-camera capture, compression, progress, retry, cancellation and local draft cleanup. Test explicit missing-photo reasons. SAL-05 owns the Salesman UI. Product and Shop profile media remain outside v1.
+- [ ] Verify Client, Server and Shared CI, including the Docker storage test.
+
+**Demo.** From the repository root, run `npm run test:emulator --workspace=server` for the [Visit photo API tests](../../../server/src/__tests__/visit-photos.test.ts), then `npm run test:storage --workspace=server` with Docker running. The [storage check](../../../server/src/__tests__/helpers/testStorage.ts) restarts a loopback S3Mock container, compares the bytes, checks repeatable deletion and rejects versioned storage. See [independent results](./implementation-status.md#fnd-06--private-visit-photos).
 
 **Acceptance:** a different device/session can display saved media; failed or abandoned uploads are recoverable and cleaned up; unauthorized tenant access is rejected.
 
@@ -818,6 +823,7 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 **Dependencies:** `FND-08`, `ADM-14`, `SAL-09`, `RET-02`
 
 - [ ] Validate production configuration, allowed origins, secret management, rate limits, incident response and least-privilege access. Verify Firestore region, indexes, rules, transaction contention, costs and credential rotation in a protected hosted environment. Do not reset hosted data.
+- [ ] Provision and verify a dedicated private, encrypted, never-versioned S3-compatible bucket. Confirm region, operating cost and retention requirements before committing to a provider. Verify scoped server-only HTTPS access, blocked anonymous reads, conditional writes, permanent deletion and absence checks. Disable automatic expiry that could bypass holds. Deploy and verify the `visitPhotos.cleanupAfter` collection group index, scheduled cleanup and retry behavior. See [storage setup](../../../server/README.md#private-visit-photos).
 - [ ] Address dependency audit findings and rerun checks. Rebuild and replace old app-ID installations. Verify `com.bmstudio.salesapp` and `bmstudiosales://auth/callback` in signed builds.
 - [ ] Configure each environment's web and native callbacks. Verify the Google provider and web OAuth client, Apple Services ID, signing credentials and HTTPS return URL. Keep hosted direct reads denied until provider proof. Verify protected hosted Firebase grant, read and revocation behavior before release.
 - [ ] Test Google and Apple sign-in through Better Auth in release builds, supported Admin web callbacks, verified provider recovery, invitations, sign-out and immediate revocation for server and Firebase SDK reads. Verify correct production links.
@@ -830,4 +836,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-04` are complete. Verify all three CI jobs for `FND-05` before starting `FND-06`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-05` are complete. Check all three CI jobs for `FND-06` before starting `FND-07`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.

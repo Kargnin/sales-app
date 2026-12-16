@@ -17,6 +17,17 @@ Run `npm run typecheck` and `npm test -- --runInBand` in this directory. Tests u
 
 Stop the API and restart the client while the emulators remain running. Confirm that private views stay hidden. Restart the API and choose **Try again**. Verify that the same account returns. Sign out, then use a different tenant and confirm the first account's Team and Products do not appear. If sign-out cannot be confirmed, reconnect and retry before leaving a shared device.
 
+## Native Visit evidence
+
+FND-06 provides the [native capture and upload helper](src/lib/visitPhoto.native.ts). Run `npm test -- --runInBand src/__tests__/lib/visitPhoto.test.ts` from `client` to exercise it with controlled camera, cache and network events. The Salesman screen belongs to SAL-05 after the Admin gate.
+
+1. Call `requestVisitCamera()` when a Salesman requests a photo. On permission grant it returns `null`. Mount one [Expo SDK 56 CameraView](https://docs.expo.dev/versions/v56.0.0/sdk/camera/) and wait for `onCameraReady`. Call `captureVisitPhoto(cameraRef.current, shopId)` on shutter press while the preview is active.
+2. A successful capture yields an in-memory draft handle. [ImageManipulator](https://docs.expo.dev/versions/v56.0.0/sdk/imagemanipulator/) resizes the native photo to at most 2,048 pixels on its longest edge and saves a JPEG in private cache. Call `draft.upload(onProgress)` to send it through a foreground [File upload task](https://docs.expo.dev/versions/v56.0.0/sdk/filesystem/#createuploadtaskurl-options). Byte progress only measures transfer. Keep the acknowledged receipt for the Visit command. The helper deletes the local file on acknowledgement.
+3. After a failed transfer or `draft.cancel()`, explicitly retry with `draft.upload(onProgress)` to reuse the same capture time, file and upload ID. Call `draft.discard()` when retaking a photo or abandoning an unattached upload. The next session reset removes leftover local files. The server also cleans up abandoned uploads when the device could not confirm deletion.
+4. Permission and camera failures produce an explicit missing-photo reason. After a failed upload, offer retry or let the Salesman choose to proceed with `missingVisitPhoto("upload_failed")` and discard the draft. Missing evidence requires Admin review.
+
+Rebuild the native app after the camera plugin change. At SAL-05 verify permission denial, image orientation, slow transfer, cancellation, retry and account changes on Android hardware. Verify the saved photo from a second authorized session.
+
 ## Android shop maps
 
 Set `GOOGLE_MAPS_ANDROID_API_KEY` in `client/.env.local` for a local Android build or in the release build environment. Use a key restricted to the Maps SDK for Android, the Android package name, and the signing certificate SHA-1 for the installed build. Follow the [Expo SDK 56 Maps setup](https://docs.expo.dev/versions/v56.0.0/sdk/map-view/) for provider configuration. Never commit the key or place it in an `EXPO_PUBLIC_` variable. Android packages contain the key, so provider restrictions are essential.

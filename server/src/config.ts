@@ -59,7 +59,17 @@ function secret(key: string) {
   return value;
 }
 
+export function visitS3Endpoint(value: string, project: string) {
+  const demo = project.startsWith('demo-');
+  const origin = publicAppOrigin(value, !demo, 'VISIT_S3_ENDPOINT');
+  if (demo && new URL(origin).hostname !== '127.0.0.1') {
+    throw new Error('Demo Visit storage must be on loopback.');
+  }
+  return origin;
+}
+
 const production = process.env.NODE_ENV === 'production';
+const project = firebaseProject(process.env);
 export const config = {
   PUBLIC_APP_ORIGIN: publicAppOrigin(
     requireEnv('PUBLIC_APP_ORIGIN'),
@@ -77,6 +87,15 @@ export const config = {
   APPLE_CLIENT_SECRET: requireEnv('APPLE_CLIENT_SECRET'),
   ORDER_LINK_SECRET: secret('ORDER_LINK_SECRET'),
   PORT: parseInt(process.env.PORT || '3001', 10),
-  GCLOUD_PROJECT: firebaseProject(process.env),
+  GCLOUD_PROJECT: project,
+  VISIT_S3: {
+    endpoint: visitS3Endpoint(requireEnv('VISIT_S3_ENDPOINT'), project),
+    region: requireEnv('VISIT_S3_REGION'),
+    bucket: requireEnv('VISIT_S3_BUCKET'),
+    credentials: {
+      accessKeyId: requireEnv('VISIT_S3_ACCESS_KEY_ID'),
+      secretAccessKey: requireEnv('VISIT_S3_SECRET_ACCESS_KEY'),
+    },
+  },
   REDIS_URL: process.env.REDIS_URL,
 } as const;

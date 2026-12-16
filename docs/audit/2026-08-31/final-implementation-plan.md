@@ -1,12 +1,12 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. FND-04 passed [CI at `837ffaa`](https://github.com/Kargnin/sales-app/actions/runs/49912895692). **FND-05** passed local checks with controlled providers. Verify [Client, Server and Shared CI](./admin-first-backlog.md#fnd-05--integrate-better-auth-google-and-apple) before starting FND-06. REL-01 owns live Google and Apple sign-in and hosted read verification.
+Updated 17 December 2026. FND-05 passed [CI at `09b1a53`](https://github.com/Kargnin/sales-app/actions/runs/49921444007). **FND-06** passed the [local Visit photo checks](./admin-first-backlog.md#fnd-06--build-durable-visit-evidence-media-infrastructure). Confirm Client, Server and Shared CI before FND-07.
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 
 ## Decision status
 
-No main v1 product, domain, or architecture decision is open. The accepted decisions are recorded through `DEC-042` in the [decision log](./decision-log.md), with durable architecture choices in [`docs/adr/`](../../adr/).
+No main v1 product, domain, or architecture decision is open. The accepted decisions are recorded through `DEC-043` in the [decision log](./decision-log.md), with durable architecture choices in [`docs/adr/`](../../adr/).
 
 Implementation must not stop to ask about routine validation, UI microcopy, retry behavior, HTTP status selection, library organization, scheduler cadence, batch size, ordinary failure states, or similar edge cases. Use the smallest safe v1 behavior, test it, and document it.
 
@@ -46,7 +46,7 @@ If current code conflicts with an accepted requirement, the requirement wins unt
 
 | Stage                   | Ordered tasks                                                                                                                          | Exit gate                                                                                                                 |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Decisions               | `FND-01`                                                                                                                               | Complete through `DEC-042`.                                                                                               |
+| Decisions               | `FND-01`                                                                                                                               | Complete through `DEC-043`.                                                                                               |
 | Shared foundation       | `FND-02 → FND-03 → FND-04 → FND-05 → FND-06 → FND-07 → FND-08`                                                                         | Firestore, contracts, authorization, Better Auth, evidence, safe retries and retention pass independent review and tests. |
 | Admin domain and UI     | `ADM-00 → ADM-01 → ADM-02 → ADM-03 → ADM-04 → ADM-05 → ADM-06 → ADM-07 → ADM-08 → ADM-09 → ADM-10 → ADM-11 → ADM-12 → ADM-13 → ADM-14` | The Admin milestone passes its full acceptance matrix.                                                                    |
 | Salesman domain and UI  | `SAL-01 → SAL-02 → SAL-03 → SAL-04 → SAL-05 → SAL-06 → SAL-07 → SAL-08 → SAL-09`                                                       | The connected Salesman journey passes on representative Android hardware.                                                 |
@@ -63,7 +63,7 @@ If current code conflicts with an accepted requirement, the requirement wins unt
 2. **FND-03** defines executable API, authorized read, auth-state and privacy-safe telemetry contracts. Validate money, dates, evidence, role projections and errors. Define cache invalidation and private-state cleanup.
 3. **FND-04** enforces matching server authorization and Firestore read policies and guards role-specific routes before they render or query.
 4. **FND-05** integrates Better Auth, Expo, Google and Apple with a Firestore adapter. Prove invite consumption, verified identity, provider recovery and live session revocation across server and Firebase reads.
-5. **FND-06** covers private, durable live-camera evidence with authorized access and deletion.
+5. **FND-06** keeps Visit photo metadata in Firestore and JPEGs behind a private S3-compatible API. Verify authorized access, retries, cancellation, 24-hour cleanup of abandoned uploads and the deletion checks in DEC-043.
 6. **FND-07** bounds queries, adds targeted prefetch and ensures retries and double taps produce one business result.
 7. **FND-08** implements evidence purge, permanent offboarding, Tenant closure, legal sealing and restore replay.
 
@@ -81,4 +81,4 @@ If current code conflicts with an accepted requirement, the requirement wins unt
 
 ### 4. Retailer and release
 
-**RET-01–02** delivers the redacted public Order Summary, tracking and cancellation rules. **REL-01** verifies protected hosted Firestore, sign-in, Documenso and PostHog, restore and purge replay, physical devices, and Android and iOS release builds. Record build, store submission, approval and availability separately. Preparing the app for stores does not authorize publication.
+**RET-01–02** delivers the redacted public Order Summary, tracking and cancellation rules. **REL-01** verifies protected hosted Firestore, the private evidence bucket, sign-in, Documenso and PostHog, restore and purge replay, physical devices, and Android and iOS release builds. Record build, store submission, approval and availability separately. Preparing the app for stores does not authorize publication.

@@ -13,6 +13,7 @@ import {
 import {
   type Actor,
   createShop,
+  missingPhoto,
   registerAdmin,
   registerSalesman,
   signIn,
@@ -125,7 +126,7 @@ describe('Firestore command invariants', () => {
       request(app)
         .post('/api/visits')
         .set('Cookie', user.cookie)
-        .send({ shopId: shop.id });
+        .send({ shopId: shop.id, photo: missingPhoto });
     const starts = await Promise.all([start(first), start(second)]);
     expect(starts.map((r) => r.status).sort()).toEqual([201, 409]);
 

@@ -1,17 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import { raw, Router } from 'express';
 import {
   hasPermission,
   isAvailableShop,
   createVisitSchema,
+  MAX_VISIT_PHOTO_BYTES,
+  uploadedVisitPhotoSchema,
+  visitPhotoUploadSchema,
   visitQuerySchema,
   visitListSchema,
   visitSchema,
+  type CreateVisitInput,
   type Visit,
 } from '@sales-app/shared';
 import { db } from '../db/connection.js';
 import { CommandError } from '../db/errors.js';
-import { checkActor, shops, tenantRef } from '../db/schema.js';
+import { checkActor, entityId, shops, tenantRef } from '../db/schema.js';
 import {
   authenticate,
   authorize,
@@ -19,10 +23,48 @@ import {
   validate,
 } from '../middleware/index.js';
 import { notifyUser } from '../services/notification.service.js';
+import {
+  attachVisitPhoto,
+  cancelVisitPhotoUpload,
+  readVisitPhoto,
+  uploadVisitPhoto,
+} from '../services/visit-photo.service.js';
 import { readList } from './paging.js';
 
 const router = Router();
 router.use(authenticate);
+
+const uploadQuery = visitPhotoUploadSchema.omit({ mediaId: true });
+
+router.put(
+  '/photo-uploads/:mediaId',
+  authorize('visits:start'),
+  raw({ type: 'image/jpeg', limit: MAX_VISIT_PHOTO_BYTES, inflate: false }),
+  async (req, res) => {
+    if (!req.is('image/jpeg') || !Buffer.isBuffer(req.body))
+      throw new CommandError(415, 'A JPEG camera capture is required');
+    const upload = {
+      ...parseQuery(uploadQuery, req),
+      mediaId: entityId(req.params.mediaId),
+    };
+    const receipt = await uploadVisitPhoto(req.user!, upload, req.body);
+    res.json(uploadedVisitPhotoSchema.parse(receipt));
+  },
+);
+
+router.delete(
+  '/photo-uploads/:mediaId',
+  authorize('visits:start'),
+  async (req, res) => {
+    await cancelVisitPhotoUpload(req.user!, entityId(req.params.mediaId));
+    res.sendStatus(204);
+  },
+);
+
+router.get('/:visitId/photo', authorize('visits:read'), async (req, res) => {
+  const jpeg = await readVisitPhoto(req.user!, entityId(req.params.visitId));
+  res.type('image/jpeg').send(jpeg);
+});
 
 router.get('/', authorize('visits:read'), async (req, res) => {
   const { tenantId, role, sub } = req.user!;
@@ -59,14 +101,18 @@ router.post(
   validate(createVisitSchema),
   async (req, res) => {
     const actor = req.user!;
-    const { shopId, notes } = req.body;
+    const { shopId, notes, photo }: CreateVisitInput = req.body;
     const { tenantId, sub } = actor;
     const tenant = tenantRef(tenantId);
     const visits = tenant.collection('visits');
     const lock = tenant.collection('activeVisits').doc(shopId);
     const id = randomUUID();
     const visit = await db.runTransaction(async (tx) => {
-      const { adminId, visitTimeoutMinutes } = await checkActor(tx, actor);
+      const { adminId, visitTimeoutMinutes } = await checkActor(
+        tx,
+        actor,
+        'visits:start',
+      );
       const shop = (await tx.get(shops(tenantId).doc(shopId))).data();
       if (shop?.tenantId !== tenantId)
         throw new CommandError(404, 'Shop not found');
@@ -80,9 +126,11 @@ router.post(
         current && (await tx.get(visits.doc(current.visitId))).data();
       const now = Date.now();
       const startedAt = new Date(now).toISOString();
+      if (prior?.sessionStatus === 'active' && prior.expiresAt > startedAt)
+        throw new CommandError(409, 'A visit is already active at this Shop');
+      const hadLivePhoto = photo.source === 'live_camera';
+      if (hadLivePhoto) await attachVisitPhoto(tx, actor, shopId, id, photo);
       if (prior?.sessionStatus === 'active') {
-        if (prior.expiresAt > startedAt)
-          throw new CommandError(409, 'A visit is already active at this Shop');
         tx.update(visits.doc(current!.visitId), {
           sessionStatus: 'expired',
           endedAt: prior.expiresAt,
@@ -102,11 +150,20 @@ router.post(
         sessionStatus: 'active',
         endedAt: null,
         reviewStatus: 'review_required',
-        hadLivePhoto: false,
+        hadLivePhoto,
+        missingPhotoReason: hadLivePhoto ? null : photo.reason,
         readingCount: 0,
-        failureReasons: ['missing_readings', 'missing_photo'],
+        failureReasons: hadLivePhoto
+          ? ['missing_readings']
+          : ['missing_readings', 'missing_photo'],
       };
-      tx.create(visits.doc(id), created);
+      tx.create(visits.doc(id), {
+        ...created,
+        photoId: hadLivePhoto ? photo.mediaId : null,
+        resolvedAt: null,
+        disputeOpen: false,
+        legalHold: false,
+      });
       tx.set(lock, { visitId: id });
       notifyUser(tx, tenantId, adminId, {
         title: 'Visit needs review',

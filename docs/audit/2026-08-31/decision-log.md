@@ -586,9 +586,15 @@ Use the Firebase JavaScript SDK on Expo React Native and web with a bounded TanS
 
 Offline queues, automatic replay, media sync and conflict resolution remain with FUT-01. The app never grants direct client writes to obtain offline behavior.
 
+### DEC-043 — Private Visit photo storage
+
+**Accepted 17 December 2026.** Keep Cloud Firestore as the sole database, including photo ownership, lifecycle and Visit linkage. Store the JPEG bytes in one private, never-versioned S3-compatible bucket behind the server. This separates the evidence files from the business records and allows the server to verify permanent deletion. The Firebase project remains on Spark. No hosted bucket or paid plan is committed.
+
+Only the visiting Salesman and the same-Tenant Admin may retrieve an attached photo through the authenticated API. Clients receive a media receipt, never bucket credentials, a public object URL or another device's file URI. Unattached uploads expire 24 hours after reservation and the server retries cleanup. Attachment removes this deadline. Under DEC-036, attached evidence becomes eligible for purge one calendar year after final resolution unless review, dispute or a legal hold blocks it. FND-08 owns scheduling and coordination. REL-01 verifies [hosted storage controls](../../../server/README.md#private-visit-photos) before real evidence is collected.
+
 ## Product-decision status
 
-The decisions through `DEC-042` define the current v1 scope. No additional User decision is blocking the implementation sequence.
+The decisions through `DEC-043` define the current v1 scope. No additional User decision is blocking the implementation sequence.
 
 Non-major v1 details follow the smallest safe workflow by default. A more capable alternative is added to `docs/future-enhancements.md` when it introduces meaningful extra state, permissions, integrations, or exception handling; it is not brought back to the User as a design question unless it changes the core product or release boundary.
 

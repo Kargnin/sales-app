@@ -5,6 +5,7 @@ import {
   registerSalesman,
   createProduct,
   createShop,
+  missingPhoto,
   shopInput,
   orderBody,
   type Actor,
@@ -27,7 +28,7 @@ describe('Shop registration, review and Visit Sessions', () => {
     request(app)
       .post('/api/visits')
       .set('Cookie', who.cookie)
-      .send({ shopId: id });
+      .send({ shopId: id, photo: missingPhoto });
   const approve = (who: Actor, id: string) =>
     request(app)
       .post('/api/shops/' + id + '/approve')
@@ -143,7 +144,7 @@ describe('Shop registration, review and Visit Sessions', () => {
       await request(app)
         .post('/api/visits')
         .set('Cookie', salesman.cookie)
-        .send({ shopId, ...fields })
+        .send({ shopId, photo: missingPhoto, ...fields })
         .expect(400);
     }
   });
@@ -161,6 +162,7 @@ describe('Shop registration, review and Visit Sessions', () => {
       sessionStatus: 'active',
       reviewStatus: 'review_required',
       hadLivePhoto: false,
+      missingPhotoReason: missingPhoto.reason,
       readingCount: 0,
       timeoutMinutes: 30,
     });

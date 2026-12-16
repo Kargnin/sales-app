@@ -2,10 +2,19 @@
 
 ## Current status — 17 December 2026
 
-**FND-04 passed. FND-05 awaits CI.** Start FND-06 after Client, Server and Shared CI pass. See the [execution plan](./final-implementation-plan.md).
+**FND-05 passed. FND-06 awaits CI.** Start FND-07 after Client, Server and Shared CI pass. See the [execution plan](./final-implementation-plan.md).
+
+### FND-06 — Private Visit photos
+
+- **Storage.** Firestore owns metadata and Visit links. The API stores validated JPEGs in a private S3-compatible object store under [DEC-043](./decision-log.md#dec-043--private-visit-photo-storage). Unattached uploads expire after 24 hours. A 24-hour marker prevents a delayed upload or retry from restoring a discarded draft. Independent retests confirmed HTTP 409, no surviving objects and no attachment in both cancellation races.
+- **Local verification.** All 482 tests passed across 47 suites without skips, including 277 Server, 71 Shared and 134 Client tests. Typecheck, server build, compiled health and shutdown, Android and web exports passed.
+- **Object storage.** Independent checks with synthetic photos covered the compiled API and local S3Mock and RustFS storage, retrieval after restarts and verified removal. An anonymous RustFS object request returned HTTP 403. S3Mock alone does not test access controls. See the [reproduction steps](../../../server/README.md#private-visit-photos).
+- **Android emulator.** A test-only camera screen on a Pixel 7 emulator exercised permission denial, capture, JPEG resizing, cancellation and retry. The API accepted the upload and a separate Admin session retrieved the image. The build requested no gallery or microphone access.
+- **Release limits.** No physical camera or hosted bucket was tested. FND-08 owns scheduled retention, ADM-10 owns final review and SAL-05 owns the field Visit screen. The current API sends attempts to review. The [index manifest](../../../firestore.indexes.json) includes the collection group query on `visitPhotos.cleanupAfter`. REL-01 must verify a private hosted bucket, cleanup query and worker before collecting real evidence.
 
 ### FND-05 — Better Auth and Firebase read access
 
+- **CI.** Client, Server and Shared passed [CI at `09b1a53`](https://github.com/Kargnin/sales-app/actions/runs/49921444007).
 - **Working locally.** Better Auth and its Firestore adapter handle Google and Apple sign-in. The API links a verified identity to one business, a matching invitation or a directly created Salesman profile. Active members can exchange a live session for a memory-only Firebase grant for individual active Product reads. All business writes use the API.
 - **Independent verification.** A clean install passed 450 distinct tests across 44 suites without skips. These include 260 Server, 64 Shared and 126 Client tests. Workspace typecheck, server build, compiled health and shutdown, Android and web exports passed. The [controlled provider tests](../../onboarding-gotchas.md#verify-without-live-credentials) substitute the external OAuth responses. They exercise registration, provider recovery, invitation consumption, session revocation and Firebase emulator access.
 - **Android emulator.** On a disposable Pixel 7 running API 34, the system browser returned controlled Google GET and Apple form POST callbacks. Cancellation, signup with a synthetic identity, Team, a ₹85.50 Product via the Firebase JavaScript SDK against emulators, SecureStore recovery after restart, sign-outs and wrong-role denial passed.

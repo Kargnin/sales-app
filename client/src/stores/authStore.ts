@@ -17,6 +17,7 @@ import {
 } from "../lib/provider";
 import { closeFirebaseReads } from "../lib/firebaseReads";
 import { queryClient } from "../lib/queryClient";
+import { clearVisitPhotoCache } from "../lib/visitPhotoCache";
 import { useUIStore } from "./uiStore";
 
 interface AuthStore {
@@ -36,6 +37,7 @@ let logoutPending: { userId?: string } | null = null;
 
 function clearPrivateData() {
   queryClient.clear();
+  clearVisitPhotoCache();
   useUIStore.getState().closeDrawer();
   return closeFirebaseReads();
 }

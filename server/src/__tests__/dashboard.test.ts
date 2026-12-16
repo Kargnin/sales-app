@@ -9,6 +9,7 @@ import {
   registerSalesman,
   signIn,
   createShop,
+  missingPhoto,
   createProduct,
   createOrder,
   publicTokenFrom,
@@ -27,7 +28,7 @@ describe('Dashboard metrics', () => {
     const { body } = await request(app)
       .post('/api/visits')
       .set('Cookie', salesman.cookie)
-      .send({ shopId: shop.id })
+      .send({ shopId: shop.id, photo: missingPhoto })
       .expect(201);
     await tenantRef(admin.tenantId)
       .collection('visits')
@@ -36,7 +37,7 @@ describe('Dashboard metrics', () => {
     await request(app)
       .post('/api/visits')
       .set('Cookie', other.cookie)
-      .send({ shopId: (await createShop(admin)).id })
+      .send({ shopId: (await createShop(admin)).id, photo: missingPhoto })
       .expect(201);
     const first = await createProduct(admin, 'Soap', '1250.50');
     const second = await createProduct(admin, 'Laundry', '500.00');

@@ -10,11 +10,43 @@ import { deviceLocationSchema } from './shop.schemas';
 
 const visitNotes = z.string().max(1000);
 
-// Current check-ins have no verified evidence. Media is accepted only once it
-// has a durable server-owned identity and the server can validate its origin.
+export const MAX_VISIT_PHOTO_BYTES = 2 * 1024 * 1024;
+export const MAX_VISIT_PHOTO_DIMENSION = 2048;
+
+// Keep one mediaId for retries of the same compressed camera capture.
+// Only the acknowledged receipt goes into the Visit command.
+export const uploadedVisitPhotoSchema = z
+  .object({
+    source: z.literal('live_camera'),
+    mediaId: entityIdSchema,
+    capturedAt: isoDateSchema,
+  })
+  .strict();
+export type UploadedVisitPhoto = z.infer<typeof uploadedVisitPhotoSchema>;
+
+export const visitPhotoUploadSchema = uploadedVisitPhotoSchema.extend({
+  shopId: entityIdSchema,
+});
+export type VisitPhotoUpload = z.infer<typeof visitPhotoUploadSchema>;
+
+const missingPhotoReason = z.enum([
+  'permission_denied',
+  'camera_unavailable',
+  'capture_failed',
+  'upload_failed',
+]);
+export const visitPhotoSchema = z.discriminatedUnion('source', [
+  uploadedVisitPhotoSchema,
+  z
+    .object({ source: z.literal('missing'), reason: missingPhotoReason })
+    .strict(),
+]);
+export type VisitPhoto = z.infer<typeof visitPhotoSchema>;
+
 export const createVisitSchema = z
   .object({
     shopId: entityIdSchema,
+    photo: visitPhotoSchema,
     notes: visitNotes.optional(),
   })
   .strict();
@@ -25,25 +57,6 @@ const reading = deviceLocationSchema.omit({ fixTime: true }).extend({
   reportedHorizontalAccuracyM:
     deviceLocationSchema.shape.reportedHorizontalAccuracyM.nullable(),
 });
-const photo = z.discriminatedUnion('source', [
-  z
-    .object({
-      source: z.literal('live_camera'),
-      mediaId: entityIdSchema,
-      capturedAt: isoDateSchema,
-    })
-    .strict(),
-  z
-    .object({
-      source: z.literal('missing'),
-      reason: z.enum([
-        'permission_denied',
-        'camera_unavailable',
-        'capture_failed',
-      ]),
-    })
-    .strict(),
-]);
 
 // A partial capture is still reviewable. No local URIs, distances, decisions
 // or other server-derived metadata may be supplied by the device.
@@ -51,7 +64,7 @@ export const visitEvidenceCaptureSchema = z
   .object({
     evidenceCapturedAt: isoDateSchema,
     readings: z.array(reading).max(2),
-    photo,
+    photo: visitPhotoSchema,
   })
   .strict();
 export type VisitEvidenceCapture = z.infer<typeof visitEvidenceCaptureSchema>;
@@ -127,6 +140,7 @@ export const visitSchema = visitListItemSchema.extend({
   timeoutMinutes: z.number().int().min(5).max(30),
   endedAt: isoDateSchema.nullable(),
   hadLivePhoto: z.boolean(),
+  missingPhotoReason: missingPhotoReason.nullable(),
   readingCount: z.number().int().min(0).max(2),
   failureReasons: z.array(reviewReason),
 });

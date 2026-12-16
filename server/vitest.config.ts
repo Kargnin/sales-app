@@ -26,6 +26,8 @@ const databaseCoverage: Reporter = {
       'firestore-rules.test.ts',
       'database-lifecycle.test.ts',
       'firestore-invariants.test.ts',
+      'visit-photos.test.ts',
+      'visit-photo-store.test.ts',
       'order-concurrency.test.ts',
     ]);
     for (const file of modules) {

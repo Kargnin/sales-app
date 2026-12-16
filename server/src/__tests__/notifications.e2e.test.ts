@@ -8,6 +8,7 @@ import {
   registerAdmin,
   registerSalesman,
   createShop,
+  missingPhoto,
   createProduct,
   createOrder,
   orderBody,
@@ -93,7 +94,7 @@ describe('Notification delivery and read state', () => {
     const { body: visit } = await request(app)
       .post('/api/visits')
       .set('Cookie', salesman.cookie)
-      .send({ shopId: shop.id })
+      .send({ shopId: shop.id, photo: missingPhoto })
       .expect(201);
     const notice = (await list(admin)).find(
       (n) => n.relatedEntityId === visit.id,

@@ -4,7 +4,7 @@ import { API_BASE_URL } from "./constants";
 import { getProviderCookie } from "./provider";
 
 export interface RequestConfig {
-  method?: "GET" | "POST" | "PATCH";
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
 }
@@ -54,7 +54,7 @@ export async function requestJson<S extends z.ZodTypeAny>(
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
-    payload = await response.json();
+    payload = response.status === 204 ? undefined : await response.json();
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error instanceof SyntaxError)
@@ -66,8 +66,18 @@ export async function requestJson<S extends z.ZodTypeAny>(
     clearTimeout(timeout);
     signal?.removeEventListener("abort", abort);
   }
-  const result = (response.ok ? schema : apiErrorSchema).safeParse(payload);
+  return parseApiResponse(response.status, payload, schema);
+}
+
+// Native binary uploads and fetch share the same error and session contracts.
+export function parseApiResponse<S extends z.ZodTypeAny>(
+  status: number,
+  payload: unknown,
+  schema: S,
+): z.output<S> {
+  const ok = status >= 200 && status < 300;
+  const result = (ok ? schema : apiErrorSchema).safeParse(payload);
   if (!result.success) throw new Error("Invalid server response.");
-  if (!response.ok) throw new ApiError(response.status, result.data);
+  if (!ok) throw new ApiError(status, result.data);
   return result.data;
 }

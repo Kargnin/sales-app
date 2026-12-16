@@ -8,10 +8,11 @@ Use Node.js 24.12 or newer and JDK 21 or newer on your PATH. From the repository
 npm run typecheck
 npm run build --workspace=server
 npm run test:emulator --workspace=server
+npm run test:storage --workspace=server
 npm run test:compiled --workspace=server
 ```
 
-Each test command starts Firestore and Auth under `demo-sales-app`, runs the checks and shuts the emulators down. Starting again gives an empty database. Tests create fresh synthetic fixtures. There is no command that resets or seeds a hosted project.
+The emulator and compiled checks start Firestore and Auth under `demo-sales-app` and shut both down afterward. Starting again gives an empty database. Vitest injects an in-memory photo store. The separate storage check requires Docker. It starts a pinned [S3Mock](https://github.com/adobe/S3Mock/tree/5.2.3) container on an ephemeral loopback port, verifies retry, persistence across restart, deletion and versioning safeguards, then removes the container and temporary volume. All three checks use synthetic fixtures only.
 
 `npm run test:server` runs the same emulator suite. Both locally and in CI a missing emulator fails the run. The compiled check launches the built server on an ephemeral port, fetches its health endpoint and tests both SIGINT and SIGTERM shutdown.
 
@@ -25,9 +26,43 @@ npm exec -- firebase emulators:exec --project demo-sales-app --only firestore,au
 
 Use [the environment example](.env.example) for `server/.env`. Set separate random values of at least 32 characters for `BETTER_AUTH_SECRET` and `ORDER_LINK_SECRET`. Configure both providers below. These secrets belong only on the server. The automated checks supply their own isolated configuration and intercept the providers’ code exchanges in tests.
 
-1. Run `npm run emulators --workspace=server` from the repository root.
+1. Start the local photo store below and run `npm run emulators --workspace=server` from the repository root.
 2. In another terminal run `npm run dev:server`. The health endpoint is `GET /api/health` on port 3001 by default.
 3. Stop the development emulators before running the automated checks. Both use the loopback ports configured in [firebase.json](../firebase.json), including 18180 for Firestore and 19089 for Auth.
+
+## Private Visit photos
+
+Use synthetic data only. S3Mock does not enforce access controls. Bind it to loopback and use the `VISIT_S3_*` values from [the example](.env.example).
+
+```sh
+docker run --detach --rm --name sales-visit-photos \
+  --publish 127.0.0.1:19090:9090 --volume sales-visit-photos:/s3mockroot \
+  --env COM_ADOBE_TESTING_S3MOCK_STORE_ROOT=/s3mockroot \
+  --env COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT=true \
+  --env COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=demo-visit-photos \
+  adobe/s3mock:5.2.3@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92
+```
+
+Stop with `docker stop sales-visit-photos`. Repeating the command above reuses the named volume. Keep the Firestore and Auth emulators running while restarting the API and S3Mock to retain the corresponding Visit records and sessions.
+
+The server accepts JPEGs up to 2 MiB and 2048 pixels on either axis. [Sharp](https://sharp.pixelplumbing.com/api-output/#keepmetadata) decodes the photo, applies camera orientation and re-encodes it without embedded metadata. Only the API can serve the result. Keep photos, object keys, request bodies and credentials out of logs.
+
+For a hosted deployment, provide a dedicated private S3-compatible bucket with public access blocked, encryption at rest and versioning never enabled. Set the HTTPS endpoint origin, region, bucket and scoped server credentials explicitly. The server requires [conditional creation](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html), object reads, [permanent deletion](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html), bucket versioning checks and [absence checks](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html). On S3 grant `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on `visit-photos/*`, plus `s3:GetBucketVersioning` and `s3:ListBucket` on that bucket so a missing object returns 404. Denials and failed checks cannot acknowledge deletion. Disable automatic expiry because holds and review resolution control retention under [ADR 0004](../docs/adr/0004-governed-retention-and-erasure.md). Verify these settings, region, backup expiry and anonymous access denial before uploading real evidence.
+
+### Upload and review
+
+The [Visit photo API tests](src/__tests__/visit-photos.test.ts) demonstrate this flow on isolated fixtures. Every request requires a live session. Use the same `X-Expected-User` check as other private requests.
+
+1. As a Salesman, capture and compress one live camera photo. Generate a UUID for this capture. Send the JPEG bytes to `PUT /api/visits/photo-uploads/{mediaId}` with `Content-Type: image/jpeg` and the URL-encoded query fields `shopId`, `source=live_camera` and `capturedAt` (UTC ISO timestamp). Keep the local URI on the device. After an interruption, retry with identical bytes, ID and metadata. Upload progress measures bytes sent. Only HTTP 200 with a valid [photo receipt](../packages/shared/src/schemas/visit.schemas.ts) acknowledges storage.
+2. Submit `POST /api/visits` with `shopId`, optional `notes` and the receipt as `photo`. If capture or upload failed, submit `photo` as `{"source":"missing","reason":"capture_failed"}` or use the applicable failure code from the shared schema. The server attaches an acknowledged photo once, in the same transaction as the Visit. The Shop, Tenant, Salesman and capture time must match. Declared gallery and file sources fail validation. JPEG bytes alone cannot authenticate the camera hardware. All current attempts require review until the full Visit evidence policy ships.
+3. From a separate session, the Admin or the visiting Salesman can retrieve the saved JPEG through `GET /api/visits/{visitId}/photo`. This private URL works across sessions and requires fresh authorization on each request. The response forbids caching. No object key or download token appears in the Visit list.
+4. To abandon a draft, abort transport and send `DELETE /api/visits/photo-uploads/{mediaId}`. Cancellation blocks attachment. For 24 hours, a marker scoped to the Tenant, Salesman and upload ID blocks delayed retries even during validation or after object removal. It contains only the cancellation state and expiry. Use a fresh ID for a new capture. A saved Visit photo cannot be cancelled.
+
+### Cleanup and retention
+
+The server reserves `tenants/{tenantId}/visitPhotos/{mediaId}` before writing to storage. Unattached uploads expire after 24 hours. Each running API process checks up to 50 due documents per minute using the [collection group index](../firestore.indexes.json). Cancellation of an in-flight write allows five minutes for storage to settle before removal. Failed removals stay marked for retry. Deploy the index and keep a worker process running to drain this queue.
+
+Attachment removes the draft deadline. The [internal photo purge operation](src/services/visit-photo.service.ts) requires a final resolution at least one calendar year ago and checks for open review, dispute and legal hold. It blocks reads when removal starts, retries against the same object and records `photoPurgedAt` only after confirming absence. There is no public purge endpoint. FND-08 owns scheduling and coordination with hold changes and the rest of the retention workflow. ADM-10 owns the final review command and must record the resolution time once.
 
 ## Provider setup
 

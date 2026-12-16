@@ -1,10 +1,10 @@
 # Local onboarding and form checks
 
-Revalidated 17 December 2026 against FND-05. Sign in with Google or Apple through Better Auth. The Firebase emulators provide database and read-session checks. They do not provide Google or Apple accounts.
+Revalidated 17 December 2026 for FND-05 and the FND-06 storage setup. Sign in with Google or Apple through Better Auth. The Firebase emulators provide database and read-session checks. They do not provide Google or Apple accounts.
 
 ## Verify without live credentials
 
-Use Node.js 24.12 or newer and JDK 21 or newer. Run `npm ci` at the repository root. Stop development emulators before the test runs. Both use ports 18180 and 19089.
+Use Node.js 24.12 or newer and JDK 21 or newer. Run `npm ci` at the repository root. Start Docker for the storage test. Stop development emulators before the test runs. Both use ports 18180 and 19089.
 
 ```sh
 npm run typecheck
@@ -12,6 +12,7 @@ npm run test:shared
 npm run test --workspace=client -- --ci --runInBand
 npm run build --workspace=server
 npm run test:emulator --workspace=server
+npm run test:storage --workspace=server
 npm run test:compiled --workspace=server
 (cd client && npx expo export --platform android)
 (cd client && npx expo export --platform web)
@@ -25,7 +26,7 @@ To repeat the client checks alone, run `npm run test --workspace=client -- --ci 
 
 1. Follow [server setup](../server/README.md#provider-setup) and [client setup](../client/README.md#configure-development-and-sign-in). Keep `server/.env` and `client/.env.local` private. Use `demo-sales-app` for local fixtures. Configure both emulator hosts on both sides. Only the server receives provider credentials, `BETTER_AUTH_SECRET` and `ORDER_LINK_SECRET`. Use independent random secrets of at least 32 characters.
 2. Match `EXPO_PUBLIC_API_URL` to the browser-reachable `BETTER_AUTH_URL` without a path. Set `PUBLIC_APP_ORIGIN` to the exact web origin used for cookies, invitations and Order links. Register the Google and Apple return paths `/api/auth/callback/google` and `/api/auth/callback/apple` on the API origin. Apple needs registered HTTPS callbacks. For USB Android testing with local Google OAuth, [forward all three ports](../client/README.md#configure-development-and-sign-in) and use `http://localhost:3001` for both API settings.
-3. Run `npm run emulators --workspace=server` and `npm run dev:server` in separate terminals. Check `http://localhost:3001/api/health` on the host. Run `npm run web --workspace=client` for web. Native testing uses a development or release build with app ID `com.bmstudio.salesapp` and scheme `bmstudiosales`. Rebuild any installation with the previous app ID or scheme. Better Auth returns to `bmstudiosales://auth/callback` or the web app’s `/auth/callback`.
+3. Start the [local photo store](../server/README.md#private-visit-photos) with the server-only `VISIT_S3_*` configuration and synthetic photos. Run `npm run emulators --workspace=server` and `npm run dev:server` in separate terminals. Check `http://localhost:3001/api/health` on the host. Run `npm run web --workspace=client` for web. Native testing uses a development or release build with app ID `com.bmstudio.salesapp` and scheme `bmstudiosales`. Rebuild any installation with the previous app ID or scheme. Better Auth returns to `bmstudiosales://auth/callback` or the web app’s `/auth/callback`.
 4. Keep hosted direct reads denied until the live provider checks at REL-01. For local Product checks, use both emulators. A server-confirmed active member obtains an in-memory Firebase grant for the [active Product projection](../server/README.md#firebase-product-read-contract). Product lists and business writes use the API.
 
 ## Check a configured app

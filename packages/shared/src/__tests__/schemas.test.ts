@@ -5,6 +5,8 @@ import {
   createOrderSchema,
   createProductSchema,
   createVisitSchema,
+  visitPhotoUploadSchema,
+  uploadedVisitPhotoSchema,
   createPaymentSchema,
   createEmployeeSchema,
   registerSalesmanSchema,
@@ -189,13 +191,47 @@ describe('Product amounts', () => {
 });
 
 describe('Visits', () => {
-  it('permits review when evidence is missing', () => {
-    expect(createVisitSchema.safeParse({ shopId }).success).toBe(true);
+  const receipt = {
+    source: 'live_camera',
+    mediaId: '92026b37-e543-4d94-9a57-f275747074fe',
+    capturedAt: '2026-12-16T09:20:00.000Z',
+  };
+  it('requires the Shop for upload and only a receipt for attachment', () => {
+    const upload = { shopId, ...receipt };
+    expect(visitPhotoUploadSchema.parse(upload)).toEqual(upload);
+    expect(uploadedVisitPhotoSchema.safeParse(upload).success).toBe(false);
+    expect(
+      createVisitSchema.safeParse({ shopId, photo: receipt }).success,
+    ).toBe(true);
+  });
+  it.each([
+    { source: 'gallery' },
+    { source: 'file' },
+    { uri: 'file:///photo.jpg' },
+    { mediaId: 'file:///photo.jpg' },
+    { objectKey: 'private' },
+    { capturedAt: 'today' },
+  ])('rejects invalid evidence %o on upload and attachment', (fields) => {
+    const photo = { ...receipt, ...fields };
+    expect(visitPhotoUploadSchema.safeParse({ shopId, ...photo }).success).toBe(
+      false,
+    );
+    expect(createVisitSchema.safeParse({ shopId, photo }).success).toBe(false);
+  });
+  it('requires a reason to submit missing evidence for review', () => {
+    const photo = { source: 'missing', reason: 'permission_denied' };
+    expect(createVisitSchema.safeParse({ shopId, photo }).success).toBe(true);
+    expect(createVisitSchema.safeParse({ shopId }).success).toBe(false);
+    expect(
+      createVisitSchema.safeParse({ shopId, photo: { source: 'missing' } })
+        .success,
+    ).toBe(false);
   });
   it('rejects a client claim of verification and a photo URL', () => {
     expect(
       createVisitSchema.safeParse({
         shopId,
+        photo: receipt,
         gpsVerified: true,
         photoUrl: 'file://visit.jpg',
       }).success,

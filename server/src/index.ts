@@ -3,6 +3,7 @@ import { config } from './config.js';
 import { closeDatabase } from './db/connection.js';
 import { closeRateLimiter } from './middleware/rateLimiter.js';
 import { createShutdown } from './shutdown.js';
+import { cleanupVisitPhotoUploads } from './services/visit-photo.service.js';
 
 // ─── Start Server ────────────────────────────────────
 // NOTE: the HTTP listener lives ONLY in this entry file, never in app.ts.
@@ -27,8 +28,20 @@ const server = app.listen(config.PORT, (error?: Error) => {
   );
 });
 
+let cleanup: Promise<void> | undefined;
+const timer = setInterval(() => {
+  if (cleanup) return;
+  cleanup = cleanupVisitPhotoUploads()
+    .catch(() => console.error('Visit photo cleanup failed. Will retry.'))
+    .finally(() => {
+      cleanup = undefined;
+    });
+}, 60_000).unref();
+
 const shutdown = createShutdown(server, async () => {
+  clearInterval(timer);
   try {
+    await cleanup;
     await closeDatabase();
   } finally {
     closeRateLimiter();

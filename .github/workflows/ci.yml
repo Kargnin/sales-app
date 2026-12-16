@@ -83,5 +83,7 @@ jobs:
         run: npm run build
       - name: Test on isolated Firestore and Auth emulators
         run: npm run test:emulator
+      - name: Verify private Visit storage on loopback S3Mock
+        run: npm run test:storage
       - name: Check compiled server startup and shutdown
         run: npm run test:compiled
