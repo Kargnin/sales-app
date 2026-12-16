@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
+import { createHash } from 'crypto';
 import { eq, and, desc, asc, ne, sql } from 'drizzle-orm';
 import { db } from '../db/connection.js';
 import {
@@ -26,6 +27,27 @@ import {
 import { notifyAdmins, notifyUser } from '../services/notification.service.js';
 
 const router = Router();
+
+// ─── Cancellation capability token ──────────────────────────────────────
+// The cancellationToken is the customer's secret for the unauthenticated
+// public cancel portal. It is stored as a SHA-256 hash (DB column is
+// varchar(64)) and the plaintext is returned ONLY in the order-create
+// response (the handoff point for building the customer link). It must
+// never appear in list/detail/payment/status responses — any principal
+// with order visibility could otherwise cancel any order they can view.
+const hashCancelToken = (token: string): string =>
+  createHash('sha256').update(token.trim()).digest('hex');
+
+// Strips the capability secret (and its expiry) from order rows before
+// they leave the API. Keeps the response spread-based shape intact.
+const toSafeOrder = (
+  order: Record<string, unknown>,
+): Record<string, unknown> => {
+  const safe = { ...order };
+  delete safe.cancellationToken;
+  delete safe.cancellationWindowExpiresAt;
+  return safe;
+};
 
 const publicOrderLimiter = rateLimiter({
   windowMs: 15 * 60 * 1000,
@@ -62,7 +84,7 @@ router.get(
       }
 
       const order = await db.query.orders.findFirst({
-        where: eq(orders.cancellationToken, token),
+        where: eq(orders.cancellationToken, hashCancelToken(token)),
       });
 
       if (!order) {
@@ -86,8 +108,16 @@ router.get(
           .where(eq(orderItems.orderId, order.id)),
       ]);
 
+      // Explicit projection for the unauthenticated surface — no internal IDs
+      // (tenantId/salesmanId), no cancellation secret.
       res.json({
-        ...order,
+        id: order.id,
+        status: order.status,
+        paymentStatus: order.paymentStatus,
+        orderSource: order.orderSource,
+        totalAmount: order.totalAmount,
+        createdAt: order.createdAt,
+        cancellationWindowExpiresAt: order.cancellationWindowExpiresAt,
         shopName: shop ? shop.name : 'Unknown Shop',
         items,
       });
@@ -110,7 +140,7 @@ router.post(
       }
 
       const order = await db.query.orders.findFirst({
-        where: eq(orders.cancellationToken, token),
+        where: eq(orders.cancellationToken, hashCancelToken(token)),
       });
 
       if (!order) {
@@ -274,7 +304,6 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         orderSource: orders.orderSource,
         status: orders.status,
         paymentStatus: orders.paymentStatus,
-        cancellationToken: orders.cancellationToken,
         totalAmount: orders.totalAmount,
         createdAt: orders.createdAt,
       };
@@ -373,7 +402,6 @@ router.get(
           orderSource: orders.orderSource,
           status: orders.status,
           paymentStatus: orders.paymentStatus,
-          cancellationToken: orders.cancellationToken,
           totalAmount: orders.totalAmount,
           createdAt: orders.createdAt,
         })
@@ -431,7 +459,7 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
     ]);
 
     res.json({
-      ...order,
+      ...toSafeOrder(order),
       shopName: shop ? shop.name : 'Unknown Shop',
       items,
       payments: orderPayments,
@@ -541,7 +569,7 @@ router.post(
               ? 'pending_approval'
               : 'confirmed',
           paymentStatus: 'unpaid',
-          cancellationToken,
+          cancellationToken: hashCancelToken(cancellationToken),
           cancellationWindowExpiresAt,
           totalAmount: String(calculatedTotal),
         });
@@ -560,7 +588,14 @@ router.post(
       const newOrder = await db.query.orders.findFirst({
         where: eq(orders.id, orderId),
       });
-      res.status(201).json(newOrder);
+      // The plaintext cancellation token is handed to the order creator ONCE here
+      // (the handoff point for building the customer's cancel link). It is stored
+      // hashed and never returned by any other endpoint.
+      res.status(201).json({
+        ...toSafeOrder(newOrder!),
+        cancellationToken,
+        cancellationWindowExpiresAt: newOrder!.cancellationWindowExpiresAt,
+      });
     } catch (error) {
       console.error('Error placing order:', error);
       res.status(500).json({ error: 'Internal server error' });
@@ -648,7 +683,7 @@ router.post(
         });
       });
 
-      res.status(201).json(updatedOrder);
+      res.status(201).json(toSafeOrder(updatedOrder));
     } catch (error) {
       console.error('Error recording payment:', error);
       res.status(500).json({ error: 'Internal server error' });
@@ -722,7 +757,7 @@ router.post(
         });
       });
 
-      res.status(201).json(updatedOrder);
+      res.status(201).json(toSafeOrder(updatedOrder));
     } catch (error) {
       console.error('Error marking order paid:', error);
       res.status(500).json({ error: 'Internal server error' });
@@ -809,7 +844,7 @@ router.patch(
       });
       res.json({
         message: 'Order status updated successfully',
-        order: updatedOrder,
+        order: toSafeOrder(updatedOrder!),
       });
     } catch (error) {
       console.error('Error updating order status:', error);
