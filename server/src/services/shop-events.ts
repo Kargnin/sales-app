@@ -8,8 +8,8 @@ import {
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import { v5 as uuid } from 'uuid';
 import { db } from '../db/connection.js';
-import { membershipRef, tenantRef } from '../db/schema.js';
-import { notifyUser } from './notification.service.js';
+import { tenantRef } from '../db/schema.js';
+import { notificationRecipients, notifyUser } from './notification.service.js';
 
 export type ShopEvent =
   | {
@@ -92,22 +92,13 @@ async function dispatch(ref: DocumentReference) {
       const tenant = tenantRef(tenantId);
       if (ref.parent.parent?.path !== tenant.path)
         throw new Error('Incorrect Tenant on Shop notice');
-      const [business, recipient] = await Promise.all([
-        tx.get(tenant),
-        tx.get(membershipRef(userId)),
-      ]);
-      const member = recipient.data();
+      const business = (await tx.get(tenant)).data();
       if (
-        business.get('id') === tenantId &&
-        business.get('status') === 'active' &&
-        (business.get('adminId') === userId) === (role === 'admin') &&
-        member?.id === userId &&
-        member.tenantId === tenantId &&
-        member.role === role &&
-        member.status === 'active' &&
-        member.pendingActivation === false
+        business?.id === tenantId &&
+        (business.adminId === userId) === (role === 'admin')
       ) {
-        notifyUser(tx, tenantId, userId, notice, ref.id, createdAt);
+        const recipients = await notificationRecipients(tx, business, [userId]);
+        notifyUser(tx, recipients, userId, notice, ref.id, createdAt);
       }
       // A concurrent retry sees an absent job. Ineligible recipients are
       // skipped permanently, even if reactivated later.

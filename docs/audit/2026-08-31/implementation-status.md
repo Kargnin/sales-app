@@ -2,14 +2,24 @@
 
 ## Current status — 17 December 2026
 
-**ADM-01 passed independent local checks and awaits CI.** ADM-02 follows local acceptance and push of [ADM-01](./admin-first-backlog.md#adm-01--secure-and-centralize-the-shop-lifecycle). CI must pass before merge.
+**ADM-01 passed CI. ADM-02 passed local checks and awaits CI.** Start ADM-03 after local acceptance and push of [ADM-02](./admin-first-backlog.md#adm-02--build-the-admin-notification-inbox-foundation). CI must pass before merge.
+
+### ADM-02 — Admin notification inbox
+
+- **Client.** The Admin bell opens a [paginated inbox](../../../client/app/notifications.tsx) with a badge, refresh, read actions and offline or retry states. Shop notices open the matching Shop detail. ADM-03 adds the review decision. Order and Visit rows display information until their destination screens are available. Push delivery stays deferred.
+- **Test results.** Independent engineering review passed. All 582 local tests passed, including 338 Server, 91 Shared and 153 Client tests. Workspace typecheck and the Android and web exports passed. Chromium checks used synthetic responses at widths from 320 to 1280 pixels. At 200% text the title wraps to keep Refresh reachable.
+- **Android emulator.** Opening a Shop notification showed the correct pending Shop. Hardware Back returned to the inbox and then the Dashboard. In the final run, marking the single notice read cleared the count. Refresh found a new Shop submitted from another session. Marking all read cleared the bell again. Full TalkBack and physical-device checks remain open.
+- **Independent verification.** Two Admin sessions exercised 411 notifications. A notice delivered between read-all batches remained unread. Compaction removed eligible read rows after 90 days and preserved the source audit. The first-page cutoff remains fixed across continuation and retry.
+- **Server demo.** Run `npm run test:emulator --workspace=server`. The [inbox tests](../../../server/src/__tests__/inbox.test.ts) register a Shop as a Salesman, read the pending notice in a second Admin session and verify the original session's badge. The same suite pages through 201 notices and verifies a delayed delivery survives a read-all retry.
+- **Operations.** The [API and cleanup schedule](../../../server/README.md#notification-inbox) cover read acknowledgements, active recipients and 90-day compaction of read rows. [Tenant erasure](../../../server/src/__tests__/tenant-erasure.test.ts) also removes unread rows and undelivered jobs. All 47 hosted composite definitions matched the manifest. Confirm readiness of the new delivery index and the collection group fields `notifications.readAt` and `shopNoticeOutbox.createdAt` before hosted use. Verify the worker at REL-01.
 
 ### ADM-01 — Shop lifecycle
 
+- Client, Server and Shared passed [CI at `2ac5579`](https://github.com/Kargnin/sales-app/actions/runs/49945318212).
 - The [Shop service](../../../server/src/services/shop.service.ts) checks each command against the authenticated User, Tenant and current version. Editing a rejected Shop keeps it rejected. Only the registering Salesman can resubmit it. Admin archive and restore preserve approval, location revisions, Visits, Orders and Payments. New Visits and Orders require an approved, active Shop.
 - Each change records a versioned audit event. Registration by a Salesman, resubmission and review decisions also queue [notifications](../../../server/README.md#shop-notification-delivery) in the same transaction. The dispatcher checks the recipient before delivery and retries up to 25 queued notices per minute per process.
 - **Demo and verification.** The [lifecycle suite](../../../server/src/__tests__/shop-lifecycle.test.ts) follows a correction through approval, races approval against archive and collects an existing balance while archived. The [event suite](../../../server/src/__tests__/shop-events.test.ts) covers rollback, interrupted delivery, retries and inactive recipients. Independent review, workspace typecheck and server build passed. All 422 tests ran without skips, including 333 Server tests in 30 suites and 89 Shared tests in six suites. Isolated HTTP and emulator checks confirmed same-Shop resubmission, archive safety and one inbox entry even after failed delivery and retry.
-- **Before release.** Deploy and verify the [collection group index](../../../firestore.indexes.json) for `shopNoticeOutbox.createdAt` and check delivery on the hosted worker. This API change has no device or provider flow. ADM-02 through ADM-04 cover the inbox and Shop screens.
+- **Before release.** Verify the [collection group index](../../../firestore.indexes.json) for `shopNoticeOutbox.createdAt` and check delivery on the hosted worker. This API change has no device or provider flow. ADM-02 through ADM-04 cover the inbox and Shop screens.
 
 ### ADM-00 — Order cancellation on Shop rejection
 
@@ -17,7 +27,7 @@
 - **Behavior.** Pending Shops cannot receive Orders, so rejection normally records zero cancellations. The [Order lifecycle](../../../server/src/services/order.service.ts) handles any open pre-dispatch Orders in the Shop rejection transaction. It records the Admin, reason and time, updates Tenant and Creator revenue, keeps Payments and Corrections intact and shows the collected amount due back. The Shop audit stores the count. The API still returns the Shop.
 - **Transaction size.** Each affected Order can require five writes covering the Order, audit, two notices and Creator total. The query reads one beyond 50 eligible Orders to bound this work to 250 writes plus the fixed Tenant and Shop updates. A 51st result aborts the entire command with HTTP 409. Only synthetic fixtures put a Shop with existing Orders back into review.
 - **Independent QA.** Workspace typecheck and server build passed. All 322 Server tests in 28 suites and 87 Shared tests in six suites passed without skips. All six [Shop rejection tests](../../../server/src/__tests__/shop-rejection.test.ts) passed, including rollback after staged cancellation, prior dispatch history and competing Retailer cancellation.
-- **Before release.** The hosted [Order index](../../../firestore.indexes.json) on `shopId`, `cancelledAt`, `dispatchedAt` and `fulfilmentStage` was still building at the last check. Confirm readiness and query coverage before release. This server-only change has no device or provider flow.
+- **Before release.** The hosted [Order index](../../../firestore.indexes.json) on `shopId`, `cancelledAt`, `dispatchedAt` and `fulfilmentStage` reported ready. Confirm query coverage before release. This server-only change has no device or provider flow.
 
 ### FND-08 — Retention, offboarding and Tenant closure
 

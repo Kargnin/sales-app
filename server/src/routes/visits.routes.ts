@@ -22,7 +22,10 @@ import {
   parseQuery,
   validate,
 } from '../middleware/index.js';
-import { notifyUser } from '../services/notification.service.js';
+import {
+  notificationRecipients,
+  notifyUser,
+} from '../services/notification.service.js';
 import {
   attachVisitPhoto,
   cancelVisitPhotoUpload,
@@ -126,7 +129,8 @@ router.post(
       'visits:start',
       'visits.start',
       req.body,
-      async (tx, { adminId, visitTimeoutMinutes }) => {
+      async (tx, business) => {
+        const { adminId, visitTimeoutMinutes } = business;
         const shop = (await tx.get(shops(tenantId).doc(shopId))).data();
         if (shop?.tenantId !== tenantId)
           throw new CommandError(404, 'Shop not found');
@@ -142,6 +146,9 @@ router.post(
         const startedAt = new Date(now).toISOString();
         if (prior?.sessionStatus === 'active' && prior.expiresAt > startedAt)
           throw new CommandError(409, 'A visit is already active at this Shop');
+        const recipients = await notificationRecipients(tx, business, [
+          adminId,
+        ]);
         const hadLivePhoto = photo.source === 'live_camera';
         if (hadLivePhoto) await attachVisitPhoto(tx, actor, shopId, id, photo);
         if (prior?.sessionStatus === 'active') {
@@ -179,7 +186,7 @@ router.post(
           legalHold: false,
         });
         tx.set(lock, { visitId: id });
-        notifyUser(tx, tenantId, adminId, {
+        notifyUser(tx, recipients, adminId, {
           title: 'Visit needs review',
           type: 'new_visit',
           relatedEntityId: id,

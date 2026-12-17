@@ -4,7 +4,11 @@ import {
   createHmac,
   randomBytes,
 } from 'node:crypto';
-import { FieldPath, type Query } from 'firebase-admin/firestore';
+import {
+  FieldPath,
+  type Query,
+  type Transaction,
+} from 'firebase-admin/firestore';
 import type { AuthPayload, PageQuery } from '@sales-app/shared';
 import { config } from '../config.js';
 import { db } from '../db/connection.js';
@@ -39,7 +43,7 @@ const cursorKey = createHmac('sha256', config.BETTER_AUTH_SECRET)
   .digest();
 type Position = { page: number; values: string[] };
 
-function encodeCursor(scope: Buffer, position: Position) {
+export function encodeCursor(scope: Buffer, position: object) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', cursorKey, iv);
   cipher.setAAD(scope);
@@ -52,7 +56,7 @@ function encodeCursor(scope: Buffer, position: Position) {
   ]).toString('base64url');
 }
 
-function decodeCursor(scope: Buffer, cursor: string): Position {
+export function decodeCursor<T>(scope: Buffer, cursor: string): T {
   try {
     const bytes = Buffer.from(cursor, 'base64url');
     const cipher = createDecipheriv(
@@ -82,6 +86,7 @@ export async function readList<T>(
   key: string,
   sort: [Sort, ...Sort[]],
   project: (data: T) => unknown = (data) => data,
+  metadata?: (tx: Transaction) => Promise<Record<string, unknown>>,
 ) {
   const scope = Buffer.from(
     JSON.stringify([
@@ -94,7 +99,7 @@ export async function readList<T>(
       filters,
     ]),
   );
-  const after = cursor ? decodeCursor(scope, cursor) : null;
+  const after = cursor ? decodeCursor<Position>(scope, cursor) : null;
   const currentPage = after ? after.page : page;
   for (const [field, direction] of sort)
     query = query.orderBy(field, direction);
@@ -105,14 +110,19 @@ export async function readList<T>(
 
   // The count and page share one snapshot. Read one extra row to detect
   // remaining results even if earlier records changed between requests.
-  const [docs, count] = await db.runTransaction(
+  const [docs, count, extra] = await db.runTransaction(
     (tx) =>
-      Promise.all([tx.get(window.limit(limit + 1)), tx.get(query.count())]),
+      Promise.all([
+        tx.get(window.limit(limit + 1)),
+        tx.get(query.count()),
+        metadata?.(tx),
+      ]),
     { readOnly: true },
   );
   const totalCount = count.data().count;
   const last = docs.docs[limit - 1];
   return {
+    ...extra,
     [key]: docs.docs.slice(0, limit).map((doc) => project(doc.data())),
     pagination: {
       totalCount,

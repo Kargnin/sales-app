@@ -119,6 +119,18 @@ Each Shop change commits an audit event. Registration by a Salesman and resubmis
 
 The API attempts delivery immediately after commit. A delivery failure leaves the Shop acknowledged and the notice queued. Each running server retries the oldest 25 entries once per minute. Deploy the [collection group index](../firestore.indexes.json) on `shopNoticeOutbox.createdAt` and keep at least one process running. The [emulator tests](src/__tests__/shop-events.test.ts) cover interrupted delivery and concurrent retries.
 
+### Notification inbox
+
+The [inbox API](src/routes/notifications.routes.ts) scopes each request to the current Tenant and recipient. Only the server can access these private Firestore documents. The Shop dispatcher and the Order and Visit commands check active membership and role in the delivery transaction. Push delivery is deferred.
+
+1. Read `GET /api/notifications/unread-count` for the bell. Open `GET /api/notifications` for a [bounded page](#bounded-list-reads). The page, its filtered total, the recipient's full `unreadCount` and the opaque `readThrough` token share one snapshot. The [shared schema](../packages/shared/src/schemas/notification.schemas.ts) binds each destination to the event type. Use `relatedEntityId` to resolve the resource in an available, authorized screen. An Admin's pending Shop targets `shop_review`. The Salesman receives `shop_detail` after a decision.
+2. Send `PATCH /api/notifications/{id}/read` to mark one row. A repeat or unknown ID succeeds without changing another recipient's state. Read time is set only once.
+3. For all unread rows, send `PATCH /api/notifications/mark-all-read` with just the first page's `readThrough` in the JSON body. Repeat with the same token while `hasMore` is true. Each transaction updates up to 200 rows delivered by the snapshot time. New arrivals stay unread even if a delayed Shop event has an older creation time. On failure, refresh before retrying because earlier batches can already have committed. Refresh the page and badge on completion.
+
+Each API process checks for expired read notices hourly and drains a backlog at up to 100 rows per minute. Acknowledged rows become eligible 90 days after first read. Unread rows remain in the inbox. Compaction leaves the source audit history intact. Tenant erasure removes all remaining inbox rows and queued deliveries. Before hosted use, deploy the [indexes](../firestore.indexes.json) on `userId`, `isRead`, `deliveredAt` within each inbox and `readAt` across the notifications collection group. Verify the queries and worker in the hosted environment.
+
+Run `npm run test:emulator --workspace=server` to exercise the [two-session demo](src/__tests__/inbox.test.ts) and [Tenant erasure](src/__tests__/tenant-erasure.test.ts) with isolated fixtures.
+
 ### Bounded list reads
 
 All six authenticated lists accept `limit` (1–100, default 10). Request the first page without a cursor. Direct `page` jumps (1–100, default 1) cap skipped reads. For sequential navigation, pass the returned `pagination.nextCursor` as `cursor`, omit `page` and keep the same filters and limit. This also reaches page 101 and beyond. A null cursor ends the list. Changing the User, Tenant, list or filters requires a fresh first page. Invalid cursors return HTTP 400.

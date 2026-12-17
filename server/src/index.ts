@@ -6,6 +6,10 @@ import { createShutdown } from './shutdown.js';
 import { cleanupVisitPhotoUploads } from './services/visit-photo.service.js';
 import { runShopNoticeBatch } from './services/shop-events.js';
 import {
+  cleanupReadNotifications,
+  notificationCleanupLimit,
+} from './services/notification.service.js';
+import {
   checkRetentionReady,
   runRetentionBatch,
 } from './services/retention-worker.js';
@@ -40,6 +44,15 @@ const server = app.listen(config.PORT, (error?: Error) => {
   );
 });
 
+let nextInboxCleanup = 0;
+async function compactInbox() {
+  if (Date.now() < nextInboxCleanup) return;
+  const removed = await cleanupReadNotifications();
+  // Drain an existing backlog one page per tick. Poll hourly when caught up.
+  if (removed < notificationCleanupLimit)
+    nextInboxCleanup = Date.now() + 60 * 60_000;
+}
+
 let cleanup: Promise<unknown> | undefined;
 const timer = setInterval(() => {
   if (cleanup) return;
@@ -49,6 +62,9 @@ const timer = setInterval(() => {
     ),
     runShopNoticeBatch().catch(() =>
       console.error('Shop notification batch failed. Will retry.'),
+    ),
+    compactInbox().catch(() =>
+      console.error('Notification cleanup failed. Will retry.'),
     ),
     runRetentionBatch().catch(() =>
       console.error('Retention batch failed. Will retry.'),

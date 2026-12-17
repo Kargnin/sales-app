@@ -51,6 +51,7 @@ describe('Notification delivery and read state', () => {
       );
       expect(submission).toMatchObject({
         type: 'shop_approval',
+        destination: 'shop_review',
         isRead: false,
       });
       expect(submission?.message).not.toContain(shop.primaryPhone);
@@ -70,7 +71,11 @@ describe('Notification delivery and read state', () => {
         (n) => n.relatedEntityId === shop.id,
       );
       expect(reply).toHaveLength(1);
-      expect(reply[0]).toMatchObject({ type: 'shop_approval', isRead: false });
+      expect(reply[0]).toMatchObject({
+        type: 'shop_approval',
+        destination: 'shop_detail',
+        isRead: false,
+      });
       expect(reply[0].message).toContain(action);
       expect(
         (await list(colleague)).some((n) => n.relatedEntityId === shop.id),
@@ -104,7 +109,11 @@ describe('Notification delivery and read state', () => {
     const notice = (await list(admin)).find(
       (n) => n.relatedEntityId === visit.id,
     );
-    expect(notice).toMatchObject({ type: 'new_visit', isRead: false });
+    expect(notice).toMatchObject({
+      type: 'new_visit',
+      destination: 'visit_review',
+      isRead: false,
+    });
   });
 
   it('notifies Admin of an Order and both Admin and Creator of Retailer cancellation', async () => {
@@ -114,6 +123,7 @@ describe('Notification delivery and read state', () => {
     expect(await list(admin)).toContainEqual(
       expect.objectContaining({
         type: 'new_order',
+        destination: 'order_detail',
         relatedEntityId: order.id,
       }),
     );
@@ -126,6 +136,7 @@ describe('Notification delivery and read state', () => {
         (n) => n.type === 'order_status' && n.relatedEntityId === order.id,
       );
       expect(notice).toHaveLength(1);
+      expect(notice[0].destination).toBe('order_detail');
       expect(JSON.stringify(notice)).not.toContain(publicTokenFrom(order));
     }
     expect(await list(colleague)).toEqual([]);
@@ -180,10 +191,14 @@ describe('Notification delivery and read state', () => {
 
   it('marks all notices read for only the current recipient', async () => {
     await createShop(salesman);
+    const {
+      body: { readThrough },
+    } = await request(app).get(path).set('Cookie', admin.cookie).expect(200);
     await request(app)
       .patch(path + '/mark-all-read')
       .set('Cookie', admin.cookie)
-      .expect(200);
+      .send({ readThrough })
+      .expect(200, { success: true, hasMore: false });
     expect((await list(admin)).every((n) => n.isRead)).toBe(true);
     expect((await list(salesman)).some((n) => !n.isRead)).toBe(true);
   });

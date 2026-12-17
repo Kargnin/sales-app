@@ -1,0 +1,302 @@
+import "react-native-reanimated";
+import { act, screen, userEvent, waitFor } from "@testing-library/react-native";
+import { focusManager, onlineManager } from "@tanstack/react-query";
+import { renderRouter } from "expo-router/testing-library";
+import { router } from "expo-router";
+import type { Notification, NotificationList } from "@sales-app/shared";
+import { queryClient } from "../../lib/queryClient";
+import { useAuthStore } from "../../stores/authStore";
+import { shopAdmin, store } from "../../test/shop-fixtures";
+
+jest.mock("expo-network", () => ({
+  addNetworkStateListener: () => ({ remove: jest.fn() }),
+}));
+jest.unmock("expo-router");
+jest.unmock("react-native-safe-area-context");
+jest.mock("../../../global.css", () => ({}));
+jest.mock("../../lib/constants", () => ({ API_BASE_URL: "https://api.test" }));
+
+const notice: Notification = {
+  id: "8c757778-1dd5-4dd6-bb14-78d96a790bf5",
+  title: "Shop needs approval",
+  message: store.name + " has been submitted for review.",
+  type: "shop_approval",
+  destination: "shop_review",
+  relatedEntityId: store.id,
+  createdAt: store.createdAt,
+  isRead: false,
+};
+const first: NotificationList = {
+  notifications: [notice],
+  unreadCount: 1,
+  readThrough: "a".repeat(64),
+  pagination: {
+    currentPage: 1,
+    totalCount: 1,
+    totalPages: 1,
+    limit: 10,
+    nextCursor: null,
+  },
+};
+const empty = {
+  ...first,
+  notifications: [],
+  unreadCount: 0,
+  pagination: { ...first.pagination, totalCount: 0, totalPages: 0 },
+};
+const reply = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status });
+const originalFetch = globalThis.fetch;
+const list = jest.fn();
+const count = jest.fn();
+const patch = jest.fn();
+const session = jest.fn();
+const button = (name: string | RegExp) => screen.findByRole("button", { name });
+
+beforeEach(() => {
+  session.mockReturnValue(shopAdmin);
+  list.mockImplementation(() => reply(first));
+  count.mockReturnValue(1);
+  globalThis.fetch = jest.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const path = url.pathname;
+      if (path === "/api/users/me") return reply(session());
+      if (path === "/api/notifications/unread-count")
+        return reply({ unreadCount: count() });
+      if (path === "/api/notifications") return list(url.searchParams);
+      if (init?.method === "PATCH") return patch(path, init.body);
+      if (path === "/api/shops/" + store.id)
+        return reply({ ...store, approvalStatus: "pending_approval" });
+      if (path === "/api/dashboard/metrics")
+        return reply({
+          totalRevenue: "0.00",
+          activeSalesmen: 1,
+          pendingApprovals: 1,
+          totalVisits: 0,
+        });
+      if (path === "/api/visits")
+        return reply({ visits: [], pagination: empty.pagination });
+      throw new Error("Unexpected request " + path);
+    },
+  );
+});
+
+afterEach(() => {
+  queryClient.clear();
+  onlineManager.setOnline(true);
+  focusManager.setFocused(undefined);
+  globalThis.fetch = originalFetch;
+  [list, count, patch, session].forEach((mock) => mock.mockReset());
+});
+
+it("opens the inbox from the bell, follows a Shop link and returns to the source with a fresh count", async () => {
+  const user = userEvent.setup();
+  count.mockReturnValueOnce(123).mockReturnValue(0);
+  await renderRouter("./app", { initialUrl: "/dashboard" });
+  const bell = await button("Notifications, 123 unread");
+  expect(bell).toHaveTextContent(/99\+$/);
+  await user.press(bell);
+  expect(await screen.findByText(notice.message)).toBeVisible();
+  expect(screen.getByLabelText("Unread, " + notice.title)).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: /Notifications,/ }),
+  ).not.toBeOnTheScreen();
+  await user.press(await button("View shop"));
+  expect(await screen.findByText("Pending Approval")).toBeVisible();
+  expect(screen.getByText(store.name)).toBeVisible();
+  await act(() => router.back());
+  expect(await screen.findByText(notice.message)).toBeVisible();
+  expect(list).toHaveBeenCalledTimes(2);
+  await user.press(await button("Back"));
+  expect(await screen.findByText("Overview")).toBeVisible();
+  expect(await button("Notifications, 0 unread")).not.toHaveTextContent(/0$/);
+});
+
+it("denies a Salesman inbox deep link before any notification reads", async () => {
+  session.mockReturnValue({ ...shopAdmin, role: "salesman" });
+  await renderRouter("./app", { initialUrl: "/notifications" });
+  expect(
+    await screen.findByRole("heading", { name: "Access denied" }),
+  ).toBeVisible();
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+});
+
+it("keeps an unread row pending until the server acknowledges and never replays an offline write", async () => {
+  const user = userEvent.setup();
+  let acknowledge!: (result: Response) => void;
+  patch.mockReturnValue(
+    new Promise((resolve) => {
+      acknowledge = resolve;
+    }),
+  );
+  await renderRouter("./app", { initialUrl: "/notifications" });
+  const mark = await button("Mark as read");
+  await act(() => onlineManager.setOnline(false));
+  expect(mark).toBeDisabled();
+  await act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  expect(patch).not.toHaveBeenCalled();
+  await user.press(await button("Mark as read"));
+  expect(patch).toHaveBeenCalledWith(
+    "/api/notifications/" + notice.id + "/read",
+    undefined,
+  );
+  expect(screen.getByLabelText("Unread, " + notice.title)).toBeVisible();
+  expect(mark).toBeDisabled();
+  list.mockImplementation(() =>
+    reply({
+      ...first,
+      unreadCount: 0,
+      notifications: [{ ...notice, isRead: true }],
+    }),
+  );
+  await act(() => acknowledge(reply({ success: true })));
+  expect(await screen.findByText("0 unread")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Mark as read" }),
+  ).not.toBeOnTheScreen();
+});
+
+it("continues a bounded mark-all with its original cutoff, including after a lost response", async () => {
+  const user = userEvent.setup();
+  patch
+    .mockResolvedValueOnce(reply({ success: true, hasMore: true }))
+    .mockRejectedValueOnce(new Error("lost response"))
+    .mockResolvedValueOnce(reply({ success: true, hasMore: false }));
+  list
+    .mockResolvedValueOnce(
+      reply({
+        ...first,
+        pagination: {
+          ...first.pagination,
+          totalCount: 11,
+          totalPages: 2,
+          nextCursor: "c".repeat(64),
+        },
+      }),
+    )
+    .mockResolvedValueOnce(
+      reply({
+        ...first,
+        readThrough: "b".repeat(64),
+        pagination: {
+          ...first.pagination,
+          totalCount: 11,
+          totalPages: 2,
+          currentPage: 2,
+        },
+      }),
+    )
+    .mockImplementation(() => reply({ ...first, readThrough: "b".repeat(64) }));
+  await renderRouter("./app", { initialUrl: "/notifications" });
+  await user.press(await button("Next"));
+  expect(await screen.findByText("Page 2 of 2")).toBeVisible();
+  await user.press(await button("Mark all as read"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /couldn’t confirm/i,
+  );
+  expect(patch).toHaveBeenCalledTimes(2);
+  await user.press(await button("Retry"));
+  await waitFor(() => expect(patch).toHaveBeenCalledTimes(3));
+  for (const [path, body] of patch.mock.calls) {
+    expect(path).toBe("/api/notifications/mark-all-read");
+    expect(JSON.parse(body)).toEqual({ readThrough: first.readThrough });
+  }
+  await waitFor(() =>
+    expect(screen.queryByRole("alert")).not.toBeOnTheScreen(),
+  );
+  expect(screen.getByText("1 unread")).toBeVisible();
+});
+
+it("uses cursors, shows no broken Order link, retains saved data on network failure and hides it on denial", async () => {
+  const user = userEvent.setup();
+  const nextCursor = "c".repeat(64);
+  const pagination = { ...first.pagination, totalCount: 11, totalPages: 2 };
+  list
+    .mockResolvedValueOnce(
+      reply({ ...first, pagination: { ...pagination, nextCursor } }),
+    )
+    .mockResolvedValueOnce(
+      reply({
+        ...first,
+        notifications: [
+          {
+            ...notice,
+            type: "new_order",
+            destination: "order_detail",
+            title: "New order",
+            message: "Order submitted.",
+          },
+        ],
+        pagination: { ...pagination, currentPage: 2 },
+      }),
+    )
+    .mockRejectedValueOnce(new Error("connection lost"))
+    .mockResolvedValueOnce(reply({ error: "Forbidden" }, 403));
+  await renderRouter("./app", { initialUrl: "/notifications" });
+  await user.press(await button("Next"));
+  expect(await screen.findByText("Order submitted.")).toBeVisible();
+  expect(list.mock.calls[1][0].get("cursor")).toBe(nextCursor);
+  expect(screen.queryByRole("button", { name: /View / })).not.toBeOnTheScreen();
+  await act(() => focusManager.setFocused(false));
+  await act(() => focusManager.setFocused(true));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /saved notifications/i,
+  );
+  expect(screen.getByText("Order submitted.")).toBeVisible();
+  await user.press(await button("Retry"));
+  expect(
+    await screen.findByRole("heading", { name: "Access denied" }),
+  ).toBeVisible();
+  expect(screen.queryByText("Order submitted.")).not.toBeOnTheScreen();
+  expect(
+    queryClient.getQueriesData({
+      queryKey: [shopAdmin.tenantId, shopAdmin.id, "notifications"],
+    }),
+  ).toEqual([]);
+});
+
+it("clears the previous Admin's inbox before an account switch resolves", async () => {
+  await renderRouter("./app", { initialUrl: "/notifications" });
+  expect(await screen.findByText(notice.message)).toBeVisible();
+  const next = { ...shopAdmin, id: notice.id, tenantId: store.id };
+  session.mockReturnValue(next);
+  list.mockResolvedValueOnce(reply(empty));
+  await act(() => useAuthStore.getState().login("google"));
+  expect(await screen.findByText("No notifications yet")).toBeVisible();
+  expect(screen.queryByText(notice.message)).not.toBeOnTheScreen();
+  expect(
+    queryClient.getQueriesData({
+      queryKey: [shopAdmin.tenantId, shopAdmin.id],
+    }),
+  ).toEqual([]);
+  expect(
+    queryClient.getQueryData([
+      next.tenantId,
+      next.id,
+      "notifications",
+      { page: 1 },
+    ]),
+  ).toEqual(empty);
+});
+
+it("distinguishes loading, first-load failure and empty results, then refreshes manually", async () => {
+  const user = userEvent.setup();
+  let finish!: (result: Response) => void;
+  list
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValueOnce(reply(empty));
+  await renderRouter("./app", { initialUrl: "/notifications" });
+  expect(await screen.findByLabelText("Loading notifications")).toBeVisible();
+  expect(screen.queryByText("No notifications yet")).not.toBeOnTheScreen();
+  await act(() => finish(reply({ error: "Unavailable" }, 503)));
+  await user.press(await button("Retry"));
+  expect(await screen.findByText("No notifications yet")).toBeVisible();
+  await user.press(await button("Refresh"));
+  expect(await screen.findByText(notice.message)).toBeVisible();
+});

@@ -13,11 +13,13 @@ export function useListQuery<
   paramsSchema: Params,
   responseSchema: Result,
   params: z.input<Params>,
+  options?: { enabled?: boolean; staleTime?: number },
 ) {
   const key = usePrivateKey(resource);
   return useQuery({
     queryKey: [...key, params],
-    enabled: !!key[0] && !!key[1],
+    ...options,
+    enabled: !!key[0] && !!key[1] && options?.enabled !== false,
     queryFn: ({ signal }) => {
       // The parsed page defaults to one even when continuing by cursor.
       // Only one position is valid on the wire.

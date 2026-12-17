@@ -1,4 +1,4 @@
-import { Tabs, useSegments } from "expo-router";
+import { router, Tabs, useSegments } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { View, Image, TouchableOpacity } from "react-native";
@@ -10,7 +10,7 @@ import {
   adminTabs,
   getMenuItems,
 } from "../../src/components/layout/sideMenuItems";
-import { useAuthStore } from "../../src/stores/authStore";
+import { useNotificationCount } from "../../src/hooks/queries/useNotifications";
 import { useUIStore } from "../../src/stores/uiStore";
 
 const EMBER_ORANGE = "#ff3e00";
@@ -27,11 +27,43 @@ function greeting() {
   return "Good evening, Partner";
 }
 
+function NotificationBell() {
+  const { data, error } = useNotificationCount();
+  const count = data?.unreadCount;
+  const label = error
+    ? "Notifications, unread count unavailable"
+    : count === undefined
+      ? "Notifications"
+      : `Notifications, ${count} unread`;
+  return (
+    <TouchableOpacity
+      onPress={() => router.push("/notifications")}
+      className="h-12 w-12 items-center justify-center rounded-full border border-stone-border bg-surface"
+      activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      <Ionicons name="notifications-outline" size={24} color={MIDNIGHT} />
+      {!error && count !== undefined && count > 0 && (
+        <View className="absolute -top-1 -right-1 min-w-5 min-h-5 items-center rounded-pill bg-ember-orange px-1">
+          <Text
+            variant="caption"
+            color="midnight"
+            className="font-body-semibold"
+            selectable={false}
+          >
+            {count > 99 ? "99+" : count}
+          </Text>
+        </View>
+      )}
+    </TouchableOpacity>
+  );
+}
+
 function GlobalHeader() {
   const insets = useSafeAreaInsets();
   const activeTab = useSegments().at(1);
   const openDrawer = useUIStore((s) => s.openDrawer);
-  const logout = useAuthStore((s) => s.logout);
   const title =
     activeTab === "dashboard"
       ? greeting()
@@ -67,17 +99,7 @@ function GlobalHeader() {
       >
         {title}
       </Text>
-      <TouchableOpacity
-        onPress={logout}
-        className="min-h-12 justify-center px-2"
-        activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel="Sign out"
-      >
-        <Text variant="label-medium" color="midnight">
-          Sign out
-        </Text>
-      </TouchableOpacity>
+      <NotificationBell key={activeTab} />
     </View>
   );
 }
@@ -91,6 +113,7 @@ function AdminTabs({ user }: { user: User }) {
       <View className="flex-1 bg-canvas">
         <GlobalHeader />
         <Tabs
+          backBehavior="history"
           screenOptions={{
             headerShown: false,
             tabBarActiveTintColor: MIDNIGHT,

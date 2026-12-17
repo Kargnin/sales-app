@@ -66,7 +66,11 @@ const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
 
 beforeEach(() => {
-  globalThis.fetch = fetchMock;
+  // The Admin header independently requests its badge alongside each screen.
+  globalThis.fetch = (url, init) =>
+    String(url).endsWith("/api/notifications/unread-count")
+      ? Promise.resolve(response({ unreadCount: 0 }))
+      : fetchMock(url, init);
   discardInvitation();
 });
 

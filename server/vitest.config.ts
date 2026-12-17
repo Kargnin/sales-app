@@ -36,6 +36,8 @@ const databaseCoverage: Reporter = {
       'shop-rejection.test.ts',
       'shop-lifecycle.test.ts',
       'shop-events.test.ts',
+      'notifications.e2e.test.ts',
+      'inbox.test.ts',
     ]);
     for (const file of modules) {
       const name = basename(file.moduleId);

@@ -47,7 +47,7 @@ import {
   tenantRef,
   type Tenant,
 } from '../db/schema.js';
-import { notifyUser } from './notification.service.js';
+import { notificationRecipients, notifyUser } from './notification.service.js';
 
 type StoredOrder = Omit<
   Order,
@@ -287,6 +287,9 @@ export async function placeOrder(actor: AuthPayload, input: CreateOrderInput) {
       };
       if (!canShareOrder(actor, order, 'orders:share'))
         throw new CommandError(403, 'Forbidden: Insufficient permissions');
+      const recipients = await notificationRecipients(tx, tenant, [
+        tenant.adminId,
+      ]);
       await adjustRevenue(tx, tenantId, [order], 'add');
       tx.create(orders(tenantId).doc(id), { ...order, ...orderIndex(order) });
       tx.create(linkRef(publicToken), {
@@ -296,7 +299,7 @@ export async function placeOrder(actor: AuthPayload, input: CreateOrderInput) {
         revokedAt: null,
       });
       audit(tx, order, 'submitted', sub);
-      notifyUser(tx, tenantId, tenant.adminId, {
+      notifyUser(tx, recipients, tenant.adminId, {
         type: 'new_order',
         title: 'New order received',
         relatedEntityId: id,
@@ -676,6 +679,10 @@ async function cancelOrders(
     | { eventType: 'shop_rejected'; reason: string },
 ) {
   if (!batch.length) return;
+  const recipients = await notificationRecipients(tx, tenant, [
+    tenant.adminId,
+    ...batch.map((order) => order.createdByUserId),
+  ]);
   await adjustRevenue(tx, tenant.id, batch, 'remove');
   const byAdmin = cause.eventType === 'shop_rejected';
   for (const order of batch) {
@@ -704,9 +711,9 @@ async function cancelOrders(
         ? 'The shop was rejected and this order was cancelled.'
         : 'The retailer cancelled this order.',
     };
-    notifyUser(tx, tenant.id, tenant.adminId, notice);
+    notifyUser(tx, recipients, tenant.adminId, notice);
     if (tenant.adminId !== order.createdByUserId)
-      notifyUser(tx, tenant.id, order.createdByUserId, notice);
+      notifyUser(tx, recipients, order.createdByUserId, notice);
   }
 }
 

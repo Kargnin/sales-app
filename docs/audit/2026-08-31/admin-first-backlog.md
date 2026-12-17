@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 passed CI and ADM-01 passed independent local checks. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 and ADM-01 passed CI. ADM-02 adds the Admin notification inbox. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -281,7 +281,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`–`FND-04`, `ADM-00`
 
-**Status:** Independent review and 422 local tests passed. CI pending.
+**Status:** Independent review, 422 local tests and [CI at `2ac5579`](https://github.com/Kargnin/sales-app/actions/runs/49945318212) passed.
 
 - [x] Create a Shop Lifecycle Module for create, approve, reject, edit details, archive, and restore, with named endpoints/commands consuming the archival persistence owned by `FND-02`.
 - [x] Remove `status` from generic update input and enforce allowed transition source states.
@@ -291,7 +291,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Store archival separately from approval. Exclude Archived Shops from new Visit/Order selection, keep existing Orders independent, and restore the prior approval state.
 - [x] Write typed domain/outbox events in the same Firestore transaction as the Shop change, then deliver Notification projections through an idempotent bounded dispatcher.
 - [x] Add lifecycle, concurrency, tenant, history-retention, and bypass regression tests.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared [CI at `2ac5579`](https://github.com/Kargnin/sales-app/actions/runs/49945318212).
 
 **Demo.** Run `npm run test:emulator --workspace=server`. The [Shop lifecycle suite](../../../server/src/__tests__/shop-lifecycle.test.ts) registers a Shop as a Salesman, rejects it as Admin, then corrects and resubmits it as the same Salesman. Follow the same ID through approval and check the original rejection reason in the audit history. The suite also archives an approved Shop, collects the balance on an existing Order and restores the Shop for a new Order. The [event suite](../../../server/src/__tests__/shop-events.test.ts) interrupts notification delivery and retries it. See [implementation notes](./implementation-status.md#adm-01--shop-lifecycle).
 
@@ -303,12 +303,17 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-03`, `FND-04`, `FND-07`; event shape coordinated with `ADM-01`
 
-- [ ] Add paginated notification list, unread count/badge, mark-one/read-all, empty/error states, and refresh behavior.
-- [ ] Add typed related-entity/deep-link metadata and route resolution.
-- [ ] Exclude inactive recipients and deduplicate domain-event delivery.
-- [ ] Treat Notification rows as operational projections rather than audit history; support bounded cleanup and Tenant-closure erasure without deleting the source audit event.
-- [ ] Make the dashboard/header bell open the inbox.
-- [ ] Defer push delivery behind the same delivery interface if needed, but keep the database inbox durable.
+**Status:** Engineering review, 582 local tests, web and Android emulator checks passed. CI pending.
+
+- [x] Add paginated notification list, unread count/badge, mark-one/read-all, empty/error states, and refresh behavior.
+- [x] Add typed related-entity/deep-link metadata and route resolution.
+- [x] Exclude inactive recipients and deduplicate domain-event delivery.
+- [x] Treat Notification rows as operational projections rather than audit history; support bounded cleanup and Tenant-closure erasure without deleting the source audit event.
+- [x] Make the dashboard/header bell open the inbox.
+- [x] Defer push delivery behind the same delivery interface if needed, but keep the database inbox durable.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** Open the Admin bell in a session with a pending Shop notice. Choose **View shop**, return to Notifications, mark one notice read, then use **Mark all as read**. Refresh the inbox in a second session. Later deliveries remain unread. The [client tests](../../../client/src/__tests__/features/Notifications.test.tsx) cover navigation and retries. The [API suite](../../../server/src/__tests__/inbox.test.ts) checks isolation, pagination and cleanup. ADM-03 adds the review queue and decision controls.
 
 **Acceptance:** an Admin sees the pending-Shop notification in a real inbox, the bell/unread state remains consistent across refreshes/devices, and the typed destination is ready for `ADM-03` to connect to the review screen.
 
@@ -858,4 +863,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-02` after local acceptance and push of `ADM-01`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-03` after local acceptance and push of `ADM-02`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
