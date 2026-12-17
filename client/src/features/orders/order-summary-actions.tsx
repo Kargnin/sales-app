@@ -8,6 +8,7 @@ import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
 import { useOrderSummary } from "../../hooks/queries/useOrders";
+import { canShareOrderStatusLink } from "../../lib/constants";
 import { formatCurrency } from "../../lib/format";
 import { orderReference } from "./order-labels";
 import { summaryDate, summaryStatus } from "./order-summary";
@@ -34,7 +35,7 @@ export function OrderSummaryActions({
       >
         Preview and print
       </Button>
-      {order.shareUrl ? (
+      {order.shareUrl && canShareOrderStatusLink() ? (
         <>
           <Text>
             Share only with this retailer. Anyone with the status link can view

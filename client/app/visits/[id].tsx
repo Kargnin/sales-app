@@ -162,7 +162,13 @@ function Review({ id }: { id: string }) {
               <View className="gap-4 md:flex-1 min-w-0">
                 <VisitEvidence
                   visit={visit}
-                  photo={<VisitPhoto id={id} online={online} />}
+                  photo={
+                    <VisitPhoto
+                      id={id}
+                      online={online}
+                      onImageError={refetch}
+                    />
+                  }
                 />
               </View>
             </View>

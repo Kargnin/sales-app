@@ -53,13 +53,32 @@ Returning to the Shop grid took 0.60–1.06 seconds. Opening a Shop from a marke
 
 ### Visit photo memory
 
-A 2,048 × 1,232 JPEG used 1,699,685 bytes. The private endpoint returned HTTP 200 with `no-store`. The [client](../../../client/src/lib/http.ts) encodes the validated JPEG bytes directly, avoiding the native blob and file-reader round trip.
+**ADM-14 follow-up.** The original debug run ended 89,510 KiB above baseline after four previews. Two local ARM64 release builds reproduced the same workload on the Pixel 7 emulator with embedded production JavaScript, Metro stopped, Maps and PostHog disabled, and a test certificate. Only the QA builds allowed cleartext traffic to the loopback API. The same synthetic Admin opened the same authenticated 2,048 × 1,232 JPEG of 1,699,685 bytes from local storage behind the API.
 
-| Sample                 | Process PSS (KiB) |
-| ---------------------- | ----------------: |
-| Before preview         |           638,785 |
-| After first open       |           694,835 |
-| Peak across four opens |           751,795 |
-| After navigating away  |           728,295 |
+For each build, open **View photo** and tap **Hide photo** four times per batch. Wait four seconds after each batch and record whole-process proportional set size (PSS) using `adb shell dumpsys meminfo com.bmstudio.salesapp`. After five batches, leave and reopen the Visit, then run four more batches in the same process. No forced garbage collection was used. Each build issued 36 separately authorized HTTP 200 JPEG requests with `Cache-Control: no-store`.
 
-Proportional set size (PSS) covers the whole app process, including shared memory apportioned to the app. The final sample remained 89,510 KiB above the starting value. These samples do not isolate the image allocation or establish long-term memory use. Repeat the navigation and photo test on physical Android hardware. Verify TalkBack feedback and outdoor readability there as well.
+| Sample         | JavaScript data URI PSS (KiB) | Expo Image PSS (KiB) |
+| -------------- | ----------------------------: | -------------------: |
+| Before preview |                       232,046 |              234,765 |
+| 4 opens        |                       316,376 |              240,311 |
+| 8 opens        |                       323,092 |              242,035 |
+| 12 opens       |                       358,252 |              241,435 |
+| 16 opens       |                       364,500 |              243,395 |
+| 20 opens       |                       391,536 |              243,731 |
+| 24 opens       |                       407,980 |              247,416 |
+| 28 opens       |                       452,116 |              249,660 |
+| 32 opens       |                       467,502 |              250,160 |
+| 36 opens       |                       478,750 |              251,384 |
+| After leaving  |                       466,842 |              251,407 |
+
+Growth over 36 opens fell from **240.92 MiB to 16.23 MiB**. PSS includes the app’s share of shared memory. This sample covers a bounded run on one emulator. Repeat the test on physical Android hardware to assess longer sessions, TalkBack feedback and outdoor readability.
+
+### Visit photo access and cleanup
+
+The [native viewer](../../../client/src/features/visits/visit-photo.tsx) uses Expo Image 56.0.13 with `cachePolicy="none"`. The [request](../../../client/src/lib/http.ts) supplies the provider cookie and expected User directly to the native decoder. The app keeps JPEG bytes out of JavaScript, drafts and the query cache on native. A failed image load triggers a fresh Visit read because Expo Image omits the HTTP status from its error event.
+
+The first native build exposed the Visit URL in Glide diagnostics. A separate build used a fresh random key per preview. Its PSS went from 242,262 to 244,264 KiB after 12 more opens. An HTTP 403 on the photo alone left **Retry photo** available after the Visit read succeeded. Cancelling a delayed request closed its connection before the response body arrived and the image stayed hidden.
+
+A second session for the same synthetic Admin revoked the mobile session. The photo and subsequent Visit read both returned HTTP 401. The app cleared the Visit and returned to sign-in. A scan of 326 Android app log lines from the final checks matched no cookie, bearer token, JWT, email, synthetic name, Visit path or known entity ID. The disposable keys did appear.
+
+Playwright exercised the exported web app in Chromium and WebKit against a loopback HTTP fixture on a separate origin. Both sent a synthetic session cookie and the expected User header on explicit requests. Both rendered a 320 × 210 JPEG, revoked the temporary object URL on hide, recovered from a photo-only HTTP 403 through **Retry photo**, and removed Visit details after HTTP 401. [Component tests](../../../client/src/__tests__/features/VisitPhoto.test.tsx) also cover late credentials, account changes, invalid browser images and cancellation.

@@ -5,12 +5,16 @@ import { setStringAsync } from "expo-clipboard";
 import { printAsync } from "expo-print";
 import type { OrderSummary } from "@sales-app/shared";
 import { OrderSummaryActions } from "../../features/orders/order-summary-actions";
+import { FIREBASE_SETTINGS } from "../../lib/constants";
 import { queryClient } from "../../lib/queryClient";
 import { useAuthStore } from "../../stores/authStore";
 import { orderDetail } from "../../test/order-detail";
 import { shopAdmin } from "../../test/shop-fixtures";
 
-jest.mock("../../lib/constants", () => ({ API_BASE_URL: "https://api.test" }));
+jest.mock("../../lib/constants", () => ({
+  ...jest.requireActual("../../lib/constants"),
+  API_BASE_URL: "https://api.test",
+}));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn() }));
 jest.mock("expo-print", () => ({ printAsync: jest.fn() }));
 jest.mock("expo-router", () => ({ useIsFocused: () => true }));
@@ -52,6 +56,11 @@ const button = (name: string) => screen.getByRole("button", { name });
 const response = (body: unknown) => new Response(JSON.stringify(body));
 
 beforeEach(() => {
+  Object.assign(FIREBASE_SETTINGS, {
+    projectId: "demo-sales-app",
+    authHost: "127.0.0.1:19089",
+    dbHost: "127.0.0.1:18180",
+  });
   useAuthStore.setState({ status: "signedIn", user: shopAdmin });
   globalThis.fetch = request;
   jest.spyOn(Share, "share");
@@ -62,6 +71,24 @@ afterEach(() => {
   jest.resetAllMocks();
   globalThis.fetch = originalFetch;
 });
+
+it.each([
+  { projectId: "sales-cloud", authHost: undefined, dbHost: undefined },
+  { projectId: "sales-cloud" },
+  { authHost: undefined },
+  { dbHost: undefined },
+])(
+  "withholds status links outside a complete demo setup (%o)",
+  async (settings) => {
+    Object.assign(FIREBASE_SETTINGS, settings);
+    await render(<OrderSummaryActions order={order} disabled={false} />);
+    expect(screen.getByText(/status link is unavailable/)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /share|copy/i }),
+    ).not.toBeOnTheScreen();
+    expect(button("Preview and print")).toBeEnabled();
+  },
+);
 
 it("only shares the supplied link on demand and reports chooser, cancellation and copy results", async () => {
   const user = userEvent.setup();

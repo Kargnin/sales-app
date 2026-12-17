@@ -1,13 +1,16 @@
 import "react-native-reanimated";
 import { Linking } from "react-native";
-import { act, screen, userEvent, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  screen,
+  userEvent,
+  waitFor,
+} from "@testing-library/react-native";
 import { onlineManager } from "@tanstack/react-query";
 import { renderRouter } from "expo-router/testing-library";
-import {
-  MAX_VISIT_PHOTO_BYTES,
-  type AdminVisitDetail,
-  type Notification,
-} from "@sales-app/shared";
+import type { AdminVisitDetail, Notification } from "@sales-app/shared";
+import { useAuthStore } from "../../stores/authStore";
 import { queryClient } from "../../lib/queryClient";
 import { shopAdmin, store } from "../../test/shop-fixtures";
 import { orderDetail } from "../../test/order-detail";
@@ -240,6 +243,7 @@ it("opens only the Admin notification intent and links the exact reference, both
   expect(maps).toHaveBeenCalledWith(
     "https://www.google.com/maps/search/?api=1&query=19.119811,72.84642",
   );
+  expect(screen.queryByLabelText("Live camera evidence")).not.toBeOnTheScreen();
   expect(photo).not.toHaveBeenCalled();
   await press("View order");
   expect(await screen.findByText("Created by Ravi (Salesman)")).toBeVisible();
@@ -267,85 +271,86 @@ it("opens the list when reselecting the Shops tab from a Visit link", async () =
   ).toBeVisible();
 });
 
-it("requests private photo bytes only on demand and drops evidence after a denied refresh", async () => {
-  photo.mockResolvedValueOnce(reply({ error: "Unavailable" }, 404));
-  await open();
-  await press("View photo");
-  expect(photo).toHaveBeenCalledWith(
-    expect.objectContaining({
-      credentials: "omit",
-      headers: expect.objectContaining({
-        "X-Expected-User": shopAdmin.id,
-        Cookie: expect.any(String),
-      }),
-    }),
-  );
-  expect(await screen.findByRole("alert")).toHaveTextContent(/load the photo/);
-  detail.mockResolvedValueOnce(reply({ error: "Forbidden" }, 403));
-  await press("Refresh");
-  expect(await screen.findByText("This visit is unavailable.")).toBeVisible();
-  expect(screen.queryByText("Spoke to the manager.")).not.toBeOnTheScreen();
-  expect(
-    queryClient.getQueryData([shopAdmin.tenantId, shopAdmin.id, "visits", id]),
-  ).toBeUndefined();
-});
-
-it("keeps photo bytes out of query state and releases the preview on hide or navigation", async () => {
-  const jpeg = () =>
-    new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]).buffer, {
-      headers: { "Content-Type": "image/jpeg" },
-    });
-  photo.mockImplementation(jpeg);
-  await open();
-  await press("View photo");
-  const label = "Live camera evidence";
-  const image = await screen.findByLabelText(label);
-  expect(image).toHaveProp("source", {
-    uri: "data:image/jpeg;base64,/9j/2Q==",
+const evidence = "Live camera evidence";
+const loadPhoto = async () =>
+  fireEvent(await screen.findByLabelText(evidence), "load", {
+    nativeEvent: { cacheType: "none" },
   });
-  expect(JSON.stringify(queryClient.getQueriesData({}))).not.toContain(
-    "data:image/",
+const failPhoto = async () =>
+  fireEvent(await screen.findByLabelText(evidence), "error", {
+    nativeEvent: { error: "Image failed" },
+  });
+
+it("fetches uncached evidence natively on demand and unmounts the image on cancel, hide and navigation", async () => {
+  await open();
+  await press("View photo");
+  const image = await screen.findByLabelText(evidence);
+  expect(image).toHaveProp("cachePolicy", "none");
+  expect(image).toHaveProp("source", [
+    {
+      uri: "https://api.test" + endpoint + "/photo",
+      cacheKey: expect.any(String),
+      headers: {
+        "X-Expected-User": shopAdmin.id,
+        Cookie: "better-auth.session_token=test",
+      },
+    },
+  ]);
+  const firstKey = image.props.source[0].cacheKey;
+  expect(firstKey).not.toContain(id);
+  await press("Cancel photo download");
+  expect(screen.queryByLabelText(evidence)).not.toBeOnTheScreen();
+  await press("View photo");
+  await loadPhoto();
+  expect(screen.getByLabelText(evidence).props.source[0].cacheKey).not.toBe(
+    firstKey,
+  );
+  expect(JSON.stringify(queryClient.getQueriesData({}))).not.toMatch(
+    /data:image|session_token|\/photo/,
   );
   await press("Hide photo");
-  expect(screen.queryByLabelText(label)).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText(evidence)).not.toBeOnTheScreen();
   await press("View photo");
-  expect(await screen.findByLabelText(label)).toBeVisible();
+  await loadPhoto();
   await press("View shop");
   await screen.findByText("Business information");
   await press("Back");
   expect(
     await screen.findByRole("button", { name: "View photo" }),
   ).toBeVisible();
-  expect(screen.queryByLabelText(label)).not.toBeOnTheScreen();
-  expect(photo).toHaveBeenCalledTimes(2);
+  expect(screen.queryByLabelText(evidence)).not.toBeOnTheScreen();
+  expect(photo).not.toHaveBeenCalled();
 });
 
-it("rejects wrong, empty and oversized photo responses and cancels an in-flight retry", async () => {
-  const image = (size: number) =>
-    new Response(new ArrayBuffer(size), {
-      headers: { "Content-Type": "image/jpeg" },
-    });
-  let finish!: (response: Response) => void;
-  photo
-    .mockResolvedValueOnce(reply({}))
-    .mockResolvedValueOnce(image(0))
-    .mockResolvedValueOnce(image(MAX_VISIT_PHOTO_BYTES + 1))
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
+it("checks Visit access after a native photo error and drops evidence on denial", async () => {
   await open();
   await press("View photo");
+  await failPhoto();
+  expect(await screen.findByRole("alert")).toHaveTextContent(/load the photo/);
+  expect(screen.queryByLabelText(evidence)).not.toBeOnTheScreen();
+  expect(detail).toHaveBeenCalledTimes(2);
   await press("Retry photo");
-  await press("Retry photo");
-  await press("Retry photo");
-  await press("Cancel photo download");
-  expect(photo.mock.calls.at(-1)?.[0].signal.aborted).toBe(true);
-  await act(() => finish(image(8)));
-  expect(screen.queryByLabelText("Live camera evidence")).not.toBeOnTheScreen();
-  expect(button("View photo")).toBeEnabled();
+  await loadPhoto();
+  expect(button("Hide photo")).toBeEnabled();
+  detail.mockResolvedValueOnce(reply({ error: "Forbidden" }, 403));
+  await press("Refresh");
+  expect(await screen.findByText("This visit is unavailable.")).toBeVisible();
+  expect(screen.queryByLabelText(evidence)).not.toBeOnTheScreen();
+  expect(screen.queryByText("Spoke to the manager.")).not.toBeOnTheScreen();
+  expect(
+    queryClient.getQueryData([shopAdmin.tenantId, shopAdmin.id, "visits", id]),
+  ).toBeUndefined();
+});
+
+it("expires a revoked session when a failed native photo rechecks the Visit", async () => {
+  await open();
+  await press("View photo");
+  detail.mockResolvedValueOnce(reply({ error: "Session expired" }, 401));
+  await failPhoto();
+  await waitFor(() => expect(useAuthStore.getState().status).toBe("signedOut"));
+  expect(screen.queryByLabelText(evidence)).not.toBeOnTheScreen();
+  expect(screen.queryByText("Spoke to the manager.")).not.toBeOnTheScreen();
+  expect(queryClient.getQueriesData({})).toEqual([]);
 });
 
 it.each(["accept", "reject"] as const)(

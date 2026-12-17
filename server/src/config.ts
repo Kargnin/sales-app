@@ -124,5 +124,4 @@ export const config = {
       secretAccessKey: requireEnv('VISIT_S3_SECRET_ACCESS_KEY'),
     },
   },
-  REDIS_URL: process.env.REDIS_URL,
 } as const;

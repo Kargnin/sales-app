@@ -75,7 +75,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install dependencies
+      - name: Install server and Expo browser test dependencies
+        working-directory: .
         run: npm ci --ignore-scripts
       - name: Typecheck
         run: npm run typecheck
@@ -87,3 +88,7 @@ jobs:
         run: npm run test:storage
       - name: Check compiled server startup and shutdown
         run: npm run test:compiled
+      - name: Test Admin workflows in headless Chromium
+        run: |
+          npm exec --no -- playwright install --with-deps --only-shell chromium
+          npm run test:admin

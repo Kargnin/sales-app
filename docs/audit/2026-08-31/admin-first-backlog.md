@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-12 passed CI. ADM-13 covers Admin layout, performance and diagnostics. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-13 passed CI. ADM-14 passed local checks and awaits CI. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -568,7 +568,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `FND-08`, `ADM-00`–`ADM-12`
 
-**Status:** Independent review and 834 automated tests passed locally. See [Android and web measurements](./admin-responsive-verification.md). CI pending.
+**Status:** Independent review and 834 automated tests passed locally. See [Android and web measurements](./admin-responsive-verification.md). Client, Server and Shared passed [CI at `bd8f389`](https://github.com/Kargnin/sales-app/actions/runs/49987145530).
 
 - [x] Design explicit phone, tablet, and desktop layouts for Admin-dense screens.
 - [x] Show INR amounts with Indian digit grouping (₹2,36,400.15) across Admin screens. Preserve exact decimal values and check large totals at increased text sizes.
@@ -587,7 +587,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 - [x] Measure cold and warm navigation, prefetch behavior and private-data cleanup under slow connections and User changes.
 - [x] Profile native list, map and detail transitions on the emulator and web list and detail transitions in browsers using large synthetic datasets. Keep embedded maps off web.
 - [ ] Repeat navigation and JPEG memory measurements on representative physical hardware.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared CI before merge.
 
 **Demo.** With large phone text, check the five tabs and long Dashboard greeting. Open a Shop from Visit history and use the on-screen Back button. Try Shop registration and Order entry with the keyboard visible. Open an Order Summary and check the status icons. On desktop, navigate by keyboard and confirm that the side menu stays visible. See [verification and remaining checks](./implementation-status.md#adm-13--admin-layout-performance-and-diagnostics).
 
@@ -599,18 +599,23 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `FND-02`–`FND-08`; `ADM-00`–`ADM-13`
 
-- [ ] Run the full shared, server and client suites with a fresh Firestore emulator. Require the integration and rules tests to run.
-- [ ] Add end-to-end paths for Google and Apple sign-in, signup and provider recovery, Shop create/edit/approve/reject/archive, Product CRUD, Order create/transition/payment/refund/pre-Refund correction, Salesman invite/deactivate, Visit review, Notifications, and logout/session expiry.
-- [ ] Test manual Order Status Link sharing after acknowledgement: Admin same-Tenant access, Salesman Creator-only access, denial for non-Creator and cross-Tenant callers, repeatable share/copy, environment-correct URLs, raw-token absence from generic lists, and no provider/delivery state or effect on Order validity and the cancellation clock.
-- [ ] Test sole-Admin protections through direct requests, `{ role: 'admin' }` overposting, concurrent member/status actions, and fresh invalid fixtures that attempt zero or multiple active Admins.
-- [ ] Keep embedded Admin web maps outside the v1 end-to-end acceptance matrix. Cover web Shop list/search/detail, reference-location proposal and evidence presentation, external Open in Maps, and the absence of Map toggles/pickers/placeholders; retain appropriate native map workflow coverage separately.
-- [ ] Test forbidden/cross-tenant, duplicate tap, network error, stale data, media failure, empty tenant, and concurrent lifecycle cases.
-- [ ] Test server and Firestore SDK authorization independently, including replay of a previously valid Firebase credential after Better Auth logout, expiration, deactivation or closure. Test the full transaction and concurrency suite.
-- [ ] Test optional signing and interrupted or declined requests independently of Order creation. Verify PostHog analytics and crash redaction and sign-out cleanup. Keep hosted validation at REL-01.
-- [ ] Test `DEC-036` boundaries with controlled time: immediate access revocation, reversible deactivation versus permanent pseudonymization, one-year Visit evidence eligibility, review/dispute/legal-hold blocking, 30-day closure cancellation/finality, duplicate/partial purge retries, sealed-record exclusion, and restore-time purge replay.
-- [ ] Confirm there is a single Firestore data path and no prototype import, secondary database or compatibility dependency.
-- [ ] Remove or feature-flag every incomplete production entry point.
-- [ ] Update current-status docs and archive the dated audit/backlog snapshot when superseded.
+**Status:** Independent review and all 847 tests in 82 suites passed locally. The [Admin acceptance matrix](./admin-acceptance.md) records the Chromium journeys and remaining release checks. The Admin gate awaits Client, Server and Shared CI.
+
+- [x] Run the full shared, server and client suites with a fresh Firestore emulator. Require the integration and rules tests to run.
+- [x] Add end-to-end paths for Google and Apple sign-in, signup and provider recovery, Shop create/edit/approve/reject/archive, Product CRUD, Order create/transition/payment/refund/pre-Refund correction, Salesman invite/deactivate, Visit review, Notifications, and logout/session expiry.
+- [x] Test manual Order Status Link sharing after acknowledgement: Admin same-Tenant access, Salesman Creator-only access, denial for non-Creator and cross-Tenant callers, repeatable share/copy, environment-correct URLs, raw-token absence from generic lists, and no provider/delivery state or effect on Order validity and the cancellation clock.
+- [x] Test sole-Admin protections through direct requests, `{ role: 'admin' }` overposting, concurrent member/status actions, and fresh invalid fixtures that attempt zero or multiple active Admins.
+- [x] Keep embedded Admin web maps outside the v1 end-to-end acceptance matrix. Cover web Shop list/search/detail, reference-location proposal and evidence presentation, external Open in Maps, and the absence of Map toggles/pickers/placeholders; retain appropriate native map workflow coverage separately.
+- [x] Test forbidden/cross-tenant, duplicate tap, network error, stale data, media failure, empty tenant, and concurrent lifecycle cases.
+- [x] Test server and Firestore SDK authorization independently, including replay of a previously valid Firebase credential after Better Auth logout, expiration, deactivation or closure. Test the full transaction and concurrency suite.
+- [x] Test optional signing and interrupted or declined requests independently of Order creation. Verify PostHog analytics and crash redaction and sign-out cleanup. Keep hosted validation at REL-01.
+- [x] Test `DEC-036` boundaries with controlled time: immediate access revocation, reversible deactivation versus permanent pseudonymization, one-year Visit evidence eligibility, review/dispute/legal-hold blocking, 30-day closure cancellation/finality, duplicate/partial purge retries, sealed-record exclusion, and restore-time purge replay.
+- [x] Confirm there is a single Firestore data path and no prototype import, secondary database or compatibility dependency.
+- [x] Remove or feature-flag every incomplete production entry point.
+- [x] Update the current status and identify the dated audit snapshots as historical. Keep the active backlog for the remaining milestones.
+- [ ] Verify all three CI jobs, including both required Chromium journeys, before starting SAL-01.
+
+**Demo.** Follow the [browser instructions](../../../server/README.md#admin-browser-acceptance). Review the Google Order and Refund journey, then the Apple invitation, Shop and Visit review journey. Check the [native photo retest](./admin-responsive-verification.md#visit-photo-memory) separately. Live providers, real devices and production services remain release checks.
 
 **Acceptance:** a release candidate passes the agreed Admin acceptance matrix without relying on mock data, missing routes, local-only media, skipped database tests or hosted credentials in ordinary CI.
 

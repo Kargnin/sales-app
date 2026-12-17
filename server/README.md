@@ -22,6 +22,22 @@ For focused tests, use the same isolated environment. For example, run this from
 npm exec -- firebase emulators:exec --project demo-sales-app --only firestore,auth "npm exec -- vitest run auth.test.ts firebase-exchange.test.ts firestore-rules.test.ts"
 ```
 
+### Admin browser acceptance
+
+Install dependencies from the repository root so both the client and server are available. Run the following from that directory with ports 3001 and 8081 and the [emulator ports](../firebase.json) free. Install Chromium once per Playwright version. Linux CI adds `--with-deps` to install the browser's system libraries.
+
+```sh
+npm exec --no -- playwright install --only-shell chromium
+npm run test:admin --workspace=server
+```
+
+The [browser runner](src/__tests__/helpers/browser.ts) builds a fresh Expo web export with a temporary Metro cache, starts the Express API and web app on loopback, then runs [two Chromium journeys](src/__tests__/admin.browser.ts) against fresh Firestore and Auth emulators. Server CI runs these separately from the required database and Security Rules suite.
+
+- Sign up with Google, sign out and recover the same Admin. Register and edit a Shop, verify the Maps URL, maintain the Product catalog, place a phone Order, preview its summary and copy the link twice. Check the unchanged deadline, start preparation, record and correct a Payment, then cancel and refund the Order.
+- Repeat signup and recovery with Apple. Invite a Salesman, approve a Shop from the inbox, reject another, accept a Visit with missing evidence, revoke the Salesman's access and verify that an expired Admin session returns to sign-in.
+
+The [provider fixtures](src/__tests__/helpers/providers.ts) simulate Google and Apple authorization and token exchanges. Better Auth creates the real local sessions. The browser intercepts Maps navigation before it leaves the machine. The Salesman accepts the invitation and submits Shops and a Visit through the authenticated API. Use the separate storage check for JPEG persistence and REL-01 for live provider verification.
+
 ## Run locally
 
 For the standard server, use [the environment example](.env.example) for `server/.env`. Set separate random values of at least 32 characters for `BETTER_AUTH_SECRET` and `ORDER_LINK_SECRET`. Configure both providers below. These secrets belong only on the server. The automated checks supply their own isolated configuration and intercept the providers’ code exchanges in tests.

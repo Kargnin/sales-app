@@ -13,5 +13,4 @@ export const testEnvironment = {
   VISIT_S3_BUCKET: 'demo-visit-photos',
   VISIT_S3_ACCESS_KEY_ID: 'demo',
   VISIT_S3_SECRET_ACCESS_KEY: 'demo',
-  REDIS_URL: '',
 };

@@ -4,7 +4,8 @@ import {
   z,
   type ApiError as ErrorBody,
 } from "@sales-app/shared";
-import { fromByteArray } from "base64-js";
+import { Platform } from "react-native";
+import { randomUUID } from "expo-crypto";
 import { API_BASE_URL } from "./constants";
 import { getProviderCookie } from "./provider";
 
@@ -45,27 +46,40 @@ export function requestJson<S extends z.ZodTypeAny>(
   );
 }
 
-// Decode the bounded JPEG in memory. Auth errors still use the normal JSON
-// contract, including session invalidation when the provider revokes access.
-export function requestJpeg(
-  endpoint: string,
+// Native image decoders fetch directly. Browsers need an authenticated fetch
+// to include the session cookie across the app and API origins.
+export async function requestVisitPhoto(
+  visitId: string,
   expectedUser: string,
   signal: AbortSignal,
 ) {
+  const endpoint = `/api/visits/${visitId}/photo`;
+  if (Platform.OS !== "web") {
+    if (!API_BASE_URL) throw new Error("The server address is missing.");
+    const cookie = await getProviderCookie();
+    if (!cookie) throw new ApiError(401, { error: "Please sign in." });
+    return {
+      uri: API_BASE_URL + endpoint,
+      // Glide logs its model key even with caching off. Use an unrelated
+      // one-time value so diagnostics never identify a Visit or its URL.
+      cacheKey: randomUUID(),
+      headers: { Cookie: cookie, "X-Expected-User": expectedUser },
+    };
+  }
   return request(
     endpoint,
-    z.string().startsWith("data:image/jpeg;base64,"),
+    z.instanceof(Blob),
     { signal },
     expectedUser,
     async (response) => {
-      if (response.headers.get("content-type") !== "image/jpeg")
+      const blob = await response.blob();
+      if (
+        blob.type !== "image/jpeg" ||
+        !blob.size ||
+        blob.size > MAX_VISIT_PHOTO_BYTES
+      )
         throw new SyntaxError();
-      // Expo's blob() copies this buffer to the native blob store, only for
-      // FileReader to bring it back to JS. Encode the bounded bytes directly.
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (!bytes.length || bytes.length > MAX_VISIT_PHOTO_BYTES)
-        throw new SyntaxError();
-      return "data:image/jpeg;base64," + fromByteArray(bytes);
+      return blob;
     },
   );
 }

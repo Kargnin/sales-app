@@ -29,14 +29,19 @@ export function CheckingSession() {
 export function AccessDenied() {
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
-  const home = user && homeRoute(user.role);
+  const salesman = user?.role === "salesman";
+  const home = user && !salesman && homeRoute(user.role);
   return (
     <View className="flex-1 bg-canvas justify-center items-center px-6">
       <View className="w-full max-w-sm gap-4">
         <Text variant="heading" color="charcoal" role="heading">
           Access denied
         </Text>
-        <Text role="alert">Your account can’t open this page.</Text>
+        <Text role="alert">
+          {salesman
+            ? "You’re signed in as a Salesman. This version is for Admins only."
+            : "Your account can’t open this page."}
+        </Text>
         {home && (
           <Button onPress={() => router.replace(home)}>Go to home</Button>
         )}

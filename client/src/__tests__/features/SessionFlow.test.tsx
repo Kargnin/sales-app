@@ -201,7 +201,11 @@ it("keeps a private invitation through provider sign-in, rejects the wrong recip
   expect(await screen.findByText("Join Soap Co")).toBeOnTheScreen();
   await user.type(screen.getByLabelText("Username"), "newname");
   await user.press(screen.getByRole("button", { name: "Accept invitation" }));
-  expect(await screen.findByText(/Salesman experience/)).toBeOnTheScreen();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "You’re signed in as a Salesman. This version is for Admins only.",
+  );
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(fetchMock).toHaveBeenCalledTimes(6);
   expect(
     fetchMock.mock.calls.every(([url]) => !url.includes(invitationToken)),
   ).toBe(true);
@@ -212,6 +216,13 @@ it("keeps a private invitation through provider sign-in, rejects the wrong recip
     token: invitationToken,
   });
   expect(useInvitation.getState().token).toBeNull();
+  // Switching away from the wrong recipient already signed out once.
+  expect(signOutProvider).toHaveBeenCalledTimes(1);
+  await user.press(screen.getByRole("button", { name: "Sign out" }));
+  expect(
+    await screen.findByRole("button", { name: "Continue with Google" }),
+  ).toBeOnTheScreen();
+  expect(signOutProvider).toHaveBeenCalledTimes(2);
 });
 
 it("shows a safe retry for a failed provider callback without displaying the provider payload", async () => {
@@ -279,10 +290,8 @@ it("blocks an Admin deep link through hydration and denies a Salesman without qu
     screen.queryByRole("button", { name: "Open side menu" }),
   ).not.toBeOnTheScreen();
   expect(getMenuItems("salesman")).toEqual([]);
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-  const user = userEvent.setup();
-  await user.press(screen.getByRole("button", { name: "Go to home" }));
-  expect(await screen.findByText(/Salesman experience/)).toBeOnTheScreen();
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
@@ -381,13 +390,13 @@ it("doesn’t treat an invalid or unavailable invitation as a registration", asy
   expect(useInvitation.getState().token).toBeNull();
 });
 
-it("stops an existing member from accepting an invitation while keeping a route back to their own team", async () => {
+it("lets a signed-in Salesman dismiss an invitation without opening Admin screens", async () => {
   const user = userEvent.setup();
   fetchMock.mockResolvedValueOnce(response({ ...account, role: "salesman" }));
   await renderRouter("./app", { initialUrl: "/invite#" + invitationToken });
   expect(await screen.findByText("Already on a team")).toBeOnTheScreen();
-  await user.press(screen.getByRole("button", { name: "Go to my team" }));
-  expect(await screen.findByText(/Salesman experience/)).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Dismiss invitation" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Admins only/);
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(useInvitation.getState().token).toBeNull();
 });

@@ -16,6 +16,24 @@ import {
 } from './helpers/fixtures.js';
 
 describe('API errors', () => {
+  it('throttles public Order requests independently of authenticated Orders', async () => {
+    const admin = await registerAdmin();
+    const lookup = () => request(app).get('/api/orders/public');
+    for (let i = 0; i < 60; i++) await lookup().expect(404);
+    const { body } = await lookup()
+      .expect(429)
+      .expect('RateLimit-Remaining', '0')
+      .expect('Retry-After', /^\d+$/);
+    expect(apiErrorSchema.parse(body).error).toMatch(
+      /Too many public order requests/,
+    );
+    await request(app)
+      .get('/api/orders')
+      .set('Cookie', admin.cookie)
+      .expect(200)
+      .expect('RateLimit-Remaining', '199');
+  });
+
   it('keeps field messages without reflecting a phone number', async () => {
     const { body } = await request(app)
       .post('/auth/register')

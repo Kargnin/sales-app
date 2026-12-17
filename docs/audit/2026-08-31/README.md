@@ -1,6 +1,6 @@
 # Sales App implementation audit
 
-Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). ADM-12 passed CI. The [ADM-13 verification record](./admin-responsive-verification.md) covers layout, accessibility and performance on the Android emulator and in browsers. The September validation results below are historical. They do not establish readiness for the current stack.
+Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). ADM-13 passed CI. The [Admin acceptance matrix](./admin-acceptance.md) records the ADM-14 local results, browser journeys and remaining checks. See [Android and browser measurements](./admin-responsive-verification.md) for the Visit photo retest. The September validation results below are historical. They do not establish readiness for the current stack.
 
 ## Reports
 

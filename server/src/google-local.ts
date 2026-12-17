@@ -19,7 +19,6 @@ Object.assign(process.env, {
   GCLOUD_PROJECT: 'demo-sales-app',
   FIRESTORE_EMULATOR_HOST: '127.0.0.1:18180',
   FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:19089',
-  REDIS_URL: '',
   VISIT_S3_ENDPOINT: 'http://127.0.0.1:19090',
   VISIT_S3_REGION: 'us-east-1',
   VISIT_S3_BUCKET: 'demo-visit-photos',

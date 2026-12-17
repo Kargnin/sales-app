@@ -116,6 +116,38 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
     });
   });
 
+  it.each([{ status: 'inactive' }, { role: 'salesman' }] as const)(
+    'denies stale Admin authority when the sole Admin becomes %o',
+    async (change) => {
+      const manager = await registerAdmin();
+      const actor = session(manager, 'admin');
+      const input = {
+        submissionId: randomUUID(),
+        username: randomUUID(),
+        email: randomUUID() + '@example.org',
+      };
+      // Simulate an invalid Tenant without revoking the provider session.
+      await membershipRef(manager.id).update(change);
+      await get(manager, 'users').expect(401);
+      await request(app)
+        .post('/api/users')
+        .set('Cookie', manager.cookie)
+        .send({ ...input, role: 'admin' })
+        .expect(401);
+      await request(app)
+        .post('/auth/firebase-token')
+        .set('Cookie', manager.cookie)
+        .send({})
+        .expect(401);
+      await expect(createSalesman(actor, input)).rejects.toMatchObject({
+        status: 401,
+      });
+      expect((await tenantRef(manager.tenantId).get()).get('teamVersion')).toBe(
+        0,
+      );
+    },
+  );
+
   it('does not accept a second Admin membership as the Tenant Admin', async () => {
     const extra = await registerSalesman(await registerAdmin());
     await membershipRef(extra.id).update({ role: 'admin' });

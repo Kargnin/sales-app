@@ -35,7 +35,7 @@ export default function LoginScreen() {
       >
         <Button onPress={logout}>Use a different account</Button>
         <Button onPress={discardInvitation} variant="secondary">
-          Go to my team
+          Dismiss invitation
         </Button>
       </AuthScreen>
     );

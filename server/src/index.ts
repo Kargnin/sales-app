@@ -1,7 +1,6 @@
 import { app } from './app.js';
 import { config } from './config.js';
 import { closeDatabase } from './db/connection.js';
-import { closeRateLimiter } from './middleware/rateLimiter.js';
 import { createShutdown } from './shutdown.js';
 import { cleanupVisitPhotoUploads } from './services/visit-photo.service.js';
 import { runShopNoticeBatch } from './services/shop-events.js';
@@ -16,7 +15,6 @@ import {
 
 // A restored database stays offline until the current ledger has replayed.
 await checkRetentionReady().catch(async () => {
-  closeRateLimiter();
   await closeDatabase();
   throw new Error('Retention readiness check failed. API remains offline.');
 });
@@ -77,12 +75,8 @@ const timer = setInterval(() => {
 
 const shutdown = createShutdown(server, async () => {
   clearInterval(timer);
-  try {
-    await cleanup;
-    await closeDatabase();
-  } finally {
-    closeRateLimiter();
-  }
+  await cleanup;
+  await closeDatabase();
 });
 
 function stop() {

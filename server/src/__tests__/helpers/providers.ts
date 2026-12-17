@@ -78,15 +78,48 @@ function cookieHeader(response: request.Response) {
     .join('; ');
 }
 
-export async function providerCallback(
-  email: string,
+export function authorizeProvider(
+  url: URL,
   provider: Provider,
+  email: string,
   {
     verified = true,
     cancel = false,
     offline = false,
-    native = false,
     subject = provider + '-' + email.toLowerCase(),
+  } = {},
+) {
+  const path = '/api/auth/callback/' + provider;
+  expect(url.origin).toBe(providers[provider].origin);
+  expect(url.searchParams.get('client_id')).toBe(providers[provider].clientId);
+  expect(url.searchParams.get('redirect_uri')).toBe(
+    testEnvironment.BETTER_AUTH_URL + path,
+  );
+  const state = url.searchParams.get('state')!;
+  expect(state).toBeTruthy();
+
+  if (provider === 'apple')
+    expect(url.searchParams.get('response_mode')).toBe('form_post');
+  const code = randomUUID();
+  if (!cancel) codes.set(code, { provider, email, subject, verified, offline });
+  const fields: Record<string, string> = cancel
+    ? { state, error: 'access_denied' }
+    : { state, code };
+  return { path, fields };
+}
+
+export async function providerCallback(
+  email: string,
+  provider: Provider,
+  {
+    native = false,
+    ...options
+  }: {
+    verified?: boolean;
+    cancel?: boolean;
+    offline?: boolean;
+    native?: boolean;
+    subject?: string;
   } = {},
 ) {
   const callbackURL = native ? nativeCallback : webCallback;
@@ -101,15 +134,7 @@ export async function providerCallback(
     })
     .expect(200);
   const url = new URL(start.body.url);
-  const path = '/api/auth/callback/' + provider;
-  expect(url.origin).toBe(providers[provider].origin);
-  expect(url.searchParams.get('client_id')).toBe(providers[provider].clientId);
-  expect(url.searchParams.get('redirect_uri')).toBe(
-    testEnvironment.BETTER_AUTH_URL + path,
-  );
-  const state = url.searchParams.get('state')!;
-  expect(state).toBeTruthy();
-
+  const { path, fields } = authorizeProvider(url, provider, email, options);
   const browser = native
     ? await request(app)
         .get('/api/auth/expo-authorization-proxy')
@@ -117,14 +142,8 @@ export async function providerCallback(
         .expect(302)
         .expect('Location', url.href)
     : start;
-  const code = randomUUID();
-  if (!cancel) codes.set(code, { provider, email, subject, verified, offline });
-  const fields: Record<string, string> = cancel
-    ? { state, error: 'access_denied' }
-    : { state, code };
   let callback = path + '?' + new URLSearchParams(fields).toString();
   if (provider === 'apple') {
-    expect(url.searchParams.get('response_mode')).toBe('form_post');
     const post = await request(app)
       .post(path)
       .set('Origin', providers.apple.origin)
