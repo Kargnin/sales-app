@@ -1,887 +1,1068 @@
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
-import { describeIfDb } from './helpers/dbAvailable.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { beforeAll, it, describe, expect } from 'vitest';
 import request from 'supertest';
-import { app } from '../app.js';
-import { v4 as uuidv4 } from 'uuid';
-import { db } from '../db/connection.js';
+import { MAX_ORDER_LINES } from '@sales-app/shared';
 import {
-  orders,
-  orderItems,
-  products,
-  shops,
-  users,
-  payments,
-} from '../db/schema.js';
-import { eq } from 'drizzle-orm';
+  session,
+  registerAdmin,
+  registerSalesman,
+  createProduct,
+  createShop,
+  createOrder,
+  orderBody,
+  missingEvidence,
+  publicTokenFrom,
+  type Actor,
+} from './helpers/fixtures.js';
+import { app } from './helpers/http.js';
+import { prepareTrustedVisit } from './helpers/visit-evidence.js';
+import { visitEvidencePurgeAfter } from '../services/visit-photo.service.js';
+import { products, shops, tenantRef } from '../db/schema.js';
+import { orders } from '../services/order.service.js';
+import { correctPayment } from '../services/order-finance.service.js';
+import { db } from '../db/connection.js';
 
-describeIfDb(
-  'Orders, Public Invoice & Payments Integration Tests (Phase 4)',
-  () => {
-    let adminToken: string;
-    let adminTenantId: string;
-    let otherAdminToken: string;
-    let otherTenantId: string;
-    let salesmanToken: string;
-    let salesmanUserId: string;
+describe('Order persistence, Retailer access and payments', () => {
+  let admin: Actor, salesman: Actor, colleague: Actor, outsider: Actor;
+  let shopId: string, productId: string;
+  const base = '/api/orders';
+  const saved = (id: string) => orders(admin.tenantId).doc(id);
+  const link = (token: string) =>
+    db
+      .collection('orderLinks')
+      .doc(createHash('sha256').update(token).digest('hex'));
+  const payments = async (id: string) =>
+    (await saved(id).collection('payments').get()).docs.map((d) => d.data());
+  const path = (id: string) => base + '/' + id;
+  const publicOrder = (token: string) =>
+    request(app).get(base + '/public/' + token);
+  const cancel = (token: string, submissionId = randomUUID()) =>
+    request(app)
+      .post(base + '/public/cancel')
+      .send({ submissionId, token });
+  const pay = (
+    id: string,
+    amountPaid: unknown,
+    who = admin,
+    submissionId = randomUUID(),
+  ) =>
+    request(app)
+      .post(path(id) + '/payments')
+      .set('Cookie', who.cookie)
+      .send({ submissionId, paymentMethod: 'upi', amountPaid });
+  const quickPay = (id: string, submissionId = randomUUID()) =>
+    request(app)
+      .post(path(id) + '/mark-paid')
+      .set('Cookie', admin.cookie)
+      .send({ submissionId, paymentMethod: 'cash' });
+  const submit = (input: object) =>
+    request(app).post(base).set('Cookie', salesman.cookie).send(input);
+  const newOrder = () => createOrder(salesman, shopId, productId);
 
-    let approvedShopId: string;
-    let pendingShopId: string;
-    let rejectedShopId: string;
-    let otherTenantShopId: string;
+  beforeAll(async () => {
+    admin = await registerAdmin();
+    salesman = await registerSalesman(admin);
+    colleague = await registerSalesman(admin);
+    outsider = await registerAdmin();
+    shopId = (await createShop(admin)).id;
+    productId = (await createProduct(admin)).id;
+  });
 
-    let testProduct1Id: string;
-    let testProduct2Id: string;
-    let otherTenantProductId: string;
-
-    const adminUsername = `admin_${uuidv4().substring(0, 8)}`;
-    const otherAdminUsername = `admin_other_${uuidv4().substring(0, 8)}`;
-    const salesmanUsername = `sales_${uuidv4().substring(0, 8)}`;
-
-    beforeAll(async () => {
-      // 1. Register main tenant (Admin)
-      const registerRes = await request(app).post('/auth/register').send({
-        businessName: 'SoapFactory Inc',
-        username: adminUsername,
-        password: 'password123',
-        email: 'admin@soapfactory.com',
-        phone: '9876543210',
-      });
-
-      adminToken = registerRes.body.accessToken;
-      adminTenantId = registerRes.body.user.tenantId;
-
-      // 2. Register another tenant (Admin) for tenant-scoping tests
-      const otherRegisterRes = await request(app).post('/auth/register').send({
-        businessName: 'OtherSoap Inc',
-        username: otherAdminUsername,
-        password: 'password123',
-        email: 'admin@othersoap.com',
-        phone: '9876543211',
-      });
-
-      otherAdminToken = otherRegisterRes.body.accessToken;
-      otherTenantId = otherRegisterRes.body.user.tenantId;
-
-      // 3. Create salesman under main tenant
-      const salesmanRes = await request(app)
-        .post('/api/users')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          username: salesmanUsername,
-          password: 'salesmanpassword123',
-          role: 'salesman',
-        });
-      salesmanUserId = salesmanRes.body.id;
-
-      // Login salesman to get token
-      const loginRes = await request(app).post('/auth/login').send({
-        username: salesmanUsername,
-        password: 'salesmanpassword123',
-      });
-      salesmanToken = loginRes.body.accessToken;
-
-      // 4. Create shops in main tenant
-      // Approved Shop
-      const approvedShopRes = await request(app)
-        .post('/api/shops')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Approved Main Shop',
-          ownerName: 'Alice Green',
-          phone: '9999911111',
-          address: '100 Green Ave',
-          latitude: 19.076,
-          longitude: 72.8777,
-        });
-      approvedShopId = approvedShopRes.body.id;
-
-      // Pending Shop
-      const pendingShopRes = await request(app)
-        .post('/api/shops')
-        .set('Authorization', `Bearer ${salesmanToken}`)
-        .send({
-          name: 'Pending Salesman Shop',
-          ownerName: 'Bob Yellow',
-          phone: '9999922222',
-          address: '200 Yellow St',
-          latitude: 19.08,
-          longitude: 72.88,
-        });
-      pendingShopId = pendingShopRes.body.id;
-
-      // Rejected Shop
-      const rejectedShopRes = await request(app)
-        .post('/api/shops')
-        .set('Authorization', `Bearer ${salesmanToken}`)
-        .send({
-          name: 'Rejected Salesman Shop',
-          ownerName: 'Charlie Red',
-          phone: '9999933333',
-          address: '300 Red Rd',
-          latitude: 19.09,
-          longitude: 72.89,
-        });
-      rejectedShopId = rejectedShopRes.body.id;
+  describe('Submission reconciliation', () => {
+    it('resolves only a committed Order for the same user and Tenant without returning the private receipt', async () => {
+      const input = orderBody(shopId, productId);
+      const { submissionId } = input;
+      const url = path('submissions/' + submissionId);
+      const lookup = (actor: Actor) =>
+        request(app).get(url).set('Cookie', actor.cookie);
+      const unknown = { submissionId, orderId: null };
+      await request(app).get(url).expect(401);
+      await lookup(salesman).expect(200, unknown);
+      const { body } = await submit(input).expect(201);
+      await lookup(salesman)
+        .expect('Cache-Control', 'no-store')
+        .expect(200, { submissionId, orderId: body.id });
+      for (const other of [admin, colleague, outsider])
+        await lookup(other).expect(200, unknown);
+      const payment = await pay(body.id, '1', salesman).expect(201);
       await request(app)
-        .patch(`/api/shops/${rejectedShopId}/reject`)
-        .set('Authorization', `Bearer ${adminToken}`);
+        .get(path('submissions/' + payment.body.submissionId))
+        .set('Cookie', salesman.cookie)
+        .expect(200, {
+          submissionId: payment.body.submissionId,
+          orderId: null,
+        });
+    });
 
-      // 5. Create shop in other tenant
-      const otherShopRes = await request(app)
-        .post('/api/shops')
-        .set('Authorization', `Bearer ${otherAdminToken}`)
+    it('returns one Order, link, audit and notification for concurrent or delayed attempts', async () => {
+      const input = orderBody(shopId, productId);
+      const tenant = tenantRef(admin.tenantId);
+      const [first, retry] = await Promise.all([
+        submit(input).expect(201),
+        submit(input).expect(201),
+      ]);
+      expect(retry.body).toEqual(first.body);
+      const { id } = first.body;
+      const token = publicTokenFrom(first.body);
+      expect(
+        (
+          await orders(admin.tenantId)
+            .where('submissionId', '==', input.submissionId)
+            .get()
+        ).size,
+      ).toBe(1);
+      expect(
+        (await db.collection('orderLinks').where('orderId', '==', id).get())
+          .size,
+      ).toBe(1);
+      expect(
+        (await tenant.collection('auditLogs').where('entityId', '==', id).get())
+          .size,
+      ).toBe(1);
+      expect(
+        (
+          await tenant
+            .collection('notifications')
+            .where('relatedEntityId', '==', id)
+            .get()
+        ).size,
+      ).toBe(1);
+
+      const cancellation = randomUUID();
+      await cancel(token, cancellation).expect(200);
+      await cancel(token, cancellation).expect(200);
+      expect((await saved(id).get()).data()?.version).toBe(2);
+      expect((await submit(input).expect(201)).body).toEqual(first.body);
+      await link(token).update({ revokedAt: new Date().toISOString() });
+      await cancel(token, cancellation).expect(404);
+      expect((await submit(input).expect(201)).body).toEqual({
+        ...first.body,
+        shareUrl: null,
+      });
+      const receipts = tenant.collection('commandReceipts');
+      for (const key of [input.submissionId, cancellation]) {
+        const receipt = (await receipts.doc(key).get()).data();
+        expect(receipt).toBeDefined();
+        expect(JSON.stringify(receipt)).not.toContain(token);
+      }
+    });
+
+    it('rejects changed orders, actors, targets and amounts without exposing the original receipt', async () => {
+      const input = orderBody(shopId, productId);
+      const { body: first } = await submit(input).expect(201);
+      const changed = await submit({
+        ...input,
+        items: [{ ...input.items[0], quantity: 2 }],
+      }).expect(409);
+      expect(JSON.stringify(changed.body)).not.toContain(
+        publicTokenFrom(first),
+      );
+      await request(app)
+        .post(base)
+        .set('Cookie', admin.cookie)
+        .send(input)
+        .expect(409);
+      await pay(first.id, '1', salesman, input.submissionId).expect(409);
+      const second = await newOrder();
+      const key = randomUUID();
+      const { body } = await pay(first.id, '10', admin, key).expect(201);
+      expect(body.submissionId).toBe(key);
+      await pay(first.id, '10', salesman, key).expect(409);
+      await pay(second.id, '10', admin, key).expect(409);
+      await pay(first.id, '12', admin, key).expect(409);
+      await quickPay(first.id, key).expect(409);
+      const closing = randomUUID();
+      const paid = await quickPay(first.id, closing).expect(201);
+      expect((await quickPay(first.id, closing).expect(201)).body).toEqual(
+        paid.body,
+      );
+      // Decimal normalization and later activity do not change the first acknowledgement.
+      expect(
+        (await pay(first.id, '10.00', admin, key).expect(201)).body,
+      ).toEqual(body);
+      expect(await payments(first.id)).toHaveLength(2);
+      expect(await payments(second.id)).toHaveLength(0);
+    });
+  });
+
+  describe('Submission', () => {
+    it('reviews exact current prices without writing and requires a new review if the Product changes', async () => {
+      const extra = await createProduct(admin, 'Sample pack', '0.07');
+      const draft = {
+        shopId,
+        intakeMethod: 'phone',
+        items: [
+          { productId: extra.id, quantity: 3 },
+          { productId, quantity: 2 },
+        ],
+      };
+      const review = () =>
+        request(app)
+          .post(path('preview'))
+          .set('Cookie', admin.cookie)
+          .send(draft)
+          .expect('Cache-Control', 'no-store')
+          .expect(200);
+      const before = (await orders(admin.tenantId).count().get()).data().count;
+      const { body: first } = await review();
+      expect(first).toEqual({
+        ...draft,
+        shopName: 'Corner Store',
+        totalAmount: '51.21',
+        items: [
+          {
+            ...draft.items[0],
+            productNameSnapshot: 'Sample pack',
+            expectedProductVersion: 1,
+            unitSellingPrice: '0.07',
+            subtotal: '0.21',
+          },
+          {
+            ...draft.items[1],
+            productNameSnapshot: 'Soap',
+            expectedProductVersion: 1,
+            unitSellingPrice: '25.50',
+            subtotal: '51.00',
+          },
+        ],
+      });
+      expect((await orders(admin.tenantId).count().get()).data().count).toBe(
+        before,
+      );
+      await request(app)
+        .patch('/api/products/' + extra.id)
+        .set('Cookie', admin.cookie)
         .send({
-          name: 'Other Tenant Shop',
-          ownerName: 'Oliver Brown',
-          phone: '9999944444',
-          address: '400 Brown Rd',
-          latitude: 19.1,
-          longitude: 72.9,
-        });
-      otherTenantShopId = otherShopRes.body.id;
-
-      // 6. Seed products in main tenant directly in DB
-      testProduct1Id = uuidv4();
-      await db.insert(products).values({
-        id: testProduct1Id,
-        tenantId: adminTenantId,
-        name: 'Organic Soap Bar',
-        sku: 'SOAP-ORG-01',
-        price: '25.00',
-        stockQuantity: 200,
+          submissionId: randomUUID(),
+          expectedVersion: 1,
+          name: 'New pack',
+          sellingPrice: '1.05',
+        })
+        .expect(200);
+      const place = (version: number) =>
+        request(app)
+          .post(base)
+          .set('Cookie', admin.cookie)
+          .send({
+            ...draft,
+            submissionId: randomUUID(),
+            items: draft.items.map((line, i) => ({
+              ...line,
+              expectedProductVersion: i ? 1 : version,
+            })),
+          });
+      await place(first.items[0].expectedProductVersion).expect(409);
+      const { body: refreshed } = await review();
+      expect(refreshed.items[0]).toMatchObject({
+        expectedProductVersion: 2,
+        productNameSnapshot: 'New pack',
+        subtotal: '3.15',
       });
-
-      testProduct2Id = uuidv4();
-      await db.insert(products).values({
-        id: testProduct2Id,
-        tenantId: adminTenantId,
-        name: 'Premium Body Wash',
-        sku: 'WASH-PRM-02',
-        price: '50.00',
-        stockQuantity: 100,
-      });
-
-      // Seed product in other tenant
-      otherTenantProductId = uuidv4();
-      await db.insert(products).values({
-        id: otherTenantProductId,
-        tenantId: otherTenantId,
-        name: 'Other Tenant Soap',
-        sku: 'SOAP-OTH-99',
-        price: '30.00',
-        stockQuantity: 50,
+      const { body: placed } = await place(
+        refreshed.items[0].expectedProductVersion,
+      ).expect(201);
+      expect(placed.totalAmount).toBe('54.15');
+      expect(placed.totalAmount).toBe(refreshed.totalAmount);
+      expect(placed.items[0]).not.toHaveProperty('expectedProductVersion');
+      const detail = await request(app)
+        .get(path(placed.id))
+        .set('Cookie', admin.cookie)
+        .expect(200);
+      expect(detail.body).toMatchObject({
+        creatorRole: 'admin',
+        creatorName: admin.email.split('@')[0],
+        visit: null,
       });
     });
 
-    // ─── 1. Order Placement Edge Cases ──────────────────────────────────
-    describe('Order Placement Edge Cases', () => {
-      it('1. rejects order for non-existent shop', async () => {
-        const badShopId = uuidv4();
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: badShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(res.status).toBe(404);
-        expect(res.body.error).toBe('Shop not found');
-      });
-
-      it('2. rejects order for rejected shop', async () => {
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: rejectedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(res.status).toBe(400);
-        expect(res.body.error).toBe('Cannot place order for a rejected shop.');
-      });
-
-      it('3. places order for pending_approval shop with pending_approval order status', async () => {
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: pendingShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(res.status).toBe(201);
-        expect(res.body.status).toBe('pending_approval');
-        expect(res.body.cancellationToken).toBeDefined();
-        expect(res.body.cancellationWindowExpiresAt).toBeDefined();
-      });
-
-      it('4. places order for approved shop with confirmed order status', async () => {
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 3, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(res.status).toBe(201);
-        expect(res.body.status).toBe('confirmed');
-        expect(res.body.cancellationToken).toBeDefined();
-        expect(res.body.cancellationWindowExpiresAt).toBeDefined();
-      });
-
-      it('5. rejects order with empty items array', async () => {
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [],
-          });
-
-        expect(res.status).toBe(400);
-        expect(res.body.error).toBe('Validation failed');
-      });
-
-      it('6. rejects order with non-existent productId', async () => {
-        const badProductId = uuidv4();
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [{ productId: badProductId, quantity: 2, unitPrice: 25.0 }],
-          });
-
-        expect(res.status).toBe(400);
-        expect(res.body.error).toContain('Product not found');
-      });
-
-      it('7. rejects order with zero quantity', async () => {
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 0, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(res.status).toBe(400);
-        expect(res.body.error).toBe('Validation failed');
-      });
-
-      it('8. rejects order with negative quantity', async () => {
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: -5, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(res.status).toBe(400);
-        expect(res.body.error).toBe('Validation failed');
-      });
-
-      it('9. prevents salesman from placing order for shop in different tenant', async () => {
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: otherTenantShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(res.status).toBe(404);
-        expect(res.body.error).toBe('Shop not found');
-      });
-
-      it('10. rejects unauthenticated order placement', async () => {
-        const res = await request(app)
-          .post('/api/orders')
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(res.status).toBe(401);
-      });
-
-      it('11. places order with multiple valid items and correct totalAmount calculation', async () => {
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 }, // 50.00
-              { productId: testProduct2Id, quantity: 3, unitPrice: 50.0 }, // 150.00
-            ],
-          });
-
-        expect(res.status).toBe(201);
-        expect(parseFloat(res.body.totalAmount)).toBe(200.0);
+    it('checks authorization, Shop eligibility and availability on a restored draft', async () => {
+      const draft = {
+        shopId,
+        intakeMethod: 'phone',
+        items: [{ productId, quantity: 1 }],
+      };
+      const review = (input: object, actor = admin) =>
+        request(app)
+          .post(path('preview'))
+          .set('Cookie', actor.cookie)
+          .send(input);
+      await request(app).post(path('preview')).send(draft).expect(401);
+      await review(draft, outsider).expect(404);
+      await review({ ...draft, totalAmount: '0.01' }).expect(400);
+      await review({
+        ...draft,
+        shopId: (await createShop(salesman, 'Unapproved')).id,
+      }).expect(409);
+      const product = await createProduct(admin, 'Old pack');
+      await request(app)
+        .post('/api/products/' + product.id + '/archive')
+        .set('Cookie', admin.cookie)
+        .send({ submissionId: randomUUID(), expectedVersion: 1 })
+        .expect(200);
+      await review({
+        ...draft,
+        items: [{ productId: product.id, quantity: 1 }],
+      }).expect(400, {
+        error: 'Product unavailable',
+        current: { productId: product.id },
       });
     });
-
-    // ─── 2. Public Invoice Retrieval Edge Cases ─────────────────────────
-    describe('Public Invoice Retrieval Edge Cases', () => {
-      let validToken: string;
-      let orderId: string;
-
-      beforeAll(async () => {
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 4, unitPrice: 25.0 },
-            ], // 100.00
-          });
-        expect(res.status).toBe(201);
-        expect(res.body.cancellationToken).toBeDefined();
-        validToken = res.body.cancellationToken;
-        orderId = res.body.id;
+    it('requires authentication', async () => {
+      await request(app)
+        .post(base)
+        .send(orderBody(shopId, productId))
+        .expect(401);
+    });
+    it('cannot place orders for a missing Shop', async () => {
+      await submit(orderBody(randomUUID(), productId)).expect(404);
+    });
+    it('cannot place orders for a Shop from another Tenant', async () => {
+      const other = await createShop(outsider);
+      await submit(orderBody(other.id, productId)).expect(404);
+    });
+    it('cannot use a pending or archived Shop', async () => {
+      const pending = await createShop(salesman, 'Pending Shop');
+      await submit(orderBody(pending.id, productId)).expect(409);
+      const archived = await createShop(admin, 'Archived Shop');
+      await shops(admin.tenantId).doc(archived.id).update({
+        archivedAt: new Date().toISOString(),
+        archivedByUserId: admin.id,
       });
-
-      it('1. retrieves full invoice details with valid token', async () => {
-        const res = await request(app).get(`/api/orders/public/${validToken}`);
-
-        expect(res.status).toBe(200);
-        expect(res.body.id).toBe(orderId);
-        expect(res.body.shopName).toBe('Approved Main Shop');
-        expect(res.body.items).toBeDefined();
-        expect(res.body.items.length).toBe(1);
-        expect(res.body.items[0].productName).toBe('Organic Soap Bar');
+      await submit(orderBody(archived.id, productId)).expect(409);
+    });
+    it('rejects a Product outside the Tenant', async () => {
+      const other = await createProduct(outsider);
+      await submit(orderBody(shopId, other.id)).expect(400);
+    });
+    it('rejects an unknown Product without a partial write', async () => {
+      const before = (await orders(admin.tenantId).get()).size;
+      const body = orderBody(shopId, productId);
+      body.items.push({
+        productId: randomUUID(),
+        quantity: 1,
+        expectedProductVersion: 1,
       });
-
-      it('2. returns 404 for non-existent token', async () => {
-        const badToken = uuidv4();
-        const res = await request(app).get(`/api/orders/public/${badToken}`);
-
-        expect(res.status).toBe(404);
-        expect(res.body.error).toBe('Order not found');
+      await submit(body).expect(400);
+      expect((await orders(admin.tenantId).get()).size).toBe(before);
+    });
+    it('cannot use an archived Product', async () => {
+      const other = await createProduct(admin, 'Archived');
+      await request(app)
+        .post('/api/products/' + other.id + '/archive')
+        .set('Cookie', admin.cookie)
+        .send({ submissionId: randomUUID(), expectedVersion: other.version })
+        .expect(200);
+      await submit(orderBody(shopId, other.id)).expect(400);
+    });
+    it.each([0, -1, 1.5])('rejects invalid quantity %s', async (qty) => {
+      await submit(orderBody(shopId, productId, qty)).expect(400);
+    });
+    it('requires distinct products and a non-empty Order', async () => {
+      const body = orderBody(shopId, productId);
+      await submit({ ...body, items: [] }).expect(400);
+      await submit({ ...body, items: [body.items[0], body.items[0]] }).expect(
+        400,
+      );
+      await submit({
+        ...body,
+        items: Array.from({ length: MAX_ORDER_LINES + 1 }, () => ({
+          productId: randomUUID(),
+          quantity: 1,
+          expectedProductVersion: 1,
+        })),
+      }).expect(400);
+    });
+    it.each([
+      { createdByUserId: randomUUID() },
+      { totalAmount: '0.01' },
+      { status: 'confirmed' },
+      { tenantId: randomUUID() },
+      { source: 'whatsapp' },
+      { orderSource: 'phone' },
+      { salesmanId: randomUUID() },
+      { invoiceNumber: '00001' },
+      { taxRate: '0.18' },
+      { stockQuantity: 5 },
+    ])('rejects client-controlled fields %o', async (values) => {
+      await submit({ ...orderBody(shopId, productId), ...values }).expect(400);
+    });
+    it('rejects client unit prices', async () => {
+      const body = orderBody(shopId, productId);
+      await submit({
+        ...body,
+        items: [{ ...body.items[0], unitPrice: '0.01' }],
+      }).expect(400);
+    });
+    it('prices exactly beyond the safe integer range and ignores any stock value', async () => {
+      const product = await createProduct(admin, 'Large pack', '9999999999.99');
+      const ref = products(admin.tenantId).doc(product.id);
+      await ref.update({ stockQuantity: 0 });
+      const order = await createOrder(admin, shopId, product.id, 1000000);
+      expect(order.totalAmount).toBe('9999999999990000.00');
+      const stored = (await saved(order.id).get()).data();
+      expect(JSON.stringify(stored)).not.toMatch(/stock|tax|invoice/i);
+      const { body } = await pay(order.id, '9999999999989999.99').expect(201);
+      expect(body.outstandingAmount).toBe('0.01');
+      await cancel(publicTokenFrom(order)).expect(200);
+      expect((await ref.get()).get('stockQuantity')).toBe(0);
+    });
+    it('derives the Admin Creator for a phone order', async () => {
+      const order = await createOrder(admin, shopId, productId);
+      expect(order).toMatchObject({
+        createdByUserId: admin.id,
+        intakeMethod: 'phone',
+        fulfilmentStage: 'not_started',
+        totalAmount: '25.50',
       });
-
-      it('3. retrieves invoice even for a cancelled order', async () => {
-        // Direct cancellation in DB or cancel route. Let's do cancellation via DB or public endpoint.
-        // We will test cancel route below, so let's cancel via direct DB update to keep tests decoupled.
-        await db
-          .update(orders)
-          .set({ status: 'cancelled' })
-          .where(eq(orders.id, orderId));
-
-        const res = await request(app).get(`/api/orders/public/${validToken}`);
-
-        expect(res.status).toBe(200);
-        expect(res.body.status).toBe('cancelled');
+      expect(order).not.toHaveProperty('salesmanId');
+      await request(app)
+        .get(path(order.id))
+        .set('Cookie', salesman.cookie)
+        .expect(403);
+    });
+    it('lists only scoped orders for each role and denies cross-Tenant reads', async () => {
+      const otherShop = await createShop(admin, 'Second Store');
+      const own = await createOrder(salesman, otherShop.id, productId);
+      const other = await createOrder(admin, otherShop.id, productId);
+      const list = await request(app)
+        .get(base + '/shop/' + otherShop.id)
+        .set('Cookie', salesman.cookie)
+        .expect(200);
+      expect(list.body.orders.map((order: { id: string }) => order.id)).toEqual(
+        [own.id],
+      );
+      const page = await request(app)
+        .get(base + '?page=1&limit=1&shopId=' + otherShop.id)
+        .set('Cookie', admin.cookie)
+        .expect(200);
+      expect(page.body.pagination).toMatchObject({
+        totalCount: 2,
+        totalPages: 2,
+        nextCursor: expect.any(String),
       });
-
-      it('4. returns 404/400 for empty token', async () => {
-        const res = await request(app).get('/api/orders/public/ '); // single space to bypass empty path router match
-
-        expect(res.status).toBe(404);
+      expect(page.body.orders).toHaveLength(1);
+      await request(app)
+        .get(path(other.id))
+        .set('Cookie', outsider.cookie)
+        .expect(404);
+      await request(app)
+        .get(base + '/shop/' + otherShop.id)
+        .set('Cookie', outsider.cookie)
+        .expect(404);
+    });
+    it('computes exact totals and snapshots across multiple Products', async () => {
+      const second = await createProduct(admin, 'Mini Soap', '0.07');
+      const input = orderBody(shopId, productId, 2);
+      input.items.push({
+        productId: second.id,
+        quantity: 3,
+        expectedProductVersion: second.version,
+      });
+      const { body: order } = await submit(input).expect(201);
+      expect(order.totalAmount).toBe('51.21');
+      expect(order.createdByUserId).toBe(salesman.id);
+      const detail = await request(app)
+        .get(path(order.id))
+        .set('Cookie', salesman.cookie)
+        .expect(200);
+      expect(detail.body.items).toContainEqual({
+        productId: second.id,
+        productNameSnapshot: 'Mini Soap',
+        unitSellingPrice: '0.07',
+        quantity: 3,
+        subtotal: '0.21',
       });
     });
-
-    // ─── 3. Public Cancellation Edge Cases ──────────────────────────────
-    describe('Public Cancellation Edge Cases', () => {
-      it('1. cancels order within 15-minute window successfully', async () => {
-        const orderRes = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(orderRes.status).toBe(201);
-        expect(orderRes.body.cancellationToken).toBeDefined();
-
-        const token = orderRes.body.cancellationToken;
-
-        const cancelRes = await request(app)
-          .post('/api/orders/public/cancel')
-          .send({ token });
-
-        expect(cancelRes.status).toBe(200);
-        expect(cancelRes.body.message).toBe('Order cancelled successfully');
-
-        // Verify DB status
-        const updatedOrder = await db.query.orders.findFirst({
-          where: eq(orders.id, orderRes.body.id),
-        });
-        expect(updatedOrder?.status).toBe('cancelled');
-      });
-
-      it('2. rejects cancellation after 15-minute window expires', async () => {
-        const orderRes = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(orderRes.status).toBe(201);
-
-        // Manually backdate cancellation window expiry in DB
-        await db
-          .update(orders)
-          .set({ cancellationWindowExpiresAt: new Date(Date.now() - 1000) })
-          .where(eq(orders.id, orderRes.body.id));
-
-        const cancelRes = await request(app)
-          .post('/api/orders/public/cancel')
-          .send({ token: orderRes.body.cancellationToken });
-
-        expect(cancelRes.status).toBe(400);
-        expect(cancelRes.body.error).toBe('Cancellation window has expired');
-      });
-
-      it('3. rejects cancellation for already cancelled order', async () => {
-        const orderRes = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(orderRes.status).toBe(201);
-        expect(orderRes.body.cancellationToken).toBeDefined();
-
-        // Cancel once
+    it('preserves historical item names and prices after catalog changes', async () => {
+      const product = await createProduct(admin, 'Old Name', '15.99');
+      const original = orderBody(shopId, product.id, 3);
+      const { body: order } = await submit(original).expect(201);
+      await request(app)
+        .patch('/api/products/' + product.id)
+        .set('Cookie', admin.cookie)
+        .send({
+          submissionId: randomUUID(),
+          expectedVersion: 1,
+          name: 'New Name',
+          sellingPrice: '35.00',
+        })
+        .expect(200);
+      for (const [action, expectedVersion] of [
+        ['archive', 2],
+        ['restore', 3],
+      ])
         await request(app)
-          .post('/api/orders/public/cancel')
-          .send({ token: orderRes.body.cancellationToken });
-
-        // Cancel twice
-        const cancelRes2 = await request(app)
-          .post('/api/orders/public/cancel')
-          .send({ token: orderRes.body.cancellationToken });
-
-        expect(cancelRes2.status).toBe(400);
-        expect(cancelRes2.body.error).toBe('Order is already cancelled');
+          .post('/api/products/' + product.id + '/' + action)
+          .set('Cookie', admin.cookie)
+          .send({ submissionId: randomUUID(), expectedVersion })
+          .expect(200);
+      await submit(original).expect(201, order);
+      const stale = orderBody(shopId, product.id, 3);
+      const { body: conflict } = await submit(stale).expect(409);
+      expect(conflict.current).toMatchObject({
+        id: product.id,
+        version: 4,
+        sellingPrice: '35.00',
       });
-
-      it('4. rejects cancellation for dispatched order', async () => {
-        const orderRes = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 },
-            ],
-          });
-
-        expect(orderRes.status).toBe(201);
-
-        // Update to dispatched
-        await db
-          .update(orders)
-          .set({ status: 'dispatched' })
-          .where(eq(orders.id, orderRes.body.id));
-
-        const cancelRes = await request(app)
-          .post('/api/orders/public/cancel')
-          .send({ token: orderRes.body.cancellationToken });
-
-        expect(cancelRes.status).toBe(400);
-        expect(cancelRes.body.error).toBe('Cannot cancel a dispatched order');
+      const tenant = tenantRef(admin.tenantId);
+      expect(
+        (
+          await tenant
+            .collection('commandReceipts')
+            .doc(stale.submissionId)
+            .get()
+        ).exists,
+      ).toBe(false);
+      expect(
+        (
+          await orders(admin.tenantId)
+            .where('submissionId', '==', stale.submissionId)
+            .get()
+        ).empty,
+      ).toBe(true);
+      const next = await createOrder(
+        salesman,
+        shopId,
+        product.id,
+        3,
+        conflict.current.version,
+      );
+      expect(next.items[0]).toMatchObject({
+        productNameSnapshot: 'New Name',
+        unitSellingPrice: '35.00',
+        subtotal: '105.00',
       });
+      const { body } = await publicOrder(publicTokenFrom(order)).expect(200);
+      expect(body.items).toEqual([
+        {
+          productNameSnapshot: 'Old Name',
+          unitSellingPrice: '15.99',
+          quantity: 3,
+          subtotal: '47.97',
+        },
+      ]);
+      expect(body.totalAmount).toBe('47.97');
+    });
+    it('does not expose a generic Order status setter', async () => {
+      const order = await newOrder();
+      for (const who of [admin, salesman]) {
+        await request(app)
+          .patch(path(order.id) + '/status')
+          .set('Cookie', who.cookie)
+          .send({ status: 'delivered' })
+          .expect(404);
+      }
+      const result = await request(app)
+        .get(path(order.id))
+        .set('Cookie', admin.cookie)
+        .expect(200);
+      expect(result.body.fulfilmentStage).toBe('not_started');
+    });
+  });
 
-      it('5. rejects cancellation for delivered order', async () => {
-        const orderRes = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 },
-            ],
-          });
+  describe('Visit linkage', () => {
+    const start = async (shopId: string, who = salesman) => {
+      const { body } = await request(app)
+        .post('/api/visits')
+        .set('Cookie', who.cookie)
+        .send({ submissionId: randomUUID(), shopId, ...missingEvidence })
+        .expect(201);
+      return tenantRef(who.tenantId).collection('visits').doc(body.id);
+    };
+    const lock = (id: string) =>
+      tenantRef(admin.tenantId).collection('activeVisits').doc(id);
 
-        expect(orderRes.status).toBe(201);
-
-        // Update to delivered
-        await db
-          .update(orders)
-          .set({ status: 'delivered' })
-          .where(eq(orders.id, orderRes.body.id));
-
-        const cancelRes = await request(app)
-          .post('/api/orders/public/cancel')
-          .send({ token: orderRes.body.cancellationToken });
-
-        expect(cancelRes.status).toBe(400);
-        expect(cancelRes.body.error).toBe('Cannot cancel a delivered order');
+    it('completes only the visiting Salesman’s Session and accepts one Order for it', async () => {
+      const shop = await createShop(admin);
+      const visit = await start(shop.id);
+      const input = {
+        ...orderBody(shop.id, productId),
+        intakeMethod: 'in_person',
+      };
+      const linked = { ...input, visitId: visit.id };
+      await submit(input).expect(400);
+      await submit({ ...linked, intakeMethod: 'phone' }).expect(400);
+      await submit({ ...linked, shopId }).expect(404);
+      await submit({ ...linked, visitId: randomUUID() }).expect(404);
+      await request(app)
+        .post(base)
+        .set('Cookie', colleague.cookie)
+        .send(linked)
+        .expect(404);
+      await request(app)
+        .post(base)
+        .set('Cookie', admin.cookie)
+        .send(linked)
+        .expect(403);
+      expect((await visit.get()).get('sessionStatus')).toBe('active');
+      const results = await Promise.all([
+        submit(linked),
+        submit({ ...linked, submissionId: randomUUID() }),
+      ]);
+      expect(results.map(({ status }) => status).sort()).toEqual([201, 409]);
+      const order = results.find(({ status }) => status === 201)!.body;
+      expect(order).toMatchObject({
+        activeHolds: ['visit_review'],
+        visitId: visit.id,
+        createdByUserId: salesman.id,
+        intakeMethod: 'in_person',
       });
-
-      it('6. rejects cancellation with invalid/non-existent token', async () => {
-        const badToken = uuidv4();
-        const cancelRes = await request(app)
-          .post('/api/orders/public/cancel')
-          .send({ token: badToken });
-
-        expect(cancelRes.status).toBe(404);
-        expect(cancelRes.body.error).toBe('Order not found');
+      expect((await visit.get()).data()).toMatchObject({
+        orderId: order.id,
+        sessionStatus: 'completed',
+        endedAt: order.createdAt,
       });
+      expect((await lock(shop.id).get()).exists).toBe(false);
+      await submit({ ...linked, submissionId: order.submissionId }).expect(
+        201,
+        order,
+      );
+    });
 
-      it('7. double cancellation race-condition safety', async () => {
-        const orderRes = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 2, unitPrice: 25.0 },
-            ],
-          });
-
-        // Send parallel cancellation requests
-        const [res1, res2] = await Promise.all([
-          request(app)
-            .post('/api/orders/public/cancel')
-            .send({ token: orderRes.body.cancellationToken }),
-          request(app)
-            .post('/api/orders/public/cancel')
-            .send({ token: orderRes.body.cancellationToken }),
-        ]);
-
-        const codes = [res1.status, res2.status];
-        expect(codes).toContain(200);
-        expect(codes).toContain(400); // One must succeed and one must fail
+    it('automatically verifies an on-time Visit at Order submission and starts retention exactly once', async () => {
+      const { shop, start, upload } = await prepareTrustedVisit(
+        admin,
+        salesman,
+      );
+      await upload().expect(200);
+      const { body: visit } = await start().expect(201);
+      const input = {
+        ...orderBody(shop.id, productId),
+        intakeMethod: 'in_person',
+        visitId: visit.id,
+      };
+      const { body } = await submit(input).expect(201);
+      expect(body).toMatchObject({ visitId: visit.id, activeHolds: [] });
+      await submit(input).expect(201, body);
+      const saved = await tenantRef(admin.tenantId)
+        .collection('visits')
+        .doc(visit.id)
+        .get();
+      expect(saved.data()).toMatchObject({
+        sessionStatus: 'completed',
+        reviewStatus: 'auto_verified',
+        resolvedAt: body.createdAt,
+        purgeAfter: visitEvidencePurgeAfter(body.createdAt),
       });
     });
 
-    // ─── 4. Payment Recording Edge Cases ────────────────────────────────
-    describe('Payment Recording Edge Cases', () => {
-      let orderId: string;
-      let otherOrderId: string;
-
-      beforeEach(async () => {
-        // Re-create a clean unpaid order for each test to keep calculations simple and isolated
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 4, unitPrice: 25.0 },
-            ], // Total: 100.00
-          });
-        expect(res.status).toBe(201);
-        orderId = res.body.id;
-
-        // Re-create a clean order in other tenant
-        const otherRes = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${otherAdminToken}`)
-          .send({
-            shopId: otherTenantShopId,
-            items: [
-              { productId: otherTenantProductId, quantity: 2, unitPrice: 30.0 },
-            ], // Total: 60.00
-          });
-        otherOrderId = otherRes.body.id;
+    it('retains a late Order for review without reopening the Session or releasing its successor', async () => {
+      const shop = await createShop(admin);
+      const visit = await start(shop.id);
+      const expiresAt = new Date(Date.now() - 1000).toISOString();
+      await visit.update({ expiresAt });
+      const next = await start(shop.id, colleague);
+      const { body } = await submit({
+        ...orderBody(shop.id, productId),
+        intakeMethod: 'in_person',
+        visitId: visit.id,
+      }).expect(201);
+      expect(body.activeHolds).toEqual(['visit_review']);
+      expect((await visit.get()).data()).toMatchObject({
+        orderId: body.id,
+        sessionStatus: 'expired',
+        endedAt: expiresAt,
       });
+      expect((await lock(shop.id).get()).get('visitId')).toBe(next.id);
+      expect((await next.get()).get('sessionStatus')).toBe('active');
+    });
+  });
 
-      it('1. records full payment for unpaid order successfully', async () => {
-        const res = await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({
-            amountPaid: 100.0,
-            paymentMethod: 'upi',
-            notes: 'Full payment cleared',
-          });
-
-        expect(res.status).toBe(201);
-        expect(res.body.paymentStatus).toBe('paid');
-
-        // Verify database payment records
-        const paymentRecords = await db
-          .select()
-          .from(payments)
-          .where(eq(payments.orderId, orderId));
-        expect(paymentRecords.length).toBe(1);
-        expect(parseFloat(paymentRecords[0].amountPaid)).toBe(100.0);
+  describe('Public scope and cancellation', () => {
+    it('returns tracking and commercial totals without internal identifiers', async () => {
+      const order = await newOrder();
+      const { body } = await publicOrder(publicTokenFrom(order)).expect(200);
+      expect(body).toMatchObject({
+        shopName: 'Corner Store',
+        businessName: 'Sales',
+        totalAmount: '25.50',
+        paymentStatus: 'unpaid',
+        cancelledAt: null,
       });
-
-      it('2. records partial payment', async () => {
-        const res = await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({
-            amountPaid: 40.0,
-            paymentMethod: 'cash',
-            notes: 'First installment',
-          });
-
-        expect(res.status).toBe(201);
-        expect(res.body.paymentStatus).toBe('partially_paid');
-
-        const updatedOrder = await db.query.orders.findFirst({
-          where: eq(orders.id, orderId),
-        });
-        expect(updatedOrder?.paymentStatus).toBe('partially_paid');
-      });
-
-      it('3. records second partial payment completing balance', async () => {
-        // Record 40.00 first
-        await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 40.0, paymentMethod: 'cash' });
-
-        // Record 60.00 to complete
-        const res = await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 60.0, paymentMethod: 'bank_transfer' });
-
-        expect(res.status).toBe(201);
-        expect(res.body.paymentStatus).toBe('paid');
-
-        const updatedOrder = await db.query.orders.findFirst({
-          where: eq(orders.id, orderId),
-        });
-        expect(updatedOrder?.paymentStatus).toBe('paid');
-      });
-
-      it('4. rejects payment exceeding remaining balance', async () => {
-        // Record 40.00
-        await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 40.0, paymentMethod: 'cash' });
-
-        // Record 70.00 (exceeds remaining 60.00)
-        const res = await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 70.0, paymentMethod: 'upi' });
-
-        expect(res.status).toBe(400);
-        expect(res.body.error).toBe('Payment exceeds remaining balance');
-      });
-
-      it('5. rejects payment for already fully paid order', async () => {
-        // Full payment
-        const fullPaymentRes = await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 100.0, paymentMethod: 'upi' });
-        expect(fullPaymentRes.status).toBe(201); // order must be fully paid before the rejection check
-
-        // Additional payment
-        const res = await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 10.0, paymentMethod: 'cash' });
-
-        expect(res.status).toBe(400);
-        expect(res.body.error).toBe('Order is already fully paid');
-      });
-
-      it('6. returns 404 for recording payment for non-existent order', async () => {
-        const badOrderId = uuidv4();
-        const res = await request(app)
-          .post(`/api/orders/${badOrderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 20.0, paymentMethod: 'cash' });
-
-        expect(res.status).toBe(404);
-        expect(res.body.error).toBe('Order not found');
-      });
-
-      it('7. rejects payment for cancelled order', async () => {
-        // Cancel first
-        await db
-          .update(orders)
-          .set({ status: 'cancelled' })
-          .where(eq(orders.id, orderId));
-
-        const res = await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 50.0, paymentMethod: 'cash' });
-
-        expect(res.status).toBe(400);
-        expect(res.body.error).toBe(
-          'Cannot record payment for a cancelled order',
+      for (const secret of [
+        admin.tenantId,
+        salesman.id,
+        shopId,
+        productId,
+        publicTokenFrom(order),
+        '+919876543210',
+      ]) {
+        expect(JSON.stringify(body)).not.toContain(secret);
+      }
+      expect(body).not.toHaveProperty('publicTokenHash');
+    });
+    it('never accepts a missing or unknown public token', async () => {
+      await publicOrder('').expect(404);
+      await publicOrder(randomUUID()).expect(404);
+      await cancel(randomUUID()).expect(404);
+      await cancel('').expect(400);
+    });
+    it('limits summary previews to Admin and Creator and matches the redacted Retailer view', async () => {
+      const order = await newOrder();
+      await pay(order.id, '2.35').expect(201);
+      const { body } = await publicOrder(publicTokenFrom(order)).expect(200);
+      const url = path(order.id) + '/summary';
+      await request(app).get(url).expect(401);
+      const preview = (actor: Actor) =>
+        request(app).get(url).set('Cookie', actor.cookie);
+      for (const actor of [admin, salesman])
+        await preview(actor)
+          .expect('Cache-Control', 'no-store')
+          .expect(200, body);
+      await preview(colleague).expect(403);
+      await preview(outsider).expect(404);
+      await cancel(publicTokenFrom(order)).expect(200);
+      const updated = await publicOrder(publicTokenFrom(order)).expect(200);
+      await preview(admin).expect(200, updated.body);
+    });
+    it.each(['expired', 'revoked'])(
+      'denies %s public credentials',
+      async (reason) => {
+        const order = await newOrder();
+        await link(publicTokenFrom(order)).update(
+          reason === 'expired'
+            ? { expiresAt: new Date(Date.now() - 3600000).toISOString() }
+            : { revokedAt: new Date().toISOString() },
         );
+        await publicOrder(publicTokenFrom(order)).expect(404);
+        await cancel(publicTokenFrom(order)).expect(404);
+        const { body } = await request(app)
+          .get(path(order.id))
+          .set('Cookie', admin.cookie)
+          .expect(200);
+        expect(body.shareUrl).toBeNull();
+        const preview = await request(app)
+          .get(path(order.id) + '/summary')
+          .set('Cookie', admin.cookie)
+          .expect(200);
+        expect(preview.body.id).toBe(order.id);
+        expect(preview.body).not.toHaveProperty('shareUrl');
+        expect(preview.body.cancellationAction).toBeNull();
+      },
+    );
+    it('sets the cancellation deadline to 24 hours and permits a single direct cancellation before fulfilment', async () => {
+      const order = await newOrder();
+      expect(
+        Date.parse(order.cancellationWindowExpiresAt) -
+          Date.parse(order.createdAt),
+      ).toBe(86400000);
+      await cancel(publicTokenFrom(order)).expect(200);
+      await cancel(publicTokenFrom(order)).expect(409);
+      const { body } = await publicOrder(publicTokenFrom(order)).expect(200);
+      expect(body.cancelledAt).toBeTruthy();
+      expect(body.items).toHaveLength(1);
+      expect(body.fulfilmentStage).toBe('not_started');
+    });
+    it('rejects direct cancellation after the window, independent of public tracking access', async () => {
+      const order = await newOrder();
+      await saved(order.id).update({
+        cancellationWindowExpiresAt: new Date(Date.now() - 1000).toISOString(),
       });
-
-      it('8. prevents salesman from recording payment', async () => {
-        const res = await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({ amountPaid: 50.0, paymentMethod: 'cash' });
-
-        expect(res.status).toBe(403);
+      await cancel(publicTokenFrom(order)).expect(409);
+      await publicOrder(publicTokenFrom(order)).expect(200);
+    });
+    it.each([
+      'preparing',
+      'ready_for_dispatch',
+      'dispatched',
+      'delivered',
+    ] as const)('denies direct cancellation at %s', async (fulfilmentStage) => {
+      const order = await newOrder();
+      await saved(order.id).update({ fulfilmentStage });
+      await cancel(publicTokenFrom(order)).expect(409);
+    });
+    it('never reopens direct cancellation after a fulfilment correction', async () => {
+      const order = await newOrder();
+      await saved(order.id).update({
+        fulfilmentStartedAt: new Date().toISOString(),
       });
+      await cancel(publicTokenFrom(order)).expect(409);
+    });
+    it('accepts only one concurrent cancellation', async () => {
+      const order = await newOrder();
+      const responses = await Promise.all([
+        cancel(publicTokenFrom(order)),
+        cancel(publicTokenFrom(order)),
+      ]);
+      expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
+    });
+  });
 
-      it('9. prevents recording payment for order belonging to another tenant', async () => {
-        // Main tenant admin attempts to record payment on other tenant's order
-        const res = await request(app)
-          .post(`/api/orders/${otherOrderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 30.0, paymentMethod: 'upi' });
-
-        expect(res.status).toBe(404);
-        expect(res.body.error).toBe('Order not found');
+  describe('Payments', () => {
+    it('projects effective collections to field staff, protects correction history, and shows only totals publicly', async () => {
+      const order = await newOrder();
+      const { body: first } = await pay(order.id, '10.10').expect(201);
+      expect(first).toMatchObject({
+        outstandingAmount: '15.40',
+        payment: { recordedByUserId: admin.id, amountPaid: '10.10' },
       });
-
-      it('10. performs "Mark as Paid" quick action successfully', async () => {
-        // Partially pay first
-        await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 35.0, paymentMethod: 'cash' });
-
-        // Mark as paid quick action
-        const res = await request(app)
-          .post(`/api/orders/${orderId}/mark-paid`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ paymentMethod: 'bank_transfer' });
-
-        expect(res.status).toBe(201);
-        expect(res.body.paymentStatus).toBe('paid');
-
-        // Verify payments sum
-        const paymentRecords = await db
-          .select()
-          .from(payments)
-          .where(eq(payments.orderId, orderId));
-        expect(paymentRecords.length).toBe(2);
-
-        const totalPaid = paymentRecords.reduce(
-          (sum, p) => sum + parseFloat(p.amountPaid),
-          0,
-        );
-        expect(totalPaid).toBe(100.0);
+      const correction = {
+        submissionId: randomUUID(),
+        expectedVersion: first.version,
+        effectiveAmount: '9.12',
+        reason: 'Correction visible to Admin only',
+      };
+      const correct = (who: Actor, input = correction) =>
+        request(app)
+          .post(
+            path(order.id) + '/payments/' + first.payment.id + '/corrections',
+          )
+          .set('Cookie', who.cookie)
+          .send(input);
+      await correct(salesman).expect(403);
+      await correct(outsider).expect(404);
+      await correct(admin, { ...correction, reason: '  ' }).expect(400);
+      const { body: corrected } = await correct(admin).expect(201);
+      expect(corrected).toMatchObject({
+        outstandingAmount: '16.38',
+        paidAmount: '9.12',
       });
-
-      it('11. rejects payment with zero amount', async () => {
-        const res = await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 0, paymentMethod: 'cash' });
-
-        expect(res.status).toBe(400);
-        expect(res.body.error).toBe('Validation failed');
+      const detail = (who: Actor) =>
+        request(app).get(path(order.id)).set('Cookie', who.cookie).expect(200);
+      const { body: adminView } = await detail(admin);
+      expect(adminView.canCorrectPayments).toBe(true);
+      expect(adminView.payments[0]).toMatchObject({
+        amountPaid: '10.10',
+        effectiveAmount: '9.12',
+        recordedByName: admin.email.split('@')[0],
       });
-
-      it('12. rejects payment with negative amount', async () => {
-        const res = await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: -20.0, paymentMethod: 'cash' });
-
-        expect(res.status).toBe(400);
-        expect(res.body.error).toBe('Validation failed');
+      expect(adminView.corrections).toEqual([corrected.correction]);
+      await cancel(publicTokenFrom(order)).expect(200);
+      const refund = {
+        submissionId: randomUUID(),
+        expectedVersion: corrected.version + 1,
+        amount: '2.12',
+        refundMethod: 'upi',
+        reference: 'Internal transaction reference',
+        notes: 'Internal repayment note',
+      };
+      const refundPath = path(order.id) + '/refunds';
+      const repay = (who: Actor, input = refund) =>
+        request(app).post(refundPath).set('Cookie', who.cookie).send(input);
+      await repay(outsider).expect(404);
+      await repay(admin, {
+        ...refund,
+        expectedVersion: corrected.version,
+      }).expect(409);
+      const { body: refunded } = await repay(colleague).expect(201);
+      await repay(colleague).expect(201, refunded);
+      await correct(admin).expect(201, corrected);
+      await correct(admin, {
+        ...correction,
+        submissionId: randomUUID(),
+        expectedVersion: refunded.version,
+      }).expect(409);
+      expect(refunded).toMatchObject({
+        refundDue: '7.00',
+        refundStatus: 'partially_refunded',
+        outstandingAmount: '0.00',
+        refund: {
+          recordedByUserId: colleague.id,
+          notes: refund.notes,
+          reference: refund.reference,
+        },
+      });
+      const entry = refundPath + '/' + refunded.refund.id;
+      for (const attempt of [
+        request(app).patch(entry).send({ amount: '1.00' }),
+        request(app).delete(entry),
+        request(app).post(entry + '/void'),
+        request(app).post(entry + '/reverse'),
+      ])
+        await attempt.set('Cookie', admin.cookie).expect(404);
+      const { body: field } = await detail(salesman);
+      expect(field.payments[0].effectiveAmount).toBe('9.12');
+      expect(field.payments[0]).not.toHaveProperty('amountPaid');
+      expect(field.payments[0]).not.toHaveProperty('recordedByName');
+      expect(field).not.toHaveProperty('corrections');
+      expect(field).not.toHaveProperty('canCorrectPayments');
+      const { notes, reference, ...fieldRefund } = refunded.refund;
+      expect(field.refunds).toEqual([fieldRefund]);
+      expect((await detail(colleague)).body.refunds).toEqual([fieldRefund]);
+      const { body: afterRefund } = await detail(admin);
+      expect(afterRefund.refunds).toEqual([
+        { ...refunded.refund, recordedByName: colleague.email.split('@')[0] },
+      ]);
+      expect(afterRefund.canCorrectPayments).toBe(false);
+      const { body: view } = await publicOrder(publicTokenFrom(order)).expect(
+        200,
+      );
+      expect(view).toMatchObject({
+        refundDue: '7.00',
+        refundedAmount: '2.12',
+        updatedAt: refunded.updatedAt,
+        disclaimer: 'Not a tax invoice',
+      });
+      for (const value of [
+        refund.notes,
+        refund.reference,
+        correction.reason,
+        colleague.id,
+        colleague.email.split('@')[0],
+      ])
+        expect(JSON.stringify(view)).not.toContain(value);
+      for (const key of [
+        'refunds',
+        'payments',
+        'corrections',
+        'shareUrl',
+        'submissionId',
+      ])
+        expect(view).not.toHaveProperty(key);
+    });
+    it('records full payment from an Admin with the correct actor', async () => {
+      const order = await newOrder();
+      const { body } = await pay(order.id, '25.50').expect(201);
+      expect(body.paymentStatus).toBe('paid');
+      const [row] = await payments(order.id);
+      expect(row).toMatchObject({
+        recordedByUserId: admin.id,
+        amountPaid: '25.50',
+        tenantId: admin.tenantId,
       });
     });
-
-    // ─── 6. Cancellation Token Not Exposed (regression) ──────────────
-    describe('Cancellation Token Not Exposed Outside Creation', () => {
-      let orderId: string;
-      let plainToken: string;
-
-      beforeAll(async () => {
-        const res = await request(app)
-          .post('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`)
-          .send({
-            shopId: approvedShopId,
-            items: [
-              { productId: testProduct1Id, quantity: 1, unitPrice: 25.0 },
-            ],
-          });
-        expect(res.status).toBe(201);
-        orderId = res.body.id;
-        plainToken = res.body.cancellationToken;
-        expect(plainToken).toBeDefined();
+    it('combines partial collections from both roles', async () => {
+      const order = await newOrder();
+      const first = await pay(order.id, '0.10', salesman).expect(201);
+      expect(first.body.paymentStatus).toBe('partially_paid');
+      const second = await pay(order.id, '25.40').expect(201);
+      expect(second.body.paymentStatus).toBe('paid');
+      const { body } = await request(app)
+        .get(path(order.id))
+        .set('Cookie', admin.cookie)
+        .expect(200);
+      expect(body.paidAmount).toBe('25.50');
+      expect(body.payments).toHaveLength(2);
+      expect(body.payments).toContainEqual(
+        expect.objectContaining({
+          recordedByUserId: salesman.id,
+          amountPaid: '0.10',
+        }),
+      );
+    });
+    it('rejects excess payment even by a single paise and fully paid Orders', async () => {
+      const order = await newOrder();
+      await pay(order.id, '1.00').expect(201);
+      await pay(order.id, '24.51').expect(409);
+      await pay(order.id, '24.50').expect(201);
+      await pay(order.id, '1.00').expect(409);
+      await quickPay(order.id).expect(409);
+    });
+    it('rejects missing and foreign Orders', async () => {
+      const order = await newOrder();
+      await pay(randomUUID(), '1').expect(404);
+      await pay(order.id, '1', outsider).expect(404);
+    });
+    it('blocks further payment on cancellation and preserves original collections', async () => {
+      const order = await newOrder();
+      await pay(order.id, '15.25').expect(201);
+      await cancel(publicTokenFrom(order)).expect(200);
+      await quickPay(order.id).expect(409);
+      await pay(order.id, '1').expect(409);
+      const result = await publicOrder(publicTokenFrom(order)).expect(200);
+      expect(result.body).toMatchObject({
+        paymentStatus: 'partially_paid',
+        paidAmount: '15.25',
       });
-
-      it('1. order list does not expose the cancellation token', async () => {
-        const res = await request(app)
-          .get('/api/orders')
-          .set('Authorization', `Bearer ${salesmanToken}`);
-        expect(res.status).toBe(200);
-        const order = res.body.find((o: any) => o.id === orderId);
-        expect(order).toBeDefined();
-        expect(order.cancellationToken).toBeUndefined();
-      });
-
-      it('2. order detail does not expose the cancellation token', async () => {
-        const res = await request(app)
-          .get(`/api/orders/${orderId}`)
-          .set('Authorization', `Bearer ${salesmanToken}`);
-        expect(res.status).toBe(200);
-        expect(res.body.cancellationToken).toBeUndefined();
-      });
-
-      it('3. payment response does not expose the cancellation token', async () => {
-        const res = await request(app)
-          .post(`/api/orders/${orderId}/payments`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ amountPaid: 10.0, paymentMethod: 'cash' });
-        expect(res.status).toBe(201);
-        expect(res.body.cancellationToken).toBeUndefined();
-      });
-
-      it('4. public invoice exposes no internal ids or token, but plaintext token still cancels', async () => {
-        const invoice = await request(app).get(
-          `/api/orders/public/${plainToken}`,
-        );
-        expect(invoice.status).toBe(200);
-        expect(invoice.body.cancellationToken).toBeUndefined();
-        expect(invoice.body.tenantId).toBeUndefined();
-        expect(invoice.body.salesmanId).toBeUndefined();
-
-        const cancel = await request(app)
-          .post('/api/orders/public/cancel')
-          .send({ token: plainToken });
-        expect(cancel.status).toBe(200);
-      });
-
-      it('5. hashed-at-rest: DB stores a SHA-256 hash, not the plaintext token', async () => {
-        const row = await db.query.orders.findFirst({
-          where: eq(orders.id, orderId),
-          columns: { cancellationToken: true },
+    });
+    it('quick payment collects only the remainder after the latest correction', async () => {
+      const order = await newOrder();
+      await pay(order.id, '10.00').expect(201);
+      const [payment] = await payments(order.id);
+      for (const [expectedVersion, effectiveAmount] of [
+        [2, '9.00'],
+        [3, '7.25'],
+      ] as const) {
+        await correctPayment(session(admin, 'admin'), order.id, payment.id, {
+          submissionId: randomUUID(),
+          expectedVersion,
+          effectiveAmount,
+          reason: 'Wrong amount',
         });
-        expect(row?.cancellationToken).toMatch(/^[a-f0-9]{64}$/);
-        expect(row?.cancellationToken).not.toBe(plainToken);
+      }
+      const result = await quickPay(order.id).expect(201);
+      expect(result.body).toMatchObject({
+        paymentStatus: 'paid',
+        paidAmount: '25.50',
       });
+      const history = await payments(order.id);
+      expect(history.map((entry) => entry.amountPaid).sort()).toEqual([
+        '10.00',
+        '18.25',
+      ]);
     });
-  },
-);
+    it.each(['0', '0.00', '-1', '5.001', 5])(
+      'rejects invalid payment %s',
+      async (amount) => {
+        const order = await newOrder();
+        await pay(order.id, amount).expect(400);
+      },
+    );
+  });
+
+  describe('Token confidentiality', () => {
+    it('stores a SHA-256 digest only and denies public access using the digest', async () => {
+      const order = await newOrder();
+      const row = (await saved(order.id).get()).data();
+      const hash = createHash('sha256')
+        .update(publicTokenFrom(order))
+        .digest('hex');
+      const locator = (await link(publicTokenFrom(order)).get()).data();
+      expect(locator).toMatchObject({
+        tenantId: admin.tenantId,
+        orderId: order.id,
+      });
+      expect(JSON.stringify([row, locator])).not.toContain(
+        publicTokenFrom(order),
+      );
+      expect(JSON.stringify(row)).not.toContain(hash);
+      expect(order).not.toHaveProperty('publicTokenHash');
+      await publicOrder(hash).expect(404);
+    });
+    it('returns the same configured URL to Admin and Creator only after acknowledgement', async () => {
+      const input = orderBody(shopId, productId);
+      const created = await submit(input)
+        .set('Host', 'wrong.example.org')
+        .expect(201);
+      const { id, shareUrl, submissionId } = created.body;
+      expect(submissionId).toBe(input.submissionId);
+      expect(shareUrl).toMatch(/^http:\/\/localhost:8081\/order#[\w-]{43}$/);
+      expect(created.headers['cache-control']).toBe('no-store');
+      expect(created.body).not.toHaveProperty('publicToken');
+      for (const actor of [admin, salesman]) {
+        const response = await request(app)
+          .get(path(id))
+          .set('Cookie', actor.cookie)
+          .expect(200);
+        expect(response.body.shareUrl).toBe(shareUrl);
+        expect(response.headers['cache-control']).toBe('no-store');
+      }
+      await request(app)
+        .get(path(id))
+        .set('Cookie', colleague.cookie)
+        .expect(403);
+      await request(app)
+        .get(path(id))
+        .set('Cookie', outsider.cookie)
+        .expect(404);
+    });
+    it('omits tokens from list, Shop, pagination and payment responses', async () => {
+      const order = await newOrder();
+      const payment = await pay(order.id, '1').expect(201);
+      const responses = [payment];
+      for (const url of [
+        base,
+        base + '/shop/' + shopId,
+        base + '?page=1&limit=5',
+      ]) {
+        responses.push(
+          await request(app).get(url).set('Cookie', admin.cookie).expect(200),
+        );
+      }
+      for (const { body } of responses) {
+        expect(JSON.stringify(body)).not.toContain(publicTokenFrom(order));
+        expect(JSON.stringify(body)).not.toContain('publicToken');
+      }
+    });
+  });
+});

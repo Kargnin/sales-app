@@ -1,96 +1,125 @@
 import { Router } from 'express';
-import { db } from '../db/connection.js';
-import { notifications } from '../db/schema.js';
-import { eq, desc, and, sql } from 'drizzle-orm';
-import { authenticate, tenantScope } from '../middleware/index.js';
+import { Timestamp } from 'firebase-admin/firestore';
+import {
+  noticeSchema,
+  notificationCountSchema,
+  notificationListSchema,
+  notificationReadAllInputSchema,
+  notificationReadAllSchema,
+  notificationQuerySchema,
+  successSchema,
+  type AuthPayload,
+  type Notice,
+  type Notification,
+} from '@sales-app/shared';
+import { entityId } from '../db/schema.js';
+import {
+  authenticate,
+  parseQuery,
+  authorize,
+  validate,
+} from '../middleware/index.js';
+import {
+  inbox,
+  readNotification,
+  readNotificationsThrough,
+  unread,
+} from '../services/notification.service.js';
+import { decodeCursor, encodeCursor, inDateRange, readList } from './paging.js';
 
 const router = Router();
+router.use(authenticate);
 
-router.use(authenticate, tenantScope);
+function destinations(
+  role: AuthPayload['role'],
+): Record<Notice['type'], Notification['destination']> {
+  return {
+    shop_approval: role === 'admin' ? 'shop_review' : 'shop_detail',
+    new_visit: 'visit_review',
+    visit_status: role === 'admin' ? 'visit_review' : 'visit_detail',
+    new_order: 'order_detail',
+    order_status: 'order_detail',
+  };
+}
 
-// Get notifications for the authenticated user
-router.get('/', async (req, res) => {
-  try {
-    const user = req.user!;
-    const pageParam = req.query.page;
-    const limitParam = req.query.limit;
+const readScope = (actor: AuthPayload) =>
+  Buffer.from(
+    JSON.stringify([
+      'notifications:mark-read',
+      actor.tenantId,
+      actor.sub,
+      actor.role,
+    ]),
+  );
 
-    const baseWhere = and(
-      eq(notifications.tenantId, user.tenantId),
-      eq(notifications.userId, user.sub),
+router.get('/', authorize('notifications:read'), async (req, res) => {
+  const actor = req.user!;
+  const filters = parseQuery(notificationQuerySchema, req);
+  let query = inbox(actor);
+  if (filters.isRead !== undefined)
+    query = query.where('isRead', '==', filters.isRead === 'true');
+  query = inDateRange(query, 'createdAt', filters).select(
+    ...Object.keys(noticeSchema.shape),
+    'id',
+    'isRead',
+    'createdAt',
+  );
+  const target = destinations(actor.role);
+  const page = await readList(
+    query,
+    filters,
+    actor,
+    'notifications',
+    [['createdAt', 'desc']],
+    (row) => ({ ...row, destination: target[row.type as Notice['type']] }),
+    async (tx) => {
+      const count = await tx.get(unread(actor).count());
+      const { seconds, nanoseconds } = count.readTime;
+      return {
+        unreadCount: count.data().count,
+        readThrough: encodeCursor(readScope(actor), { seconds, nanoseconds }),
+      };
+    },
+  );
+  res.json(notificationListSchema.parse(page));
+});
+
+router.get(
+  '/unread-count',
+  authorize('notifications:read'),
+  async (req, res) => {
+    const count = await unread(req.user!).count().get();
+    res.json(
+      notificationCountSchema.parse({ unreadCount: count.data().count }),
     );
+  },
+);
 
-    if (pageParam !== undefined) {
-      const page = parseInt(pageParam as string, 10) || 1;
-      const limit = parseInt(limitParam as string, 10) || 10;
-      const offset = (page - 1) * limit;
+router.patch(
+  '/:id/read',
+  authorize('notifications:mark-read'),
+  async (req, res) => {
+    await readNotification(req.user!, entityId(req.params.id));
+    res.json(successSchema.parse({ success: true }));
+  },
+);
 
-      const [userNotifications, countResult] = await Promise.all([
-        db.select().from(notifications).where(baseWhere)
-          .orderBy(desc(notifications.createdAt)).limit(limit).offset(offset),
-        db.select({ value: sql<number>`count(*)` }).from(notifications).where(baseWhere),
-      ]);
-
-      const totalCount = Number(countResult[0]?.value || 0);
-      const totalPages = Math.ceil(totalCount / limit);
-
-      res.json({
-        notifications: userNotifications,
-        pagination: { totalCount, totalPages, currentPage: page, limit },
-      });
-    } else {
-      const limit = parseInt(limitParam as string, 10) || 50;
-      const userNotifications = await db
-        .select().from(notifications).where(baseWhere)
-        .orderBy(desc(notifications.createdAt)).limit(limit);
-
-      res.json(userNotifications);
-    }
-  } catch (error) {
-    console.error('Error fetching notifications:', error);
-    res.status(500).json({ error: 'Failed to fetch notifications' });
-  }
-});
-
-// Mark a specific notification as read
-router.patch('/:id/read', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const user = req.user!;
-
-    await db.update(notifications)
-      .set({ isRead: true })
-      .where(and(
-        eq(notifications.id, id),
-        eq(notifications.tenantId, user.tenantId),
-        eq(notifications.userId, user.sub),
-      ));
-
-    res.json({ success: true });
-  } catch (error) {
-    console.error('Error updating notification:', error);
-    res.status(500).json({ error: 'Failed to update notification' });
-  }
-});
-
-// Mark all notifications as read for the user
-router.patch('/mark-all-read', async (req, res) => {
-  try {
-    const user = req.user!;
-
-    await db.update(notifications)
-      .set({ isRead: true })
-      .where(and(
-        eq(notifications.tenantId, user.tenantId),
-        eq(notifications.userId, user.sub),
-        eq(notifications.isRead, false),
-      ));
-
-    res.json({ success: true });
-  } catch (error) {
-    console.error('Error marking all as read:', error);
-    res.status(500).json({ error: 'Failed to update notifications' });
-  }
-});
+router.patch(
+  '/mark-all-read',
+  authorize('notifications:mark-read'),
+  validate(notificationReadAllInputSchema),
+  async (req, res) => {
+    const actor = req.user!;
+    const { seconds, nanoseconds } = decodeCursor<{
+      seconds: number;
+      nanoseconds: number;
+    }>(readScope(actor), req.body.readThrough);
+    const result = await readNotificationsThrough(
+      actor,
+      new Timestamp(seconds, nanoseconds),
+    );
+    res.json(notificationReadAllSchema.parse(result));
+  },
+);
 
 export const notificationsRouter = router;

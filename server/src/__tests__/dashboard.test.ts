@@ -1,128 +1,203 @@
-import { describe, it, expect } from 'vitest';
-import { describeIfDb } from './helpers/dbAvailable.js';
+import { randomUUID } from 'node:crypto';
+import { beforeAll, describe, it, expect } from 'vitest';
 import request from 'supertest';
-import { app } from '../app.js';
-import { v4 as uuidv4 } from 'uuid';
-import { db } from '../db/connection.js';
-import { shops, visits, orders } from '../db/schema.js';
+import { app } from './helpers/http.js';
+import { prepareTrustedVisit } from './helpers/visit-evidence.js';
+import {
+  type Actor,
+  registerAdmin,
+  registerSalesman,
+  signIn,
+  createShop,
+  missingEvidence,
+  orderBody,
+  createProduct,
+  createOrder,
+  publicTokenFrom,
+} from './helpers/fixtures.js';
 
-describeIfDb('Dashboard Metrics Integration Tests', () => {
-  let adminToken: string;
-  let adminUser: any;
-  let salesmanToken: string;
-  let salesmanUser: any;
-  let shopId: string;
+describe('Dashboard metrics', () => {
+  let admin: Actor, salesman: Actor, other: Actor, outsider: Actor;
+  const post = (actor: Actor, path: string, input: object = {}) =>
+    request(app)
+      .post('/api/' + path)
+      .set('Cookie', actor.cookie)
+      .send({ submissionId: randomUUID(), ...input });
 
-  const adminUsername = `admin_dash_${uuidv4().substring(0, 8)}`;
-  const salesmanUsername = `sales_dash_${uuidv4().substring(0, 8)}`;
-
-  it('1. Setup - Business Registration', async () => {
-    const res = await request(app).post('/auth/register').send({
-      businessName: 'Metrics Test Shop',
-      username: adminUsername,
-      password: 'password123',
-      email: 'admin_dash@test.com',
-    });
-
-    expect(res.status).toBe(201);
-    adminToken = res.body.accessToken;
-    adminUser = res.body.user;
+  beforeAll(async () => {
+    admin = await registerAdmin();
+    salesman = await registerSalesman(admin);
+    other = await registerSalesman(admin);
+    outsider = await registerAdmin();
+    // The registrant earns no credit for either Creator's phone Order.
+    const shop = await createShop(other);
+    await post(admin, 'shops/' + shop.id + '/approve', {
+      expectedVersion: shop.version,
+    }).expect(200);
+    const archived = await createShop(other);
+    await post(admin, 'shops/' + archived.id + '/archive', {
+      expectedVersion: archived.version,
+    }).expect(200);
+    await createShop(other);
+    const { body } = await post(salesman, 'visits', {
+      shopId: shop.id,
+      ...missingEvidence,
+    }).expect(201);
+    await post(salesman, 'visits/' + body.id + '/complete').expect(200);
+    await post(admin, 'visits/' + body.id + '/review', {
+      decision: 'accept',
+      reason: 'Confirmed with shop',
+    }).expect(200);
+    await post(other, 'visits', {
+      shopId: (await createShop(admin)).id,
+      ...missingEvidence,
+    }).expect(201);
+    const first = await createProduct(admin, 'Soap', '1250.50');
+    const second = await createProduct(admin, 'Laundry', '500.00');
+    await createOrder(salesman, shop.id, first.id);
+    const phone = await createOrder(admin, shop.id, second.id);
+    await post(admin, 'orders/' + phone.id + '/payments', {
+      amountPaid: '10.00',
+      paymentMethod: 'cash',
+    }).expect(201);
+    const cancelled = await createOrder(salesman, shop.id, second.id);
+    await request(app)
+      .post('/api/orders/public/cancel')
+      .send({ submissionId: randomUUID(), token: publicTokenFrom(cancelled) })
+      .expect(200);
   });
 
-  it('2. Setup - Create Salesman & Shop', async () => {
-    // Create salesman
-    const userRes = await request(app)
+  const metrics = (actor: Actor) =>
+    request(app)
+      .get('/api/dashboard/metrics')
+      .set('Cookie', actor.cookie)
+      .expect(200);
+
+  it('counts non-cancelled Order value independently of collections and only open Shop approvals', async () => {
+    const { body } = await metrics(admin);
+    expect(body).toEqual({
+      totalRevenue: '1750.50',
+      activeSalesmen: 2,
+      totalVisits: 1,
+      pendingApprovals: 1,
+    });
+  });
+  it('rejects unsupported time ranges and attempts to override the signed-in scope', async () => {
+    for (const filters of [
+      { from: new Date().toISOString() },
+      { salesmanId: other.id },
+      { tenantId: outsider.tenantId },
+    ])
+      await request(app)
+        .get('/api/dashboard/metrics')
+        .set('Cookie', salesman.cookie)
+        .query(filters)
+        .expect(400);
+  });
+  it('counts a direct Salesman only after verified activation and until deactivation', async () => {
+    const owner = await registerAdmin();
+    await post(owner, 'users/generate-invite', {
+      email: randomUUID() + '@example.org',
+    }).expect(200);
+    const email = randomUUID() + '@example.org';
+    const { body: seller } = await request(app)
       .post('/api/users')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        username: salesmanUsername,
-        password: 'password123',
-        role: 'salesman',
-      });
+      .set('Cookie', owner.cookie)
+      .send({ submissionId: randomUUID(), username: randomUUID(), email })
+      .expect(201);
+    expect((await metrics(owner)).body.activeSalesmen).toBe(0);
 
-    expect(userRes.status).toBe(201);
-    salesmanUser = userRes.body;
+    await request(app)
+      .get('/api/users/me')
+      .set('Cookie', await signIn(email))
+      .expect(200);
+    expect((await metrics(owner)).body.activeSalesmen).toBe(1);
 
-    // Login as salesman
-    const loginRes = await request(app).post('/auth/login').send({
-      username: salesmanUsername,
-      password: 'password123',
+    await request(app)
+      .patch('/api/users/' + seller.id)
+      .set('Cookie', owner.cookie)
+      .send({ submissionId: randomUUID(), status: 'inactive' })
+      .expect(200);
+    expect((await metrics(owner)).body.activeSalesmen).toBe(0);
+  });
+  it('counts automatic and late accepted Visits independently of Orders and current account access', async () => {
+    const owner = await registerAdmin();
+    const seller = await registerSalesman(owner);
+    const product = await createProduct(owner);
+    const trusted = await prepareTrustedVisit(owner, seller);
+    await trusted.upload().expect(200);
+    const automatic = (await trusted.start().expect(201)).body;
+    expect((await metrics(owner)).body.totalVisits).toBe(0);
+    await post(seller, 'orders', {
+      ...orderBody(trusted.shop.id, product.id),
+      intakeMethod: 'in_person',
+      visitId: automatic.id,
+    }).expect(201);
+    expect((await metrics(owner)).body).toMatchObject({
+      totalRevenue: '25.50',
+      totalVisits: 1,
     });
-    salesmanToken = loginRes.body.accessToken;
 
-    // Create a shop in the database for visits/orders
-    shopId = uuidv4();
-    await db.insert(shops).values({
-      id: shopId,
-      tenantId: adminUser.tenantId,
-      name: 'Metrics Grocery Store',
-      phone: '1234567890',
-      status: 'approved',
-      createdByUserId: adminUser.id,
+    const start = async () => {
+      const { body } = await post(seller, 'visits', {
+        shopId: trusted.shop.id,
+        ...missingEvidence,
+      }).expect(201);
+      return 'visits/' + body.id;
+    };
+    const rejected = await start();
+    await post(seller, rejected + '/complete').expect(200);
+    await post(owner, rejected + '/review', {
+      decision: 'reject',
+      reason: 'Wrong shop',
+    }).expect(200);
+    const late = await start();
+    await post(owner, late + '/force-close', {
+      reason: 'Forgot to finish',
+    }).expect(200);
+    await post(seller, late + '/complete').expect(200);
+    expect((await metrics(seller)).body.totalVisits).toBe(1);
+    await post(owner, late + '/review', {
+      decision: 'accept',
+      reason: 'Confirmed with shop',
+    }).expect(200);
+    expect((await metrics(seller)).body.totalVisits).toBe(2);
+
+    await request(app)
+      .patch('/api/users/' + seller.id)
+      .set('Cookie', owner.cookie)
+      .send({ submissionId: randomUUID(), status: 'inactive' })
+      .expect(200);
+    expect((await metrics(owner)).body).toEqual({
+      totalRevenue: '25.50',
+      activeSalesmen: 0,
+      totalVisits: 2,
+      pendingApprovals: 0,
     });
   });
-
-  it('3. Setup - Record Visited & Orders', async () => {
-    // Insert a visit by salesman
-    await db.insert(visits).values({
-      id: uuidv4(),
-      tenantId: adminUser.tenantId,
-      salesmanId: salesmanUser.id,
-      shopId: shopId,
-      gpsVerified: true,
+  it('scopes a Salesman to their own Orders, Visits and Shop submissions', async () => {
+    expect((await metrics(salesman)).body).toMatchObject({
+      totalRevenue: '1250.50',
+      activeSalesmen: 1,
+      totalVisits: 1,
+      pendingApprovals: 0,
     });
-
-    // Insert an order by salesman
-    await db.insert(orders).values({
-      id: uuidv4(),
-      tenantId: adminUser.tenantId,
-      shopId: shopId,
-      salesmanId: salesmanUser.id,
-      orderSource: 'salesman',
-      status: 'confirmed',
-      totalAmount: '1250.50',
-    });
-
-    // Insert an order by admin (representing a WhatsApp or Admin self-order)
-    await db.insert(orders).values({
-      id: uuidv4(),
-      tenantId: adminUser.tenantId,
-      shopId: shopId,
-      salesmanId: null, // Admin self-order
-      orderSource: 'admin_self',
-      status: 'confirmed',
-      totalAmount: '500.00',
+    expect((await metrics(other)).body).toMatchObject({
+      totalRevenue: '0.00',
+      activeSalesmen: 1,
+      totalVisits: 0,
+      pendingApprovals: 1,
     });
   });
-
-  it('4. GET /api/dashboard/metrics - Admin Scoping', async () => {
-    const res = await request(app)
-      .get('/api/dashboard/metrics')
-      .set('Authorization', `Bearer ${adminToken}`);
-
-    expect(res.status).toBe(200);
-    // Admin should see both orders: 1250.50 + 500.00 = 1750.50
-    expect(res.body.totalRevenue).toBe('1750.50');
-    expect(res.body.activeSalesmen).toBe(1);
-    expect(res.body.totalVisits).toBe(1);
-    expect(res.body.pendingApprovals).toBe(0);
+  it('isolates the metrics of unrelated businesses', async () => {
+    expect((await metrics(outsider)).body).toMatchObject({
+      totalRevenue: '0.00',
+      activeSalesmen: 0,
+      totalVisits: 0,
+      pendingApprovals: 0,
+    });
   });
-
-  it('5. GET /api/dashboard/metrics - Salesman Scoping', async () => {
-    const res = await request(app)
-      .get('/api/dashboard/metrics')
-      .set('Authorization', `Bearer ${salesmanToken}`);
-
-    expect(res.status).toBe(200);
-    // Salesman should only see their own order: 1250.50
-    expect(res.body.totalRevenue).toBe('1250.50');
-    expect(res.body.activeSalesmen).toBe(1); // Restricts to 1 for salesmen
-    expect(res.body.totalVisits).toBe(1); // Salesman had 1 visit
-    expect(res.body.pendingApprovals).toBe(0);
-  });
-
-  it('6. GET /api/dashboard/metrics - Unauthorized Fail', async () => {
-    const res = await request(app).get('/api/dashboard/metrics');
-    expect(res.status).toBe(401);
+  it('requires authentication', async () => {
+    await request(app).get('/api/dashboard/metrics').expect(401);
   });
 });

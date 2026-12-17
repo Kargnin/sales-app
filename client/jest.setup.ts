@@ -31,6 +31,10 @@ try {
 
 // ── Mocks ───────────────────────────────────────────────────────────────────
 
+jest.mock("expo-crypto", () => ({
+  randomUUID: require("node:crypto").randomUUID,
+}));
+
 // react-native-safe-area-context
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }),
@@ -361,12 +365,14 @@ jest.mock("react-native-maps", () => {
   };
 });
 
-// expo-location — used by ShopMapCanvas "Near Me" button
+// expo-location — foreground Shop capture and map recentering
 jest.mock("expo-location", () => ({
   getForegroundPermissionsAsync: jest.fn(),
   requestForegroundPermissionsAsync: jest.fn(),
   getCurrentPositionAsync: jest.fn(),
-  Accuracy: { Balanced: 3, High: 3, Low: 1 },
+  hasServicesEnabledAsync: jest.fn(),
+  Accuracy: { High: 4 },
+  PermissionStatus: { GRANTED: "granted", DENIED: "denied" },
 }));
 
 // ── Silence noisy native module warnings ────────────────────────────────────
@@ -382,3 +388,18 @@ console.warn = (...args: any[]) => {
   }
   originalConsoleWarn(...args);
 };
+
+// External OAuth and SDK calls are controlled separately from the HTTP fixtures.
+jest.mock("./src/lib/provider", () => ({
+  signInProvider: jest.fn(async () => "complete"),
+  signOutProvider: jest.fn(async () => {}),
+  getProviderCookie: jest.fn(async () => "better-auth.session_token=test"),
+  clearProviderCookie: jest.fn(async () => {}),
+}));
+jest.mock("./src/lib/firebaseReads", () => ({
+  closeFirebaseReads: jest.fn(async () => {}),
+  readProductSnapshot: jest.fn(),
+}));
+jest.mock("expo-clipboard", () => ({
+  setStringAsync: jest.fn(async () => true),
+}));

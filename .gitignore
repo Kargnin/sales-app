@@ -20,8 +20,9 @@ build/
 .DS_Store
 Thumbs.db
 
-# Drizzle
-drizzle/
+# Firebase emulator output
+.firebase/
+*-debug.log*
 
 # Test coverage
 coverage/

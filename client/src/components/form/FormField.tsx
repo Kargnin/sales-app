@@ -1,61 +1,70 @@
-import { Controller, type Control, type FieldValues, type Path } from "react-hook-form";
-import { View, TextInput, type TextInputProps, type KeyboardTypeOptions } from "react-native";
-import type { ReactNode } from "react";
+import {
+  Controller,
+  type Control,
+  type FieldValues,
+  type Path,
+} from "react-hook-form";
+import {
+  View,
+  TextInput,
+  type TextInputProps,
+  type KeyboardTypeOptions,
+} from "react-native";
 import { Text } from "../ui/text";
 
-interface FormFieldProps<T extends FieldValues> {
+interface FormFieldProps<T extends FieldValues, Output> {
   name: Path<T>;
-  control: Control<T>;
+  control: Control<T, unknown, Output>;
   label: string;
-  placeholder?: string;
   keyboardType?: KeyboardTypeOptions;
-  secureTextEntry?: boolean;
+  editable?: boolean;
   autoCapitalize?: TextInputProps["autoCapitalize"];
+  autoComplete?: TextInputProps["autoComplete"];
   autoCorrect?: boolean;
-  rightIcon?: ReactNode;
 }
 
-export function FormField<T extends FieldValues>({
+export function FormField<T extends FieldValues, Output>({
   name,
   control,
   label,
-  placeholder,
   keyboardType,
-  secureTextEntry,
+  editable,
   autoCapitalize,
+  autoComplete,
   autoCorrect,
-  rightIcon,
-}: FormFieldProps<T>) {
+}: FormFieldProps<T, Output>) {
   return (
     <Controller
       name={name}
       control={control}
-      render={({ field: { onChange, onBlur, value }, fieldState: { error } }) => (
+      render={({
+        field: { onChange, onBlur, value },
+        fieldState: { error },
+      }) => (
         <View className="gap-1.5">
           <Text variant="label-medium" color="charcoal">
             {label}
           </Text>
           <View
-            className={`flex-row items-center bg-surface border rounded-10 h-14 px-4 ${
-              error ? "border-ember-orange" : "border-stone-border"
+            className={`flex-row items-center bg-surface border rounded-10 min-h-12 px-4 focus-within:border-midnight ${
+              error ? "border-ember-orange" : "border-ash"
             }`}
           >
             <TextInput
-              className="flex-1 font-body text-[15px] text-charcoal h-full"
-              placeholder={placeholder}
-              placeholderTextColor="#848281"
+              className="flex-1 min-w-0 min-h-[48px] font-body text-[15px] text-charcoal py-3"
+              accessibilityLabel={label}
               value={value}
               onChangeText={onChange}
               onBlur={onBlur}
               keyboardType={keyboardType}
-              secureTextEntry={secureTextEntry}
+              editable={editable}
               autoCapitalize={autoCapitalize}
+              autoComplete={autoComplete}
               autoCorrect={autoCorrect}
             />
-            {rightIcon}
           </View>
           {error && (
-            <Text variant="caption" color="ember">
+            <Text variant="caption" color="charcoal" accessibilityRole="alert">
               {error.message}
             </Text>
           )}

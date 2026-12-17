@@ -1,15 +1,24 @@
 import { useState, useCallback, useRef, useEffect, Component } from "react";
-import { View, TouchableOpacity, Alert, ScrollView } from "react-native";
+import {
+  View,
+  TouchableOpacity,
+  ScrollView,
+  KeyboardAvoidingView,
+  Keyboard,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import type { ZodSchema } from "zod";
+import type { AnyZodObject } from "zod";
+import { ApiError, UnconfirmedCommandError } from "../../lib/http";
+import { useOnline } from "../../hooks/useOnline";
 import { useForm, FormProvider } from "react-hook-form";
 import type { UseFormReturn, FieldValues } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Text } from "../ui/text";
 import { Button } from "../ui/button";
+import { useThemeColor } from "../ui/use-theme-color";
 import { WizardStepIndicator } from "./WizardStepIndicator";
-import { cn } from "../../lib/utils";
+import { WizardExitGuard } from "./wizard-exit-guard";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -21,13 +30,14 @@ export interface WizardStep {
   /** The step UI. Calls `onDataChange` to feed data back to the wizard. */
   component: React.FC<{
     onDataChange: (data: Record<string, any>) => void;
+    isSubmitting: boolean;
     /** Per-field validation errors from the last validate + continue attempt. */
     fieldErrors: Record<string, string>;
     /** Previously accumulated data so the step can restore state on remount. */
     initialData: Record<string, any>;
   }>;
   /** Optional Zod schema validated when the user taps "Continue". */
-  validationSchema?: ZodSchema;
+  validationSchema?: AnyZodObject;
 }
 
 export interface WizardConfig {
@@ -37,6 +47,8 @@ export interface WizardConfig {
   /** Called when the user submits the final step. Receives all accumulated data.
    *  Returns the ID of the created entity. */
   onComplete: (data: Record<string, any>) => Promise<string>;
+  /** Explain where to check for a result if leaving loses a retry ID. */
+  unconfirmedExitWarning?: string;
   /** Called when the user taps the close button. Typically `router.back()`. */
   onClose: () => void;
 }
@@ -73,10 +85,6 @@ class StepErrorBoundary extends Component<
 
   static getDerivedStateFromError(): ErrorBoundaryState {
     return { hasError: true };
-  }
-
-  componentDidCatch(error: Error) {
-    console.error("[Wizard] Step error:", error);
   }
 
   render() {
@@ -123,7 +131,7 @@ function WizardStepWrapper({
   const methods = useForm({
     defaultValues: initialData,
     resolver: step.validationSchema
-      ? zodResolver(step.validationSchema as any)
+      ? zodResolver(step.validationSchema)
       : undefined,
   });
 
@@ -158,24 +166,29 @@ function WizardStepWrapper({
 export function Wizard({ config }: WizardProps) {
   const { steps, title, onComplete, onClose } = config;
   const insets = useSafeAreaInsets();
-
-  // Account for the admin tab bar which is positioned absolutely at the bottom.
-  // Tab bar height = insets.bottom + 66 (see admin _layout.tsx)
-  const tabBarClearance = insets.bottom + 70;
+  const iconColor = useThemeColor("graphite");
 
   // ----- state -----
   const [currentStep, setCurrentStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [retryOnly, setRetryOnly] = useState(false);
+  const online = useOnline();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const dataRef = useRef<Record<string, any>>({});
 
   // react-hook-form methods for the current step (set by WizardStepWrapper)
   const formRef = useRef<UseFormReturn<FieldValues> | null>(null);
+  const [serverFields, setServerFields] = useState<ApiError["fields"]>();
   const handleFormReady = useCallback(
     (form: UseFormReturn<FieldValues> | null) => {
       formRef.current = form;
+      if (form && serverFields) {
+        for (const [name, messages] of Object.entries(serverFields)) {
+          form.setError(name, { message: messages.join(" ") });
+        }
+      }
     },
-    [],
+    [serverFields],
   );
 
   // ----- derived -----
@@ -189,6 +202,10 @@ export function Wizard({ config }: WizardProps) {
   }, []);
 
   const handleBack = useCallback(() => {
+    Keyboard.dismiss();
+    if (formRef.current) {
+      dataRef.current = { ...dataRef.current, ...formRef.current.getValues() };
+    }
     setCurrentStep((prev) => Math.max(0, prev - 1));
     setSubmitError(null);
   }, []);
@@ -205,7 +222,7 @@ export function Wizard({ config }: WizardProps) {
     // 1. Validate current step via react-hook-form
     const form = formRef.current;
     if (form) {
-      const isValid = await form.trigger();
+      const isValid = await form.trigger(undefined, { shouldFocus: true });
       if (!isValid) return;
 
       // Merge validated data into the accumulator
@@ -214,14 +231,30 @@ export function Wizard({ config }: WizardProps) {
     }
 
     // 2. Submit on the last step, otherwise advance
+    Keyboard.dismiss();
     if (isLastStep) {
       setIsSubmitting(true);
+      setServerFields(undefined);
       setSubmitError(null);
       try {
         await onComplete(dataRef.current);
         onClose();
       } catch (err) {
         if (isMountedRef.current) {
+          // A changed draft would start a new command and may create a
+          // duplicate. Retry the original until the server resolves it.
+          if (err instanceof UnconfirmedCommandError) setRetryOnly(true);
+          if (err instanceof ApiError) setRetryOnly(false);
+          if (err instanceof ApiError && err.fields) {
+            const fields = Object.keys(err.fields);
+            const index = steps.findIndex((step) =>
+              fields.some(
+                (field) => step.validationSchema?.shape[field.split(".")[0]],
+              ),
+            );
+            setServerFields(err.fields);
+            if (index >= 0) setCurrentStep(index);
+          }
           const message =
             err instanceof Error
               ? err.message
@@ -236,7 +269,7 @@ export function Wizard({ config }: WizardProps) {
     } else {
       setCurrentStep((prev) => prev + 1);
     }
-  }, [isLastStep, onComplete, onClose]);
+  }, [isLastStep, onComplete, onClose, steps]);
 
   // ----- guard (should never happen, but keep TS happy) -----
   if (!currentStepConfig) {
@@ -246,39 +279,55 @@ export function Wizard({ config }: WizardProps) {
   const ActiveStepComponent = currentStepConfig.component;
   const continueLabel = isLastStep ? "Submit" : "Continue";
   const showBackButton = currentStep > 0;
+  const locked = isSubmitting || retryOnly;
+  const back = retryOnly ? onClose : handleBack;
 
   return (
-    <View
+    <KeyboardAvoidingView
+      behavior="padding"
       className="flex-1 bg-canvas"
-      style={{ paddingBottom: tabBarClearance }}
+      style={{ paddingTop: insets.top }}
     >
+      {locked && config.unconfirmedExitWarning && (
+        <WizardExitGuard
+          pending={isSubmitting}
+          message={config.unconfirmedExitWarning}
+          onClose={onClose}
+        />
+      )}
       {/* ---- Header ---- */}
       <View className="flex-row items-center justify-between px-4 py-3 border-b border-stone-border bg-surface">
-        <TouchableOpacity
-          onPress={currentStep > 0 ? handleBack : onClose}
-          className="w-8 h-8 rounded-full items-center justify-center bg-surface-recessed"
-          accessibilityLabel={
-            currentStep > 0 ? "Go back to previous step" : "Close wizard"
-          }
-          accessibilityRole="button"
-        >
-          <Ionicons name="chevron-back" size={20} color="#474645" />
-        </TouchableOpacity>
+        {showBackButton ? (
+          <TouchableOpacity
+            onPress={back}
+            disabled={isSubmitting}
+            className="w-[48px] h-[48px] rounded-full items-center justify-center bg-surface-recessed"
+            accessibilityLabel={
+              retryOnly ? "Leave wizard" : "Go back to previous step"
+            }
+            accessibilityRole="button"
+          >
+            <Ionicons name="chevron-back" size={20} color={iconColor} />
+          </TouchableOpacity>
+        ) : (
+          <View className="w-[48px]" />
+        )}
         <Text
+          role="heading"
           variant="heading-sm"
           color="charcoal"
-          numberOfLines={1}
-          className="flex-1 text-center mx-3"
+          className="flex-1 text-center mx-2"
         >
           {title}
         </Text>
         <TouchableOpacity
           onPress={onClose}
-          className="w-8 h-8 rounded-full items-center justify-center bg-surface-recessed"
+          disabled={isSubmitting}
+          className="w-[48px] h-[48px] rounded-full items-center justify-center bg-surface-recessed"
           accessibilityLabel="Close wizard"
           accessibilityRole="button"
         >
-          <Ionicons name="close" size={18} color="#474645" />
+          <Ionicons name="close" size={18} color={iconColor} />
         </TouchableOpacity>
       </View>
 
@@ -287,65 +336,80 @@ export function Wizard({ config }: WizardProps) {
 
       {/* ---- Step content ---- */}
       <ScrollView
-        className="flex-1 px-4"
+        className="flex-1"
+        key={currentStep}
+        contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: 16 }}
+        contentContainerStyle={{ paddingBottom: 16, paddingHorizontal: 16 }}
       >
-        {/* key={currentStep} forces a fresh useForm per step */}
-        <WizardStepWrapper
-          key={currentStep}
-          step={currentStepConfig}
-          initialData={dataRef.current}
-          onFormReady={handleFormReady}
-        >
-          <StepErrorBoundary onClose={onClose}>
-            <ActiveStepComponent
-              onDataChange={handleDataChange}
-              fieldErrors={{}}
-              initialData={dataRef.current}
-            />
-          </StepErrorBoundary>
-        </WizardStepWrapper>
+        <View className="w-full max-w-xl self-center">
+          <Text
+            variant="caption"
+            className="mt-2"
+            accessibilityLiveRegion="polite"
+          >
+            Step {currentStep + 1} of {steps.length}
+          </Text>
+          <WizardStepWrapper
+            step={currentStepConfig}
+            initialData={dataRef.current}
+            onFormReady={handleFormReady}
+          >
+            <StepErrorBoundary onClose={onClose}>
+              <ActiveStepComponent
+                isSubmitting={locked}
+                onDataChange={handleDataChange}
+                fieldErrors={{}}
+                initialData={dataRef.current}
+              />
+            </StepErrorBoundary>
+          </WizardStepWrapper>
+        </View>
       </ScrollView>
 
       {/* ---- Submission error banner ---- */}
-      {submitError && (
-        <View className="mx-4 mb-2 p-3 rounded-10 bg-mascot-peach border border-ember-orange/20">
-          <Text variant="caption" color="ember" className="text-center">
-            {submitError}
-          </Text>
-        </View>
+      {!online ? (
+        <Text className="px-4 pb-2 text-center" role="alert">
+          You’re offline. Reconnect to submit.
+        </Text>
+      ) : (
+        submitError && (
+          <View className="mx-4 mb-2 p-3 rounded-10 bg-mascot-peach border border-ember-orange/20">
+            <Text
+              role="alert"
+              variant="caption"
+              color="charcoal"
+              className="text-center"
+            >
+              {submitError}
+            </Text>
+          </View>
+        )
       )}
 
       {/* ---- Navigation footer ---- */}
       <View
-        className={cn(
-          "flex-row gap-3 px-4 py-3 border-t border-stone-border bg-surface",
-          !showBackButton && "justify-end",
-        )}
+        className="flex-row w-full max-w-xl self-center gap-3 px-4 pt-3 border-t border-stone-border bg-surface"
+        style={{ paddingBottom: insets.bottom + 12 }}
       >
         {showBackButton && (
           <View className="flex-1">
-            <Button
-              variant="secondary"
-              onPress={handleBack}
-              disabled={isSubmitting}
-            >
+            <Button variant="secondary" onPress={back} disabled={isSubmitting}>
               Back
             </Button>
           </View>
         )}
-        <View className={showBackButton ? "flex-1" : "flex-1"}>
+        <View className="flex-1">
           <Button
             variant="primary"
             onPress={handleNext}
             loading={isSubmitting}
-            disabled={isSubmitting}
+            disabled={isSubmitting || (isLastStep && !online)}
           >
             {continueLabel}
           </Button>
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

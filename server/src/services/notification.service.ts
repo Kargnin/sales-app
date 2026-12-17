@@ -1,85 +1,122 @@
-import { v4 as uuidv4 } from 'uuid';
-import { eq, and } from 'drizzle-orm';
+import type { AuthPayload, Notice } from '@sales-app/shared';
+import { randomUUID } from 'node:crypto';
+import {
+  FieldValue,
+  Timestamp,
+  type Transaction,
+} from 'firebase-admin/firestore';
 import { db } from '../db/connection.js';
-import { notifications, users } from '../db/schema.js';
+import {
+  checkActor,
+  membershipRef,
+  tenantRef,
+  type Tenant,
+} from '../db/schema.js';
 
-type NotificationType = 'shop_approval' | 'order_status' | 'system' | 'new_order' | 'new_visit';
-
-interface CreateNotificationParams {
+interface Recipients {
   tenantId: string;
-  userId: string;
-  title: string;
-  message: string;
-  type: NotificationType;
-  relatedEntityId?: string;
+  active: Set<string>;
 }
 
-async function insertNotification(params: CreateNotificationParams) {
-  await db.insert(notifications).values({
-    id: uuidv4(),
-    tenantId: params.tenantId,
-    userId: params.userId,
-    title: params.title,
-    message: params.message,
-    type: params.type,
-    relatedEntityId: params.relatedEntityId || null,
+// Resolve the bounded set before the command's first write. Changes to a
+// recipient's membership then conflict with the same transaction as delivery.
+export async function notificationRecipients(
+  tx: Transaction,
+  tenant: Tenant,
+  ids: string[],
+): Promise<Recipients> {
+  const members = await tx.getAll(...[...new Set(ids)].map(membershipRef));
+  const active = new Set<string>();
+  for (const doc of members) {
+    const member = doc.data();
+    if (
+      tenant.status === 'active' &&
+      member?.id === doc.id &&
+      member.tenantId === tenant.id &&
+      member.role === (tenant.adminId === doc.id ? 'admin' : 'salesman') &&
+      member.status === 'active' &&
+      member.pendingActivation === false
+    )
+      active.add(doc.id);
+  }
+  return { tenantId: tenant.id, active };
+}
+
+// Commit a notification with its source write or consumption of its outbox entry.
+export function notifyUser(
+  tx: Transaction,
+  { tenantId, active }: Recipients,
+  userId: string,
+  notice: Notice,
+  id: string = randomUUID(),
+  createdAt = new Date().toISOString(),
+) {
+  if (!active.has(userId)) return;
+  tx.create(tenantRef(tenantId).collection('notifications').doc(id), {
+    ...notice,
+    id,
+    tenantId,
+    userId,
+    isRead: false,
+    createdAt,
+    // A queued Shop event can predate a read-all even when delivered later.
+    deliveredAt: FieldValue.serverTimestamp(),
   });
 }
 
-export async function notifyAdmins(
-  tenantId: string,
-  title: string,
-  message: string,
-  type: NotificationType,
-  relatedEntityId?: string,
-) {
-  try {
-    const admins = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(users.tenantId, tenantId), eq(users.role, 'admin')));
+export const inbox = (actor: AuthPayload) =>
+  tenantRef(actor.tenantId)
+    .collection('notifications')
+    .where('userId', '==', actor.sub);
 
-    if (admins.length === 0) return;
+export const unread = (actor: AuthPayload) =>
+  inbox(actor).where('isRead', '==', false);
 
-    await db.insert(notifications).values(
-      admins.map((a) => ({
-        id: uuidv4(),
-        tenantId,
-        userId: a.id,
-        title,
-        message,
-        type,
-        relatedEntityId: relatedEntityId || null,
-      })),
-    );
-  } catch (err) {
-    console.error(JSON.stringify({
-      level: 'error',
-      message: 'Failed to create admin notifications',
-      tenantId,
-      error: err instanceof Error ? err.message : String(err),
-    }));
-  }
+const markRead = () => ({ isRead: true, readAt: FieldValue.serverTimestamp() });
+
+export function readNotification(actor: AuthPayload, id: string) {
+  const ref = tenantRef(actor.tenantId).collection('notifications').doc(id);
+  return db.runTransaction(async (tx) => {
+    await checkActor(tx, actor, 'notifications:mark-read');
+    const notification = (await tx.get(ref)).data();
+    if (
+      notification?.tenantId === actor.tenantId &&
+      notification.userId === actor.sub &&
+      !notification.isRead
+    )
+      tx.update(ref, markRead());
+  });
 }
 
-export async function notifyUser(
-  tenantId: string,
-  userId: string,
-  title: string,
-  message: string,
-  type: NotificationType,
-  relatedEntityId?: string,
+export function readNotificationsThrough(
+  actor: AuthPayload,
+  through: Timestamp,
 ) {
-  try {
-    await insertNotification({ tenantId, userId, title, message, type, relatedEntityId });
-  } catch (err) {
-    console.error(JSON.stringify({
-      level: 'error',
-      message: 'Failed to create user notification',
-      userId,
-      error: err instanceof Error ? err.message : String(err),
-    }));
-  }
+  const limit = 200;
+  const pending = unread(actor)
+    .where('deliveredAt', '<=', through)
+    .select()
+    .limit(limit + 1);
+  return db.runTransaction(async (tx) => {
+    await checkActor(tx, actor, 'notifications:mark-read');
+    const page = await tx.get(pending);
+    for (const doc of page.docs.slice(0, limit)) tx.update(doc.ref, markRead());
+    return { success: true, hasMore: page.size > limit };
+  });
 }
 
-export { insertNotification };
+// Only acknowledged rows have readAt. No new delivery can reuse their IDs.
+export const notificationCleanupLimit = 100;
+export function cleanupReadNotifications(now = Date.now()) {
+  const cutoff = Timestamp.fromMillis(now - 90 * 86_400_000);
+  const expired = db
+    .collectionGroup('notifications')
+    .where('readAt', '<=', cutoff)
+    .select()
+    .limit(notificationCleanupLimit);
+  return db.runTransaction(async (tx) => {
+    const page = await tx.get(expired);
+    for (const doc of page.docs) tx.delete(doc.ref);
+    return page.size;
+  });
+}

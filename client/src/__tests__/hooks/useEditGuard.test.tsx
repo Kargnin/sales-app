@@ -195,7 +195,7 @@ describe("useEditGuard", () => {
     expect(onDiscard).toHaveBeenCalledTimes(1);
   });
 
-  it("'Save Changes' keeps modal open when onSave returns false", async () => {
+  it("'Save Changes' returns to the form to reveal errors when save fails", async () => {
     const onSave = jest.fn().mockResolvedValue(false);
     const onDiscard = jest.fn();
     await render(
@@ -217,8 +217,7 @@ describe("useEditGuard", () => {
 
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onDiscard).not.toHaveBeenCalled();
-    // Modal should still be visible
-    expect(screen.getByText("Unsaved Changes")).toBeTruthy();
+    expect(screen.queryByText("Unsaved Changes")).not.toBeOnTheScreen();
   });
 
   // ── Modal: Discard button ───────────────────────────────────────────

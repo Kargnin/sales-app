@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Install dependencies
         run: npm ci --ignore-scripts
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Install dependencies
         run: npm ci --ignore-scripts
@@ -56,7 +56,7 @@ jobs:
       - name: Unit tests
         run: npm test -- --ci
       - name: Verify app bundles (Expo export, Android)
-        run: npx expo export --platform android
+        run: npx expo export --platform android --clear
 
   server:
     name: Server (typecheck + build + test)
@@ -65,40 +65,30 @@ jobs:
     defaults:
       run:
         working-directory: server
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: sales_app_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -proot --silent"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DB_HOST: 127.0.0.1
-      DB_PORT: '3306'
-      DB_USER: root
-      DB_PASSWORD: root
-      DB_NAME: sales_app_test
-      JWT_SECRET: ci-jwt-secret
-      JWT_REFRESH_SECRET: ci-jwt-refresh-secret
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-      - name: Install dependencies
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install server and Expo browser test dependencies
+        working-directory: .
         run: npm ci --ignore-scripts
       - name: Typecheck
         run: npm run typecheck
       - name: Build
         run: npm run build
-      - name: Sync database schema to test DB (drizzle-kit push)
-        run: npx drizzle-kit push --force
-      - name: Integration tests
-        run: npm test
+      - name: Test on isolated Firestore and Auth emulators
+        run: npm run test:emulator
+      - name: Verify private Visit storage on loopback S3Mock
+        run: npm run test:storage
+      - name: Check compiled server startup and shutdown
+        run: npm run test:compiled
+      - name: Test Admin workflows in headless Chromium
+        run: |
+          npm exec --no -- playwright install --with-deps --only-shell chromium
+          npm run test:admin

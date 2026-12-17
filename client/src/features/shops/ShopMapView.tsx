@@ -1,118 +1,96 @@
-import { useState, useCallback, useMemo, useRef } from "react";
-import { View } from "react-native";
-import type BottomSheet from "@gorhom/bottom-sheet";
+import { useState, useRef, type ReactElement } from "react";
+import { FlatList, View } from "react-native";
 import type { Region } from "react-native-maps";
+import type { Shop } from "@sales-app/shared";
+import { Text } from "../../components/ui/text";
 import {
   ShopMapCanvas,
   type ShopMapCanvasRef,
 } from "./components/ShopMapCanvas";
-import { ShopBottomSheetDrawer } from "./components/ShopBottomSheetDrawer";
-import type { Shop } from "../../types";
+import { ShopMapItem } from "./components/ShopMapItem";
 
 interface ShopMapViewProps {
   shops: Shop[];
   onShopPress: (shop: Shop) => void;
-  onPlaceOrder?: (shop: Shop) => void;
+  footer?: ReactElement;
   testID?: string;
-}
-
-function isShopInRegion(lat: number, lng: number, region: Region): boolean {
-  const latMin = region.latitude - region.latitudeDelta / 2;
-  const latMax = region.latitude + region.latitudeDelta / 2;
-  const lngMin = region.longitude - region.longitudeDelta / 2;
-  const lngMax = region.longitude + region.longitudeDelta / 2;
-  return lat >= latMin && lat <= latMax && lng >= lngMin && lng <= lngMax;
 }
 
 export function ShopMapView({
   shops,
   onShopPress,
-  onPlaceOrder,
+  footer,
   testID = "shop-map-view",
 }: ShopMapViewProps) {
-  const sheetRef = useRef<BottomSheet>(null);
+  const results = useRef<FlatList<Shop>>(null);
   const canvasRef = useRef<ShopMapCanvasRef>(null);
-
-  const [selectedShopId, setSelectedShopId] = useState<string | null>(
-    shops[0]?.id ?? null,
+  const [selection, setSelection] = useState(shops[0]?.id);
+  const [region, setRegion] = useState<Region>();
+  const visibleShops = shops.filter(
+    ({ referenceLocation: { latitude, longitude } }) =>
+      !region ||
+      (Math.abs(latitude - region.latitude) <= region.latitudeDelta / 2 &&
+        Math.abs(longitude - region.longitude) <= region.longitudeDelta / 2),
   );
+  const selected = visibleShops.find((shop) => shop.id === selection);
+  // Keep the selected marker's detail action reachable even below the fold.
+  const rows = selected
+    ? [selected, ...visibleShops.filter((shop) => shop !== selected)]
+    : visibleShops;
 
-  const [visibleRegion, setVisibleRegion] = useState<Region | null>(null);
-
-  // Shops currently visible in the map viewport
-  const visibleShops = useMemo(() => {
-    if (!visibleRegion) return shops;
-    return shops.filter((s) => {
-      const lat = s.latitude ? parseFloat(s.latitude) : NaN;
-      const lng = s.longitude ? parseFloat(s.longitude) : NaN;
-      if (isNaN(lat) || isNaN(lng)) return false;
-      return isShopInRegion(lat, lng, visibleRegion);
-    });
-  }, [shops, visibleRegion]);
-
-  const { defaultCenterLat, defaultCenterLng } = useMemo(() => {
-    const valid = shops.filter(
-      (s) => s.latitude && !isNaN(parseFloat(s.latitude)),
-    );
-    if (valid.length === 0)
-      return { defaultCenterLat: 19.076, defaultCenterLng: 72.8777 };
-    return {
-      defaultCenterLat:
-        valid.reduce((acc, s) => acc + parseFloat(s.latitude!), 0) /
-        valid.length,
-      defaultCenterLng:
-        valid.reduce((acc, s) => acc + parseFloat(s.longitude!), 0) /
-        valid.length,
-    };
-  }, [shops]);
-
-  // Tapped a shop from the bottom sheet list → pan map + highlight
-  const handleSelectShopFromList = useCallback((shop: Shop) => {
-    setSelectedShopId(shop.id);
-    // Pan the map to this shop's location
-    const lat = parseFloat(shop.latitude || "");
-    const lng = parseFloat(shop.longitude || "");
-    if (!isNaN(lat) && !isNaN(lng)) {
-      canvasRef.current?.centerOnShop(lat, lng);
-    }
-    // Snap the sheet up to show the selected shop card
-    sheetRef.current?.snapToIndex(1);
-  }, []);
-
-  // Tapped a marker on the map → highlight (pan already done by canvas)
-  const handleSelectShopFromMap = useCallback((shopId: string) => {
-    if (!shopId) {
-      setSelectedShopId(null);
-      return;
-    }
-    setSelectedShopId(shopId);
-    sheetRef.current?.snapToIndex(1);
-  }, []);
-
-  const handleRegionChange = useCallback((region: Region) => {
-    setVisibleRegion(region);
-  }, []);
+  const select = (id: string) => {
+    setSelection(id);
+    results.current?.scrollToOffset({ offset: 0, animated: false });
+  };
 
   return (
-    <View testID={testID} className="flex-1 bg-canvas relative">
+    <View testID={testID} className="flex-1 bg-canvas">
       <ShopMapCanvas
         ref={canvasRef}
         shops={shops}
-        defaultCenterLat={defaultCenterLat}
-        defaultCenterLng={defaultCenterLng}
-        onSelectShopFromMap={handleSelectShopFromMap}
-        selectedShopId={selectedShopId}
-        onRegionChange={handleRegionChange}
+        onSelectShopFromMap={select}
+        selectedShopId={selected?.id}
+        onRegionChange={setRegion}
       />
-
-      <ShopBottomSheetDrawer
-        ref={sheetRef}
-        shops={visibleShops}
-        selectedShopId={selectedShopId}
-        onSelectShopFromList={handleSelectShopFromList}
-        onShopPress={onShopPress}
-        onPlaceOrder={onPlaceOrder}
-      />
+      <View className="h-[42%] border-t border-stone-border">
+        <FlatList
+          ref={results}
+          data={rows}
+          keyExtractor={(shop) => shop.id}
+          keyboardShouldPersistTaps="handled"
+          contentInsetAdjustmentBehavior="automatic"
+          ListFooterComponent={footer}
+          ListFooterComponentStyle={{
+            paddingHorizontal: 16,
+            paddingBottom: 16,
+          }}
+          ListHeaderComponent={
+            <Text
+              variant="label-medium"
+              className="px-4 py-2"
+              accessibilityLiveRegion="polite"
+            >
+              In view · {rows.length} of {shops.length} on this page
+            </Text>
+          }
+          ListEmptyComponent={
+            <Text className="px-4 pb-2">
+              Move the map or fit shops on this page to see them again.
+            </Text>
+          }
+          renderItem={({ item }) => (
+            <ShopMapItem
+              shop={item}
+              isSelected={item.id === selected?.id}
+              onSelect={(shop) => {
+                select(shop.id);
+                canvasRef.current?.centerOnShop(shop.referenceLocation);
+              }}
+              onShopPress={onShopPress}
+            />
+          )}
+        />
+      </View>
     </View>
   );
 }

@@ -1,0 +1,630 @@
+import { randomUUID } from 'node:crypto';
+import {
+  adminOrderDetailSchema,
+  inviteResponseSchema,
+  shopReviewSchema,
+  shopSubmissionListSchema,
+  userSchema,
+} from '@sales-app/shared';
+import request from 'supertest';
+import { it, expect } from 'vitest';
+import { config } from '../config.js';
+import { db } from '../db/connection.js';
+import { openClient } from './helpers/browser.js';
+import {
+  createShop,
+  registerAdmin,
+  registerSalesman,
+  signIn,
+  missingEvidence,
+  shopInput,
+} from './helpers/fixtures.js';
+import { app } from './helpers/http.js';
+
+const web = config.PUBLIC_APP_ORIGIN;
+const api = config.BETTER_AUTH_URL;
+
+async function registerAndRecover(provider: 'google' | 'apple') {
+  const admin = await openClient(provider);
+  const { page, button, click, see, nav, fill } = admin;
+  const providerName = provider === 'google' ? 'Google' : 'Apple';
+  const login = 'Continue with ' + providerName;
+
+  await click(login);
+  await fill('Business name', 'Prakash Soap');
+  await fill('Username', 'anika_' + randomUUID().slice(0, 8));
+  await click('Create business');
+  await see('No orders yet');
+  const currentUser = async () =>
+    userSchema.parse(
+      await (await page.request.get(api + '/api/users/me')).json(),
+    );
+  const { id, tenantId } = await currentUser();
+
+  await nav('Profile & settings');
+  await see(providerName + ' account');
+  await click('Sign out on this device');
+  await click('Confirm sign-out');
+  await button(login).waitFor();
+  expect((await page.request.get(api + '/api/users/me')).status()).toBe(401);
+  await click(login);
+  await see('Order value');
+  expect(await currentUser()).toMatchObject({ id, tenantId, role: 'admin' });
+  return admin;
+}
+
+it('Google sign-in through Shop and Product setup to a refunded phone Order', async () => {
+  const { page, button, click, see, nav, fill, clipboard } =
+    await registerAndRecover('google');
+
+  await nav('Shops');
+  await see('0 shops');
+  await click('Register New Shop');
+  await fill('Shop name', 'Mango Store');
+  await fill('Primary phone', '+919876543210');
+  await click('Continue');
+  await fill('Address (optional)', 'Green Road');
+  await fill('Latitude', '19.01');
+  await fill('Longitude', '72.89');
+  expect(await button(/pick on map/i).count()).toBe(0);
+  await click('Submit');
+  await click('View shop');
+  await see('Green Road');
+  await see('19.01, 72.89');
+  await see('Manual pin · Revision 1');
+  await see('Awaiting confirmation · Untrusted');
+  const [popup] = await Promise.all([
+    page.context().waitForEvent('page'),
+    click('Open in Maps'),
+  ]);
+  await popup.waitForURL(
+    'https://www.google.com/maps/search/?api=1&query=19.01,72.89',
+  );
+  await popup.close();
+  await click('Edit shop');
+  await fill('Shop name', 'Mango Market');
+  await click('Save changes');
+  await see('Mango Market');
+  await click('Archive shop');
+  await click('Confirm archive');
+  await click('Restore shop');
+  await click('Confirm restore');
+  await button('Archive shop').waitFor();
+  await click('Back');
+  await fill('Search by name', 'Unlisted');
+  await see('0 shops');
+  await fill('Search by name', 'Mango');
+  await button(/^Shop Mango Market/).waitFor();
+  expect(await button(/switch to map view/i).count()).toBe(0);
+  expect(
+    await page
+      .getByText(/map preview|map unavailable|map coming soon/i)
+      .count(),
+  ).toBe(0);
+
+  await nav('Product Catalog');
+  await click('Add Product');
+  await fill('Product name', 'Neem soap');
+  await fill('Selling price (INR)', '25.50');
+  await click('Add Product');
+  await click('View product');
+  await click('Edit Product');
+  await fill('Selling price (INR)', '25.75');
+  await click('Save Changes');
+  await see('₹25.75');
+  await click('Archive product');
+  await click('Confirm archive');
+  await click('Restore product');
+  await click('Confirm restore');
+  await button('Edit Product').waitFor();
+
+  await nav('Orders');
+  await click('New Order');
+  await click(/^Select Mango Market/);
+  await click('Phone');
+  await click('Increase Neem soap');
+  await click('Increase Neem soap');
+  await click('Review order');
+  await button('Place order').waitFor();
+  expect(await button('Copy status link').count()).toBe(0);
+  await click('Place order');
+  await button('Copy status link').waitFor();
+
+  // Inspect the acknowledged Order through this browser's authenticated API.
+  const orderUrl = api + '/api' + new URL(page.url()).pathname;
+  const order = async () =>
+    adminOrderDetailSchema.parse(
+      await (await page.request.get(orderUrl)).json(),
+    );
+  const before = await order();
+  expect(before.totalAmount).toBe('51.50');
+  await click('Preview and print');
+  await see('Not a tax invoice');
+  await click('Close');
+  expect(before.shareUrl?.startsWith(web + '/order#')).toBe(true);
+  for (let copy = 0; copy < 2; copy++) {
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await click('Copy status link');
+    await see('Status link copied.');
+    // Avoid printing a private status link on mismatch.
+    expect((await clipboard()) === before.shareUrl).toBe(true);
+  }
+  const after = await order();
+  expect(after.version).toBe(before.version);
+  expect(after.cancellationWindowExpiresAt).toBe(
+    before.cancellationWindowExpiresAt,
+  );
+
+  await click('Start preparing');
+  await click('Confirm preparation');
+  await see('Preparation started.');
+  await click('Record payment');
+  await fill('Amount (INR)', '21.50');
+  await page.getByRole('radio', { name: 'UPI' }).click();
+  await click('Save payment');
+  await see('Partially paid');
+  await click(/^Correct payment of ₹21.50/);
+  await fill('Corrected amount (INR)', '20.50');
+  await fill('Reason', 'Transcription error');
+  await click('Save correction');
+  await see(/Payment corrected.*Outstanding ₹31.00/);
+
+  await click('Cancel order');
+  await fill('Reason', 'Incorrect quantity');
+  await click('Confirm cancellation');
+  await see('Due back · ₹20.50');
+  await click('Record refund');
+  await page.getByRole('radio', { name: 'Cash' }).click();
+  await click('Save refund');
+  await see('Refunded · ₹20.50');
+  await page.reload();
+  await see('Refunded · ₹20.50');
+  expect(await button(/^Correct payment/).count()).toBe(0);
+});
+
+it('Apple sign-in through invitation, Shop and Visit review, deactivation and expiry', async () => {
+  const { page, button, click, see, nav, fill, clipboard } =
+    await registerAndRecover('apple');
+
+  const email = randomUUID() + '@example.org';
+  await nav('Team Management');
+  await click('Add Salesman');
+  await fill('Google or Apple account email', email);
+  await click('Create invitation link');
+  await click('Copy invitation link');
+  await see('Invitation link copied.');
+  const invitation = new URL(await clipboard());
+  expect(invitation.origin).toBe(web);
+  await click('Done');
+
+  // This journey stays in the Admin browser. The Salesman acts through the API.
+  const cookie = await signIn(email);
+  const post = (path: string, body: object) =>
+    request(app)
+      .post(path)
+      .set('Cookie', cookie)
+      .send({ submissionId: randomUUID(), ...body });
+  const username = 'seller_' + randomUUID().slice(0, 8);
+  await request(app)
+    .post('/auth/register-salesman')
+    .set('Cookie', cookie)
+    .send({ token: invitation.hash.slice(1), username })
+    .expect(201);
+  const { body: shop } = await post('/api/shops', {
+    ...shopInput,
+    name: 'North Store',
+  }).expect(201);
+
+  await nav('Dashboard');
+  await see('Order value');
+  await page.reload();
+  await click('Notifications, 1 unread');
+  await click('Mark as read');
+  await button('Mark as read').waitFor({ state: 'hidden' });
+  await click('Review shop');
+  await click('Approve');
+  await click('Confirm approval');
+  await see('Shop approved.');
+
+  await post('/api/shops', {
+    ...shopInput,
+    name: 'South Store',
+    primaryPhone: '+919876543211',
+  }).expect(201);
+  await click('Back');
+  await click('Back');
+  await click('Shops awaiting approval, 1');
+  await click('Review South Store');
+  await click('Reject');
+  await fill('Rejection reason', 'Wrong address');
+  await click('Confirm rejection');
+  await see('Shop rejected.');
+
+  const { body: visit } = await post('/api/visits', {
+    ...missingEvidence,
+    shopId: shop.id,
+  }).expect(201);
+  await post('/api/visits/' + visit.id + '/complete', {}).expect(200);
+  await click('Back');
+  await click('Back');
+  await nav('Visit history');
+  await click('Review queue');
+  await click(/^View visit at North Store/);
+  await see('Missing GPS readings');
+  await see('Camera permission denied');
+  await click('Accept visit');
+  await fill('Reason', 'Retailer confirmed by phone');
+  await click('Confirm acceptance');
+  await see('Visit accepted by Admin.');
+
+  await click('View Salesman');
+  await see(username);
+  await click('Deactivate Salesman');
+  await click('Confirm deactivation');
+  await button('Activate Salesman').waitFor();
+  await request(app).get('/api/users/me').set('Cookie', cookie).expect(401);
+
+  // Expire the browser's real session in the emulator without changing the cookie.
+  const { session } = await (
+    await page.request.get(api + '/api/auth/get-session')
+  ).json();
+  await db
+    .doc('sessions/' + session.id)
+    .update({ expiresAt: new Date(Date.now() - 1000) });
+  await page.reload();
+  await button('Continue with Apple').waitFor();
+});
+
+it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', async () => {
+  const admin = await registerAdmin();
+  const email = randomUUID() + '@example.org';
+  const { body } = await request(app)
+    .post('/api/users/generate-invite')
+    .set('Cookie', admin.cookie)
+    .send({ submissionId: randomUUID(), email })
+    .expect(200);
+  const invitation = inviteResponseSchema.parse(body);
+  expect(new URL(invitation.inviteUrl).origin).toBe(web);
+  const { page, see, click, fill, button } = await openClient(
+    'google',
+    invitation,
+  );
+  const adminRequests: string[] = [];
+  page.on('request', (request) => {
+    const { origin, pathname, searchParams } = new URL(request.url());
+    if (origin !== api || pathname === '/api/users/me') return;
+    if (
+      /^\/api\/(dashboard|users|tenant|visits)(\/|$)/.test(pathname) ||
+      (pathname === '/api/shops' &&
+        searchParams.get('approvalStatus') === 'pending_approval')
+    )
+      adminRequests.push(pathname);
+  });
+
+  await see('Join your team');
+  await click('Continue with Google');
+  await see('Join Sales');
+  const username = 'seller_' + randomUUID().slice(0, 8);
+  await fill('Username', username);
+  await click('Accept invitation');
+  const shops = button('Available Shops');
+  await shops.waitFor();
+  const user = userSchema.parse(
+    await (await page.request.get(api + '/api/users/me')).json(),
+  );
+  expect(user).toMatchObject({
+    role: 'salesman',
+    tenantId: admin.tenantId,
+    email,
+    username,
+  });
+  expect(await page.getByText('Dashboard', { exact: true }).count()).toBe(0);
+
+  for (const path of [
+    '/dashboard',
+    '/team',
+    '/shops/new',
+    '/shop-approvals',
+    '/visits',
+  ]) {
+    await page.goto(web + path);
+    await see('Access denied');
+    await click('Go to home');
+    await shops.waitFor();
+  }
+
+  // One failed identity read must hide protected screens and preserve the session.
+  await page.route(
+    api + '/api/users/me',
+    (route) => route.abort('internetdisconnected'),
+    { times: 1 },
+  );
+  await page.reload();
+  await see('Can’t verify your session');
+  expect(await shops.count()).toBe(0);
+  expect(await button('Continue with Google').count()).toBe(0);
+  await click('Try again');
+  await see('No available shops yet');
+  await button('Notifications, 0 unread').waitFor();
+  await page.context().setOffline(true);
+  await see('You’re offline. Reconnect to refresh shops.');
+  expect(await button('Refresh shops').isDisabled()).toBe(true);
+  expect(await button('Register shop').isDisabled()).toBe(true);
+  await page.context().setOffline(false);
+  await see('No available shops yet');
+
+  // A real review creates an unread notification for this Salesman.
+  const response = await page.request.post(api + '/api/shops', {
+    data: { submissionId: randomUUID(), ...shopInput },
+  });
+  expect(response.status()).toBe(201);
+  const shop = await response.json();
+  await request(app)
+    .post('/api/shops/' + shop.id + '/approve')
+    .set('Cookie', admin.cookie)
+    .send({ submissionId: randomUUID(), expectedVersion: shop.version })
+    .expect(200);
+  await page.reload();
+  await click('Notifications, 1 unread');
+  await see('1 unread');
+  expect(await button('Review shop').count()).toBe(0);
+  await click('View shop');
+  await page.waitForURL(
+    web + '/field/shops/' + shop.id + '?source=submissions',
+  );
+  await button('Call Corner Store').waitFor();
+  await click('Back');
+  await see('1 unread');
+  await page.route('**/api/notifications/*/read', (route) => route.abort(), {
+    times: 1,
+  });
+  await click('Mark as read');
+  await see('Couldn’t confirm the read status. Try again.');
+  await see('1 unread');
+  await click('Retry');
+  await see('0 unread');
+
+  await click('Back');
+  await click('My Submissions');
+  await button(/^Shop Corner Store, Approved/).waitFor();
+  await click('Open my account');
+  await see('Salesman · Active');
+  await click('Sign out');
+  await click('Confirm sign-out');
+  await button('Continue with Google').waitFor();
+  expect((await page.request.get(api + '/api/users/me')).status()).toBe(401);
+  await click('Continue with Google');
+  await shops.waitFor();
+  await button('Notifications, 0 unread').waitFor();
+  await request(app)
+    .patch('/api/users/' + user.id)
+    .set('Cookie', admin.cookie)
+    .send({ submissionId: randomUUID(), status: 'inactive' })
+    .expect(200);
+  await click('Notifications, 0 unread');
+  await see('Your session is no longer active. Please sign in again.');
+  await button('Continue with Google').waitFor();
+  expect(await shops.count()).toBe(0);
+  expect(adminRequests).toEqual([]);
+});
+
+it('Salesman sees shared approved Shops and only their own non-archived submissions', async () => {
+  const admin = await registerAdmin();
+  const registrant = await registerSalesman(admin);
+  const colleague = await registerSalesman(admin);
+  const shared = await createShop(registrant, 'Corner Store');
+  await createShop(registrant, 'Private Store');
+  const archived = await createShop(colleague, 'Closed Store');
+  const rejected = await createShop(colleague, 'Dairy Market');
+  await createShop(colleague, 'East Market');
+  const change = (id: string, action: 'approve' | 'archive' | 'reject') =>
+    request(app)
+      .post('/api/shops/' + id + '/' + action)
+      .set('Cookie', admin.cookie)
+      .send({
+        submissionId: randomUUID(),
+        expectedVersion: action === 'archive' ? 2 : 1,
+        ...(action === 'reject' && { reason: 'Correct the phone number' }),
+      })
+      .expect(200);
+  await change(shared.id, 'approve');
+  await change(archived.id, 'approve');
+  await change(archived.id, 'archive');
+  await change(rejected.id, 'reject');
+
+  const { page, see, click, fill, button } = await openClient('google', {
+    email: colleague.email,
+  });
+  await click('Continue with Google');
+  const available = button(/^Shop Corner Store, Approved/);
+  const rows = button(/^Shop .+,/);
+  const contacts = button(/^(Call |WhatsApp |Directions to )/);
+  await available.waitFor();
+  expect(await rows.count()).toBe(1);
+  expect(await button(/switch to map view/i).count()).toBe(0);
+  expect(await contacts.count()).toBe(3);
+  await page.route(api + '/api/shops?*', (route) => route.abort(), {
+    times: 1,
+  });
+  await click('Refresh shops');
+  await see('Couldn’t refresh. Showing saved shops.');
+  await available.waitFor();
+  expect(await contacts.count()).toBe(0);
+  await click('Retry');
+  await button('Call Corner Store').waitFor();
+  await fill('Search by name', 'Market');
+  await see('No shops found');
+  await click('Clear search');
+  await available.click();
+  await page.waitForURL(web + '/field/shops/' + shared.id);
+  await button('Call Corner Store').waitFor();
+
+  // Capture links before they can leave the browser. Dialling is tested
+  // separately with a mocked native Linking API, never a live phone handler.
+  const links = await page.evaluateHandle(() => {
+    const opened: string[] = [];
+    window.open = (url) => {
+      opened.push(String(url));
+      return null;
+    };
+    return opened;
+  });
+  await click('WhatsApp Corner Store');
+  await click('Directions to Corner Store');
+  expect(await links.jsonValue()).toEqual([
+    'https://wa.me/919876543210',
+    'https://www.google.com/maps/dir/?api=1&destination=19.076,72.8777',
+  ]);
+  await click('Back');
+  await click('My Submissions');
+  const pending = button(/^Shop East Market, Pending Approval/);
+  const declined = button(/^Shop Dairy Market, Rejected/);
+  await pending.waitFor();
+  await declined.waitFor();
+  expect(await rows.count()).toBe(2);
+  expect(await contacts.count()).toBe(0);
+  await click('Filter and sort options');
+  await click('Filter Rejected');
+  await click('Apply filters');
+  await pending.waitFor({ state: 'hidden' });
+  await declined.click();
+  await page.waitForURL(
+    web + '/field/shops/' + rejected.id + '?source=submissions',
+  );
+  await see('Correct the phone number');
+  expect(await contacts.count()).toBe(0);
+
+  // The colleague may view the Shop but cannot use the registrant's private link.
+  await page.goto(web + '/field/shops/' + shared.id + '?source=submissions');
+  await see('This shop is unavailable.');
+  expect(await contacts.count()).toBe(0);
+});
+
+it('Salesman retries registration, corrects a rejection and receives approval for the same Shop', async () => {
+  const admin = await registerAdmin();
+  const salesman = await registerSalesman(admin);
+  const { page, see, click, fill, button } = await openClient('google', {
+    email: salesman.email,
+  });
+  const submission = async () => {
+    const response = await page.request.get(api + '/api/shops/submissions');
+    const { shops, pagination } = shopSubmissionListSchema.parse(
+      await response.json(),
+    );
+    expect(pagination.totalCount).toBe(1);
+    return shops[0];
+  };
+
+  await click('Continue with Google');
+  await click('Register shop');
+  await page.waitForURL(web + '/field/shops/new');
+  await fill('Shop name', 'Neem Market');
+  await fill('Primary phone', '+919876543210');
+  await click('Continue');
+  await fill('Address (optional)', 'Lake Road');
+  await fill('Latitude', '19.01');
+  await click('Submit');
+  await see('Enter a decimal coordinate.');
+  await fill('Longitude', '72.89');
+
+  // Commit the real transaction and drop only the response to the browser.
+  await page.route(
+    api + '/api/shops',
+    async (route) => {
+      await route.fetch();
+      await route.abort('connectionreset');
+    },
+    { times: 1 },
+  );
+  await click('Submit');
+  await see(/Couldn’t confirm the result/);
+  expect(await button('View submission').count()).toBe(0);
+  await click('Close wizard');
+  await see('Leave without confirmation?');
+  await click('Stay here');
+  expect(await page.getByLabel('Longitude').inputValue()).toBe('72.89');
+  const first = await submission();
+  expect(first).toMatchObject({
+    name: 'Neem Market',
+    tenantId: admin.tenantId,
+    registeredByUserId: salesman.id,
+    approvalStatus: 'pending_approval',
+    referenceLocation: {
+      source: 'manual',
+      latitude: 19.01,
+      longitude: 72.89,
+      trustStatus: 'untrusted',
+    },
+  });
+  await click('Submit');
+  await see('Shop submitted');
+  await see(/Neem Market is pending approval/);
+  expect(await submission()).toEqual(first);
+  await click('View submission');
+  const detail = web + '/field/shops/' + first.id + '?source=submissions';
+  await page.waitForURL(detail);
+  await see('Pending Approval');
+  expect(
+    await button(/^(Approve|Reject|Correct details|Resubmit shop)$/).count(),
+  ).toBe(0);
+
+  const shop = '/api/shops/' + first.id;
+  expect((await page.request.get(api + shop + '/review')).status()).toBe(403);
+  const reason = 'Please correct the phone number';
+  await request(app)
+    .post(shop + '/reject')
+    .set('Cookie', admin.cookie)
+    .send({
+      submissionId: randomUUID(),
+      expectedVersion: first.version,
+      reason,
+    })
+    .expect(200);
+  await click('Refresh');
+  await see(reason);
+  await click('Correct details');
+  const phone = '+919876543211';
+  await fill('Primary phone', phone);
+  await click('Save changes');
+  await see(phone);
+  await see('Rejected');
+  await click('Resubmit shop');
+  await see('Pending Approval');
+  const revised = await submission();
+  expect(revised).toMatchObject({
+    id: first.id,
+    primaryPhone: phone,
+    approvalStatus: 'pending_approval',
+    rejectionReason: null,
+    currentReferenceLocationRevisionId:
+      first.currentReferenceLocationRevisionId,
+  });
+
+  await request(app)
+    .post(shop + '/approve')
+    .set('Cookie', admin.cookie)
+    .send({ submissionId: randomUUID(), expectedVersion: revised.version })
+    .expect(200);
+  await click('Back');
+  await button(/^Shop Neem Market, Approved/).waitFor();
+  await click('Notifications, 2 unread');
+  await see('Shop approved');
+  await see('Shop rejected');
+  expect(await button('View shop').count()).toBe(2);
+  await button('View shop').first().click();
+  await page.waitForURL(detail);
+  await button('Call Neem Market').waitFor();
+  expect(await button('Correct details').count()).toBe(0);
+  const { body } = await request(app)
+    .get(shop + '/review')
+    .set('Cookie', admin.cookie)
+    .expect(200);
+  const { history } = shopReviewSchema.parse(body);
+  expect(history.map((event) => event.eventType)).toEqual([
+    'approved',
+    'resubmitted',
+    'edited',
+    'rejected',
+    'pending_approval',
+  ]);
+});

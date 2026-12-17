@@ -1,27 +1,11 @@
 import { Redirect } from "expo-router";
-import { ActivityIndicator, View } from "react-native";
 import { useAuthStore } from "../src/stores/authStore";
+import { AccessDenied, homeRoute } from "../src/components/layout/route-guard";
 
 export default function Index() {
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const isLoading = useAuthStore((s) => s.isLoading);
   const user = useAuthStore((s) => s.user);
+  if (!user) return <Redirect href="/login" />;
 
-  if (isLoading) {
-    return (
-      <View className="flex-1 justify-center items-center bg-canvas">
-        <ActivityIndicator size="large" color="#121212" />
-      </View>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return <Redirect href="/login" />;
-  }
-
-  return (
-    <Redirect
-      href={user?.role === "admin" ? "/(admin)/dashboard" : "/(salesman)"}
-    />
-  );
+  const href = homeRoute(user.role);
+  return href ? <Redirect href={href} /> : <AccessDenied />;
 }

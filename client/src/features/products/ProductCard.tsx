@@ -1,102 +1,55 @@
-import { View, Image, TouchableOpacity } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Pressable } from "react-native";
+import type { Product } from "@sales-app/shared";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
-import { StockBadge } from "./StockBadge";
-import { cn } from "../../lib/utils";
 import { formatCurrency } from "../../lib/format";
-import type { Product } from "../../types";
 
 interface ProductCardProps {
   product: Product;
-  onPress?: () => void;
-  onLongPress?: () => void;
-  className?: string;
+  compact: boolean;
+  onIntent: () => void;
+  onPress: () => void;
 }
 
-function ProductImage({ imageUrl, name }: { imageUrl: string | null; name: string }) {
-  if (imageUrl) {
-    return (
-      <Image
-        source={{ uri: imageUrl }}
-        className="w-full h-32 rounded-lg"
-        resizeMode="cover"
-        accessibilityLabel={`${name} image`}
-      />
-    );
-  }
-
+export function ProductCard({
+  product,
+  compact,
+  onIntent,
+  onPress,
+}: ProductCardProps) {
+  const price = formatCurrency(product.sellingPrice);
   return (
-    <View className="w-full h-32 bg-surface-recessed rounded-lg items-center justify-center">
-      <Ionicons name="cube-outline" size={32} color="#848281" />
-    </View>
-  );
-}
-
-export function ProductCard({ product, onPress, onLongPress, className }: ProductCardProps) {
-  return (
-    <TouchableOpacity
+    <Pressable
+      className="grow p-1.5 active:opacity-70"
+      onPressIn={onIntent}
+      onFocus={onIntent}
       onPress={onPress}
-      onLongPress={onLongPress}
-      activeOpacity={0.7}
-      accessibilityLabel={`View ${product.name} details`}
+      accessibilityLabel={`${product.name}, ${price}${product.archivedAt ? ", Archived" : ""}`}
       accessibilityRole="button"
     >
-      <Card className={cn("gap-3", className)}>
-        {/* Image with stock badge overlay */}
-        <View className="relative">
-          <ProductImage imageUrl={product.imageUrl} name={product.name} />
-          <View className="absolute top-2 right-2">
-            <StockBadge status={product.stockStatus} compact />
-          </View>
-        </View>
-
-        <View className="gap-1.5">
-          {product.sku && (
-            <Text variant="caption" color="ash" className="text-[11px]">
-              {product.sku}
-            </Text>
-          )}
-
+      <Card
+        className={`grow justify-between gap-3 py-4 ${compact ? "px-2" : "px-4"}`}
+      >
+        <Text variant="label-medium" color="charcoal" numberOfLines={3}>
+          {product.name}
+        </Text>
+        {product.archivedAt && (
           <Text
-            variant="body"
+            variant="caption"
             color="charcoal"
-            className="font-body-semibold"
-            numberOfLines={2}
+            className="self-start rounded-pill bg-stone-border px-2 py-1"
           >
-            {product.name}
+            Archived
           </Text>
-
-          <Text variant="heading-sm" color="midnight">
-            {formatCurrency(product.price)}
-          </Text>
-
-          <Text variant="caption" color="ash">
-            {product.stockQuantity} units
-          </Text>
-        </View>
-      </Card>
-    </TouchableOpacity>
-  );
-}
-
-export function AddProductCard({ onPress }: { onPress: () => void }) {
-  return (
-    <TouchableOpacity
-      onPress={onPress}
-      className="w-[48%]"
-      activeOpacity={0.7}
-      accessibilityLabel="Add new product"
-      accessibilityRole="button"
-    >
-      <Card className="h-full items-center justify-center gap-3 border-dashed border-stone-border bg-surface-recessed min-h-[220px]">
-        <View className="w-12 h-12 rounded-full bg-stone-border items-center justify-center">
-          <Ionicons name="add" size={28} color="#848281" />
-        </View>
-        <Text variant="caption" color="ash" className="text-center">
-          Add New Product
+        )}
+        <Text
+          variant={compact ? "label-medium" : "heading-sm"}
+          color="midnight"
+          className="font-body-semibold"
+        >
+          {price}
         </Text>
       </Card>
-    </TouchableOpacity>
+    </Pressable>
   );
 }

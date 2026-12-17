@@ -1,306 +1,194 @@
-import { useState, useMemo, useRef, useCallback } from "react";
-import { View, TextInput, TouchableOpacity } from "react-native";
+import { useState, type ReactNode } from "react";
+import { Keyboard, Modal, ScrollView, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  BottomSheetModal,
-  BottomSheetBackdrop,
-  BottomSheetView,
-} from "@gorhom/bottom-sheet";
-import { ReduceMotion, useReducedMotion } from "react-native-reanimated";
+import { useThemeColor } from "../ui/use-theme-color";
 import { Text } from "../ui/text";
+import { Button } from "../ui/button";
 
-export interface FilterOption<T> {
-  key: string;
+export interface FilterOption<K extends string> {
+  key: K;
   label: string;
-  predicate: (item: T) => boolean;
 }
 
-export interface SortOption<T> {
-  key: string;
-  label: string;
-  compare: (a: T, b: T) => number;
+export type NameSort = "name_asc" | "name_desc";
+const nameOptions: FilterOption<NameSort>[] = [
+  { key: "name_asc", label: "Name (A-Z)" },
+  { key: "name_desc", label: "Name (Z-A)" },
+];
+
+interface SearchProps {
+  searchPlaceholder: string;
+  search: string;
+  onSearchChange: (value: string) => void;
+  searchMaxLength: number;
+  children?: ReactNode;
 }
 
-interface FilterToolbarProps<T> {
-  data: T[];
-  searchPlaceholder?: string;
-  /** Keys to search within for text matching. Primitive string values only. */
-  searchKeys: (keyof T)[];
-  /** Optional: filter options shown in the bottom sheet. */
-  filterOptions?: FilterOption<T>[];
-  /** Optional: sort options shown in the bottom sheet. */
-  sortOptions?: SortOption<T>[];
-  defaultFilterKey?: string;
-  defaultSortKey?: string;
-  children: (filteredSorted: T[]) => React.ReactNode;
+interface FilterToolbarProps<K extends string> extends SearchProps {
+  filterOptions?: FilterOption<K>[];
+  activeFilter?: K;
+  onFilterChange?: (value?: K) => void;
+  sort: NameSort;
+  onSortChange: (value: NameSort) => void;
+  includeArchived?: boolean;
+  onIncludeArchivedChange?: (include: boolean) => void;
 }
 
-function SectionLabel({ children }: { children: string }) {
-  return (
-    <Text
-      variant="label-medium"
-      color="charcoal"
-      className="mb-2 font-semibold"
-    >
-      {children}
-    </Text>
-  );
-}
-
-export function FilterToolbar<T extends Record<string, any>>({
-  data,
-  searchPlaceholder = "Search...",
-  searchKeys,
-  filterOptions,
-  sortOptions,
-  defaultFilterKey,
-  defaultSortKey,
+// The list owns its filter controls. Search, clear and the accessible filter
+// dialog work the same way across the catalog, shops and orders.
+export function ListToolbar({
+  searchPlaceholder,
+  search,
+  onSearchChange,
+  searchMaxLength,
+  filters,
+  filterLabel,
+  active,
   children,
-}: FilterToolbarProps<T>) {
+}: SearchProps & { filters: ReactNode; filterLabel: string; active: boolean }) {
   const insets = useSafeAreaInsets();
-  const reducedMotion = useReducedMotion();
-  const sheetRef = useRef<BottomSheetModal>(null);
-
-  const [search, setSearch] = useState("");
-  const [activeFilter, setActiveFilter] = useState<string>(
-    defaultFilterKey ?? (filterOptions ? "__all" : ""),
-  );
-  const [activeSort, setActiveSort] = useState<string>(
-    defaultSortKey ?? sortOptions?.[0]?.key ?? "",
-  );
-
-  const snapPoints = useMemo(() => ["50%"], []);
-
-  const defaultSort = defaultSortKey ?? sortOptions?.[0]?.key ?? "";
-  const hasActiveFilter = activeFilter !== "__all" && activeFilter !== "";
-  const hasNonDefaultSort = activeSort !== defaultSort && activeSort !== "";
-  const hasOptions =
-    (filterOptions && filterOptions.length > 0) ||
-    (sortOptions && sortOptions.length > 1);
-  const filterBadge = hasActiveFilter || hasNonDefaultSort;
-
-  // Toggle or deselect filter option (tapping an active filter shifts it back to "__all")
-  const handleFilterPress = useCallback((key: string) => {
-    setActiveFilter((prev) => (prev === key ? "__all" : key));
-  }, []);
-
-  // Toggle or deselect sort option (tapping an active sort option deselects it)
-  const handleSortPress = useCallback(
-    (key: string) => {
-      setActiveSort((prev) => (prev === key ? defaultSort : key));
-    },
-    [defaultSort],
-  );
-
-  const result = useMemo(() => {
-    let filtered = data;
-
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      filtered = filtered.filter((item) =>
-        searchKeys.some((key) => {
-          const val = item[key];
-          return typeof val === "string" && val.toLowerCase().includes(q);
-        }),
-      );
-    }
-
-    if (filterOptions && activeFilter !== "__all" && activeFilter !== "") {
-      const filterFn = filterOptions.find((f) => f.key === activeFilter);
-      if (filterFn) filtered = filtered.filter(filterFn.predicate);
-    }
-
-    if (activeSort) {
-      const sortFn = sortOptions?.find((s) => s.key === activeSort);
-      if (sortFn) {
-        filtered = [...filtered].sort(sortFn.compare);
-      }
-    }
-
-    return filtered;
-  }, [
-    data,
-    search,
-    activeFilter,
-    activeSort,
-    searchKeys,
-    filterOptions,
-    sortOptions,
-  ]);
-
-  const allFilterPills = filterOptions
-    ? [
-        { key: "__all", label: "All" },
-        ...filterOptions.map(({ key, label }) => ({ key, label })),
-      ]
-    : [];
-
-  const openSheet = useCallback(() => {
-    sheetRef.current?.present();
-  }, []);
-
-  const closeSheet = useCallback(() => {
-    sheetRef.current?.dismiss();
-  }, []);
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
 
   return (
-    <>
-      {/* Search Bar */}
-      <View className="px-4 pt-4 pb-3">
-        <View className="flex-row items-center bg-surface border border-stone-border rounded-10 px-4 py-3 gap-3 shadow-sm">
-          <Ionicons name="search-outline" size={18} color="#848281" />
-          <TextInput
-            placeholder={searchPlaceholder}
-            placeholderTextColor="#848281"
-            value={search}
-            onChangeText={setSearch}
-            className="flex-1 font-body text-[15px] text-charcoal"
-            accessibilityLabel={searchPlaceholder}
-            autoCorrect={false}
-          />
-          {search.length > 0 && (
-            <TouchableOpacity
-              onPress={() => setSearch("")}
-              accessibilityLabel="Clear search"
-              accessibilityRole="button"
-            >
-              <Ionicons name="close-circle" size={18} color="#848281" />
-            </TouchableOpacity>
-          )}
-          {hasOptions && (
-            <TouchableOpacity
-              onPress={openSheet}
-              testID="filter-funnel-button"
-              className="relative p-1"
-              accessibilityLabel="Filter and sort options"
-              accessibilityRole="button"
-            >
-              <Ionicons
-                name="funnel-outline"
-                size={20}
-                color={filterBadge ? "#ff3e00" : "#848281"}
-              />
-              {filterBadge && (
-                <View
-                  testID="filter-badge-dot"
-                  className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-ember-orange border border-surface"
-                />
-              )}
-            </TouchableOpacity>
-          )}
-        </View>
-      </View>
-
-      {/* Filter / Sort Bottom Sheet Modal */}
-      <BottomSheetModal
-        ref={sheetRef}
-        snapPoints={snapPoints}
-        enablePanDownToClose
-        bottomInset={insets.bottom + 16}
-        handleIndicatorStyle={{
-          width: 40,
-          height: 4,
-          borderRadius: 2,
-          backgroundColor: "#d1cfce",
-        }}
-        backgroundStyle={{
-          backgroundColor: "#faf9f7",
-          borderTopLeftRadius: 16,
-          borderTopRightRadius: 16,
-        }}
-        backdropComponent={(props) => (
-          <BottomSheetBackdrop
-            {...props}
-            appearsOnIndex={0}
-            disappearsOnIndex={-1}
-            pressBehavior="close"
-          />
-        )}
-        overrideReduceMotion={
-          reducedMotion ? ReduceMotion.Always : ReduceMotion.Never
-        }
-      >
-        <BottomSheetView className="px-5 pb-6">
-          {/* Filter Section */}
-          {allFilterPills.length > 1 && (
-            <View className="mb-5">
-              <SectionLabel>Filter by Status</SectionLabel>
-              <View className="flex-row flex-wrap gap-2">
-                {allFilterPills.map((opt) => (
-                  <TouchableOpacity
-                    key={opt.key}
-                    onPress={() => handleFilterPress(opt.key)}
-                    className={`px-4 py-2 rounded-full border ${
-                      activeFilter === opt.key
-                        ? "bg-midnight border-midnight shadow-sm"
-                        : "bg-surface border-stone-border"
-                    }`}
-                    accessibilityLabel={`Filter ${opt.label}`}
-                    accessibilityRole="button"
-                  >
-                    <Text
-                      variant="caption"
-                      color={activeFilter === opt.key ? "surface" : "ash"}
-                      className="font-medium"
-                    >
-                      {opt.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
-
-          {/* Sort Section */}
-          {sortOptions && sortOptions.length > 1 && (
-            <View className="mb-6">
-              <SectionLabel>Sort by</SectionLabel>
-              <View className="flex-row flex-wrap gap-2">
-                {sortOptions.map((opt) => (
-                  <TouchableOpacity
-                    key={opt.key}
-                    onPress={() => handleSortPress(opt.key)}
-                    className={`px-4 py-2 rounded-full border ${
-                      activeSort === opt.key
-                        ? "bg-midnight border-midnight shadow-sm"
-                        : "bg-surface border-stone-border"
-                    }`}
-                    accessibilityLabel={`Sort by ${opt.label}`}
-                    accessibilityRole="button"
-                  >
-                    <Text
-                      variant="caption"
-                      color={activeSort === opt.key ? "surface" : "ash"}
-                      className="font-medium"
-                    >
-                      {opt.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
-
-          {/* Apply / Done */}
-          <TouchableOpacity
-            onPress={closeSheet}
-            className="bg-midnight rounded-full py-3.5 items-center shadow-md"
-            accessibilityLabel="Apply filters"
-            accessibilityRole="button"
+    <View className="px-4 py-3">
+      <View className="flex-row items-center bg-surface border border-ash rounded-10 pl-4 pr-1 py-1 gap-1">
+        <Ionicons name="search-outline" size={18} />
+        <TextInput
+          placeholderTextColor={useThemeColor("graphite")}
+          placeholder={searchPlaceholder}
+          value={search}
+          onChangeText={onSearchChange}
+          maxLength={searchMaxLength}
+          className="flex-1 min-w-0 min-h-[48px] font-body text-[15px] text-charcoal"
+          accessibilityLabel={searchPlaceholder}
+          autoCorrect={false}
+          returnKeyType="search"
+        />
+        {search.length > 0 && (
+          <Button
+            onPress={() => onSearchChange("")}
+            variant="secondary"
+            className="w-[48px] px-0 bg-surface"
+            accessibilityLabel="Clear search"
           >
-            <Text
-              variant="label-medium"
-              color="surface"
-              className="font-semibold"
-            >
+            <Ionicons name="close-circle" size={18} />
+          </Button>
+        )}
+        <Button
+          onPress={() => {
+            Keyboard.dismiss();
+            setOpen(true);
+          }}
+          className="w-[48px] px-0 bg-surface"
+          accessibilityLabel={filterLabel}
+          accessibilityState={{ expanded: open, selected: active }}
+        >
+          <Ionicons name={active ? "funnel" : "funnel-outline"} size={20} />
+          {active && (
+            <View
+              testID="filter-badge-dot"
+              className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-ember-orange border border-surface"
+            />
+          )}
+        </Button>
+        {children}
+      </View>
+      <Modal visible={open} transparent onRequestClose={close}>
+        <ScrollView
+          className="flex-1 bg-midnight/40"
+          contentContainerStyle={{
+            flexGrow: 1,
+            justifyContent: "center",
+            paddingHorizontal: 16,
+            paddingTop: insets.top + 16,
+            paddingBottom: insets.bottom + 16,
+          }}
+        >
+          <View className="gap-3 bg-canvas rounded-10 w-full max-w-md self-center p-5">
+            {filters}
+            <Button onPress={close} accessibilityLabel="Apply filters">
               Done
-            </Text>
-          </TouchableOpacity>
-        </BottomSheetView>
-      </BottomSheetModal>
+            </Button>
+          </View>
+        </ScrollView>
+      </Modal>
+    </View>
+  );
+}
 
-      {children(result)}
-    </>
+export function FilterToolbar<K extends string>({
+  filterOptions,
+  activeFilter,
+  onFilterChange,
+  sort,
+  onSortChange,
+  includeArchived,
+  onIncludeArchivedChange,
+  ...search
+}: FilterToolbarProps<K>) {
+  return (
+    <ListToolbar
+      {...search}
+      active={!!activeFilter || sort !== "name_asc" || !!includeArchived}
+      filterLabel="Filter and sort options"
+      filters={
+        <>
+          {filterOptions && onFilterChange && (
+            <>
+              <Text role="heading" variant="heading-sm">
+                Filter by approval
+              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                {[{ key: undefined, label: "All" }, ...filterOptions].map(
+                  ({ key, label }) => (
+                    <Button
+                      key={key ?? "all"}
+                      variant={activeFilter === key ? "primary" : "secondary"}
+                      accessibilityLabel={`Filter ${label}`}
+                      accessibilityState={{ selected: activeFilter === key }}
+                      onPress={() =>
+                        onFilterChange(activeFilter === key ? undefined : key)
+                      }
+                      className="px-4"
+                    >
+                      {label}
+                    </Button>
+                  ),
+                )}
+              </View>
+            </>
+          )}
+          {onIncludeArchivedChange && (
+            <Button
+              variant={includeArchived ? "primary" : "secondary"}
+              accessibilityState={{ selected: includeArchived }}
+              onPress={() => onIncludeArchivedChange(!includeArchived)}
+              className="self-start px-4"
+            >
+              Include archived
+            </Button>
+          )}
+          <Text role="heading" variant="heading-sm">
+            Sort by
+          </Text>
+          <View className="flex-row flex-wrap gap-2">
+            {nameOptions.map(({ key, label }) => (
+              <Button
+                key={key}
+                onPress={() => onSortChange(key)}
+                variant={sort === key ? "primary" : "secondary"}
+                accessibilityLabel={`Sort by ${label}`}
+                accessibilityState={{ selected: sort === key }}
+                className="px-4"
+              >
+                {label}
+              </Button>
+            ))}
+          </View>
+        </>
+      }
+    />
   );
 }

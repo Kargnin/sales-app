@@ -1,214 +1,245 @@
-import { useState, useCallback } from "react";
-import { View, Alert, TouchableOpacity } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { View } from "react-native";
+import { router, useIsFocused } from "expo-router";
+import { isAvailableShop, type Shop, type ShopStatus } from "@sales-app/shared";
+import {
+  useCursorPages,
+  useListSearch,
+} from "../../../src/hooks/useCursorPages";
+import { PageControls } from "../../../src/components/shared/PageControls";
+import { AccessDenied } from "../../../src/components/layout/route-guard";
+import { LoadError } from "../../../src/components/shared/LoadError";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
-import { Card } from "../../../src/components/ui/card";
+import { useAdminLayout } from "../../../src/components/layout/use-admin-layout";
+import { useDashboardMetrics } from "../../../src/hooks/queries/useDashboardMetrics";
 import { useShops } from "../../../src/hooks/queries/useShops";
+import { useOnline } from "../../../src/hooks/useOnline";
 import {
+  ShopCard,
   ShopGridView,
-  ShopMapView,
+  getShopMaps,
   ShopViewToggleFAB,
 } from "../../../src/features/shops";
 import {
   FilterToolbar,
-  type SortOption,
-  type FilterOption,
+  type NameSort,
 } from "../../../src/components/shared/FilterToolbar";
-import { useAuthStore } from "../../../src/stores/authStore";
-import { apiClient } from "../../../src/lib/apiClient";
-import type { Shop } from "../../../src/types";
-
-const sortOptions: SortOption<Shop>[] = [
-  {
-    key: "name_asc",
-    label: "Name (A-Z)",
-    compare: (a, b) => a.name.localeCompare(b.name),
-  },
-  {
-    key: "name_desc",
-    label: "Name (Z-A)",
-    compare: (a, b) => b.name.localeCompare(a.name),
-  },
-  {
-    key: "status",
-    label: "Status",
-    compare: (a, b) => a.status.localeCompare(b.status),
-  },
-  {
-    key: "newest",
-    label: "Newest First",
-    compare: (a, b) =>
-      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-  },
-  {
-    key: "oldest",
-    label: "Oldest First",
-    compare: (a, b) =>
-      new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-  },
-];
-
-const filterOptions: FilterOption<Shop>[] = [
-  {
-    key: "approved",
-    label: "Approved",
-    predicate: (s) => s.status === "approved",
-  },
-  {
-    key: "pending",
-    label: "Pending Approval",
-    predicate: (s) => s.status === "pending_approval",
-  },
-  {
-    key: "rejected",
-    label: "Rejected",
-    predicate: (s) => s.status === "rejected",
-  },
-];
-
-function ErrorState({ onRetry }: { onRetry: () => void }) {
-  return (
-    <View className="px-4 pt-4">
-      <Card className="items-center gap-3 border-ember-orange bg-surface-recessed">
-        <Ionicons name="alert-circle-outline" size={24} color="#ff3e00" />
-        <Text variant="body" color="ember" className="text-center">
-          Failed to load shops. Pull down to retry or tap below.
-        </Text>
-        <Button variant="secondary" onPress={onRetry}>
-          Retry
-        </Button>
-      </Card>
-    </View>
-  );
-}
+import {
+  approvalFilters,
+  approvalLabels,
+} from "../../../src/features/shops/ShopCard";
+import { ApiError } from "../../../src/lib/apiClient";
+import { openNewOrder } from "../../../src/features/orders/new-order-button";
 
 export default function AllShopsScreen() {
-  const queryClient = useQueryClient();
-  const { data: shops, isLoading, isError, refetch, isRefetching } = useShops();
-  const isAdmin = useAuthStore((s) => s.user?.role === "admin");
+  const focused = useIsFocused();
+  const online = useOnline();
+  const { columns, contentWidth } = useAdminLayout();
+  const { shopMaps, mapsError } = getShopMaps();
+  const pages = useCursorPages();
+  const { input, setInput, search } = useListSearch(pages.reset);
+  const [approvalStatus, setApprovalStatus] = useState<ShopStatus>();
+  const [sort, setSort] = useState<NameSort>("name_asc");
+  const [includeArchived, setIncludeArchived] = useState(false);
   const [viewMode, setViewMode] = useState<"grid" | "map">("grid");
-
-  const handleToggleView = useCallback(() => {
-    setViewMode((prev) => (prev === "grid" ? "map" : "grid"));
-  }, []);
-
-  const handleShopPress = useCallback((shop: Shop) => {
-    router.push(`/(admin)/shops/${shop.id}`);
-  }, []);
-
-  const handlePlaceOrder = useCallback((shop: Shop) => {
-    router.push(`/(admin)/orders/new?shopId=${shop.id}`);
-  }, []);
-
-  const handleShopLongPress = useCallback(
-    (shop: Shop) => {
-      if (!isAdmin) return;
-      Alert.alert("Manage Shop", `Manage "${shop.name}" (${shop.status})`, [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete Shop",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await apiClient(`/api/shops/${shop.id}`, { method: "DELETE" });
-              queryClient.invalidateQueries({ queryKey: ["shops"] });
-            } catch (err) {
-              Alert.alert(
-                "Error",
-                err instanceof Error ? err.message : "Failed to delete",
-              );
-            }
-          },
-        },
-      ]);
+  const { data, isPending, error, refetch, isRefetching } = useShops(
+    {
+      ...pages.position,
+      search,
+      sort,
+      approvalStatus,
+      includeArchived: includeArchived ? "true" : undefined,
     },
-    [isAdmin, queryClient],
+    { enabled: focused, staleTime: 0 },
   );
-
-  const handleRegisterShop = useCallback(() => {
-    router.push("/(admin)/shops/new");
-  }, []);
+  const metrics = useDashboardMetrics();
+  const showResults =
+    data && (data.shops.length > 0 || (online && !error && !isRefetching));
+  const count =
+    online && !metrics.error ? metrics.data?.pendingApprovals : undefined;
+  const refresh = () => {
+    if (!online) return;
+    void refetch();
+    void metrics.refetch();
+  };
+  const openShop = (shop: Shop) => router.push(`/(admin)/shops/${shop.id}`);
+  const actionFor = (shop: Shop) => {
+    if (!shop.archivedAt && shop.approvalStatus === "pending_approval")
+      return {
+        label: "Review shop",
+        accessibilityLabel: `Review ${shop.name}`,
+        highlight: true,
+        onPress: () => router.push(`/shop-approvals/${shop.id}`),
+      };
+    if (isAvailableShop(shop))
+      return {
+        label: "New Order",
+        accessibilityLabel: `New order for ${shop.name}`,
+        onPress: () => openNewOrder(shop.id),
+      };
+    return {
+      label: "View details",
+      accessibilityLabel: `View details for ${shop.name}`,
+      onPress: () => openShop(shop),
+    };
+  };
+  const pageControls = (
+    <PageControls pagination={data?.pagination} pages={pages} />
+  );
+  if (error instanceof ApiError && error.status === 403)
+    return <AccessDenied />;
 
   return (
     <View className="flex-1 bg-canvas">
-      <View className="flex-row items-center justify-between px-4 pt-3 pb-1 border-b border-stone-border bg-surface">
-        <Text variant="heading-sm" color="charcoal">
-          Outlets ({shops?.length ?? 0})
-        </Text>
-        <TouchableOpacity
-          onPress={handleRegisterShop}
-          className="flex-row items-center gap-1.5 bg-midnight px-3.5 py-2 rounded-full shadow-sm active:opacity-90"
-          accessibilityRole="button"
-          accessibilityLabel="Register New Shop"
-        >
-          <Ionicons name="add" size={18} color="#ffffff" />
-          <Text
-            variant="label-medium"
-            className="font-semibold text-xs text-white"
+      <View className="w-full max-w-5xl self-center">
+        <View className="flex-row flex-wrap items-center justify-between px-4 pt-2 gap-2">
+          <Button
+            variant="secondary"
+            className="px-3"
+            onPress={() => router.push("/shop-approvals")}
+          >
+            {count === undefined
+              ? "Pending approvals"
+              : `Pending approvals (${count})`}
+          </Button>
+          <Button
+            className="px-3"
+            accessibilityLabel="Register New Shop"
+            onPress={() => router.push("/(admin)/shops/new")}
           >
             Register Shop
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {isError ? (
-        <ErrorState onRetry={refetch} />
-      ) : (
+          </Button>
+        </View>
         <FilterToolbar
-          data={shops ?? []}
-          searchPlaceholder="Search shops by name, address, owner..."
-          searchKeys={["name", "address", "phone", "ownerName"]}
-          filterOptions={filterOptions}
-          sortOptions={sortOptions}
+          searchPlaceholder="Search by name"
+          search={input}
+          onSearchChange={setInput}
+          searchMaxLength={160}
+          activeFilter={approvalStatus}
+          onFilterChange={(status) => {
+            pages.reset();
+            setApprovalStatus(status);
+          }}
+          filterOptions={approvalFilters}
+          sort={sort}
+          onSortChange={(value) => {
+            pages.reset();
+            setSort(value);
+          }}
+          includeArchived={includeArchived}
+          onIncludeArchivedChange={(include) => {
+            pages.reset();
+            setIncludeArchived(include);
+          }}
         >
-          {(filteredShops) => (
-            <View className="flex-1 relative bg-canvas">
-              <View
-                style={{
-                  flex: 1,
-                  opacity: viewMode === "grid" ? 1 : 0,
-                  zIndex: viewMode === "grid" ? 1 : 0,
-                  pointerEvents: viewMode === "grid" ? "auto" : "none",
-                }}
-              >
-                <ShopGridView
-                  shops={filteredShops}
-                  isLoading={isLoading}
-                  isRefetching={isRefetching}
-                  onRefresh={refetch}
-                  onShopPress={handleShopPress}
-                  onShopLongPress={isAdmin ? handleShopLongPress : undefined}
-                  onPlaceOrder={handlePlaceOrder}
-                />
-              </View>
-              <View
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  opacity: viewMode === "map" ? 1 : 0,
-                  zIndex: viewMode === "map" ? 1 : 0,
-                  pointerEvents: viewMode === "map" ? "auto" : "none",
-                }}
-              >
-                <ShopMapView
-                  shops={filteredShops}
-                  onShopPress={handleShopPress}
-                  onPlaceOrder={handlePlaceOrder}
-                />
-              </View>
-            </View>
+          {shopMaps && !!data?.shops.length && (
+            <ShopViewToggleFAB
+              viewMode={viewMode}
+              onToggle={() =>
+                setViewMode((mode) => (mode === "grid" ? "map" : "grid"))
+              }
+            />
           )}
         </FilterToolbar>
-      )}
-
-      {/* Floating Action Button to toggle between Grid View and Map View */}
-      <ShopViewToggleFAB viewMode={viewMode} onToggle={handleToggleView} />
+        {!online ? (
+          <Text role="alert" className="px-4 mb-2">
+            {data?.shops.length
+              ? "You’re offline. Showing saved shops."
+              : data
+                ? "You’re offline. Reconnect to refresh shops."
+                : "Reconnect to load shops."}
+          </Text>
+        ) : error ? (
+          <View className="px-4 mb-2">
+            <LoadError
+              message={
+                data?.shops.length
+                  ? "Couldn’t refresh shops. Showing saved shops."
+                  : "Failed to load shops. Check your connection and retry."
+              }
+              onRetry={refresh}
+              retrying={isRefetching}
+            />
+          </View>
+        ) : metrics.error ? (
+          <View className="px-4 mb-2">
+            <LoadError
+              message="Couldn’t update the pending approval count."
+              onRetry={metrics.refetch}
+              retrying={metrics.isFetching}
+            />
+          </View>
+        ) : null}
+        {mapsError && (
+          <Text role="alert" className="px-4 mb-2">
+            {mapsError}
+          </Text>
+        )}
+        {showResults && (
+          <Text
+            variant="caption"
+            className="px-4 mb-1"
+            accessibilityLiveRegion="polite"
+          >
+            {data.pagination.totalCount}{" "}
+            {data.pagination.totalCount === 1 ? "shop" : "shops"}
+            {includeArchived && " · Including archived"}
+            {approvalStatus && " · " + approvalLabels[approvalStatus]}
+            {sort === "name_desc" && " · Z–A"}
+            {online && isRefetching && " · Refreshing…"}
+          </Text>
+        )}
+        {!showResults && (!online || error) && (
+          <View className="px-4">{pageControls}</View>
+        )}
+        {online && isRefetching && !showResults && !error && (
+          <Text role="status" className="px-4 pb-2">
+            Refreshing shops…
+          </Text>
+        )}
+      </View>
+      {focused &&
+        (showResults || (online && isPending)) &&
+        (shopMaps && viewMode === "map" && data?.shops.length ? (
+          <shopMaps.ShopMapView
+            key={JSON.stringify([
+              pages.cursor,
+              search,
+              approvalStatus,
+              sort,
+              includeArchived,
+            ])}
+            shops={data.shops}
+            onShopPress={openShop}
+            footer={pageControls}
+          />
+        ) : (
+          <View className="flex-1 w-full max-w-5xl self-center">
+            <ShopGridView
+              key={pages.cursor}
+              columns={columns}
+              wide={contentWidth >= 768}
+              shops={data?.shops ?? []}
+              isLoading={isPending}
+              isRefetching={online && isRefetching}
+              onRefresh={refresh}
+              empty={{
+                title: "No shops found",
+                message: "Try another name or filter, or register a shop.",
+              }}
+              renderShop={(shop) => (
+                <ShopCard
+                  shop={shop}
+                  wide={contentWidth >= 768}
+                  onPress={() => openShop(shop)}
+                  action={actionFor(shop)}
+                />
+              )}
+              footer={pageControls}
+            />
+          </View>
+        ))}
     </View>
   );
 }
