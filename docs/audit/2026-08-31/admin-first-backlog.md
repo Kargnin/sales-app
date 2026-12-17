@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-08 passed CI. ADM-09 covers Team management. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-09 passed CI. ADM-10 covers Visit history and review. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -77,7 +77,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Default Visit Session timeout to 30 minutes, allow whole-minute values from 5 through 30, and apply setting changes only to newly started Sessions.
 - [x] Let Admin force-close with a required reason and notification; retain evidence, release the Shop, send late completion to review, and retain a valid late Order with flagged Visit linkage.
 - [x] Prepare for future sync with stable IDs, revisions, scoped read caching and safe local draft recovery under DEC-042. Require online acknowledgement for all business writes.
-- [x] Capture a trusted Shop coordinate with `High`/`Highest` at 30 m reported accuracy or better and take two precise current Visit readings at least 3 seconds apart. Automatically verify only when each reading is within 50 m, reports 30 m accuracy or better, is no more than 60 seconds old at evidence capture, and their centres are no more than 50 m apart. Send mocked, approximate, stale, inconsistent, missing, untrusted, or otherwise failed evidence to review.
+- [x] Capture a trusted Shop coordinate with `High`/`Highest` at 30 m reported accuracy or better and take two precise current Visit readings at least 3 seconds apart. Verify automatically only on timely completion when the live photo and both readings are 0–60 seconds old at evidence capture, each fix is within 50 m with accuracy of 30 m or better, and their centres are no more than 50 m apart. Send mocked, approximate, stale, inconsistent, missing, untrusted, or otherwise failed evidence to review.
 - [x] Do not assign Shops to Salesmen: retain the registering User as provenance only and let any active Salesman service any approved, non-archived Shop in the same Tenant.
 - [x] Consolidate project instructions and remove stale/superseded documents and legacy workflow metadata as recorded in [documentation staleness](./documentation-staleness.md), including the explicitly confirmed permanent deletion of the ignored Hermes record.
 
@@ -482,7 +482,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-04`, `FND-05`, `FND-07`, `FND-08`
 
-**Status:** Independent local review, affected tests and the Android emulator walkthrough passed. CI pending.
+**Status:** Independent local review, affected tests and the Android emulator walkthrough passed. [Client, Server and Shared CI](https://github.com/Kargnin/sales-app/actions/runs/49975505861) passed.
 
 - [x] Add paginated/searchable member list, detail, status, and invitation state.
 - [x] Show the sole Administrator separately as read-only identity information; make the searchable/filterable manageable list Salesmen-only, with accurate active/inactive grouping.
@@ -490,7 +490,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Add reversible Salesman activate/deactivate/edit controls plus a separately confirmed irreversible permanent-offboarding action. Both revoke access immediately; only permanent offboarding pseudonymizes personal details and it never applies to the sole Admin of an active Tenant.
 - [x] Replace console-only failure paths with inline/toast recovery.
 - [x] Keep direct Salesman creation and invitation as separate allowed paths, but make both enforce server-derived `salesman`, same-Tenant membership, plan limits, and verified provider sign-in; explicitly reject `{ role: 'admin' }` and other privilege overposting.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared CI before merge.
 
 **Demo.** In Team, select **Add Salesman** and **Add directly instead** with a synthetic provider identity. Find the profile under **Pending**, edit its phone number and deactivate it. Reactivate it and verify that first sign-in is still required. Use a different test identity to create an invitation, replace its link, then revoke it and check the seat count. Exercise permanent offboarding only on an expendable emulator profile. See the [server demo](../../../server/README.md#team-demo) and [verification record](./implementation-status.md#adm-09--team-management).
 
@@ -502,14 +502,21 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-03`, `FND-07`, `FND-08`, `ADM-06`
 
-- [ ] Add paginated Visit list with date, Salesman, Shop, verification status, and filters.
-- [ ] Add a tenant-safe Visit-detail API/projection and UI with distance/evidence/notes/order linkage and clear verified/unverified semantics. Native may render the evidence on an embedded map; web presents the coordinates and evidence without one and offers an external Open in Maps action.
-- [ ] Add a review queue showing the trusted Shop reference/source/accuracy, both Visit readings and their consistency, each distance, reported accuracy, fix timestamp and age at capture, evidence-capture/server-receipt times, permission/mock signals, live-camera photo provenance, policy version, notes, and failure reasons; let Admin accept or reject without labelling manual acceptance as GPS-verified.
-- [ ] On Visit acceptance, atomically release only its linked Orders' Visit Review Holds and surface any remaining holds.
-- [ ] On Visit rejection, atomically hand each linked Order from Visit Review Hold to Order Review Hold, preserving history and notifying the relevant Admin/Salesman views.
-- [ ] On automatic acceptance or final Admin approve/reject, record the final resolution time and server-derived one-year evidence `purgeAfter`; keep open review/dispute/legal holds visible to the retention policy without exposing purge controls in ordinary review UI.
-- [ ] Let Admin force-close an active Session with reason/audit/notification and review late completion or Order linkage without reopening the Session.
-- [ ] Correct notification entity links and add authorization tests.
+**Status:** Independent engineering review, 782 local tests and the Android emulator walkthrough passed. CI pending.
+
+- [x] Verify the [capture window](../../../server/src/__tests__/visit-evidence.test.ts), on-time completion with and without an Order, and late completion after expiry or force-close. An active Session cannot be approved or counted as verified.
+- [x] Add paginated Visit list with date, Salesman, Shop, verification status, and filters.
+- [x] Add a tenant-safe Visit-detail API/projection and UI with distance/evidence/notes/order linkage and clear verified/unverified semantics. Native may render the evidence on an embedded map; web presents the coordinates and evidence without one and offers an external Open in Maps action.
+- [x] Add a review queue showing the trusted Shop reference/source/accuracy, both Visit readings and their consistency, each distance, reported accuracy, fix timestamp and age at capture, evidence-capture/server-receipt times, permission/mock signals, live-camera photo provenance, policy version, notes, and failure reasons; let Admin accept or reject without labelling manual acceptance as GPS-verified.
+- [x] On Visit acceptance, atomically release only its linked Orders' Visit Review Holds and surface any remaining holds.
+- [x] On Visit rejection, atomically hand each linked Order from Visit Review Hold to Order Review Hold, preserving history and notifying the relevant Admin/Salesman views.
+- [x] On automatic acceptance or final Admin approve/reject, record the final resolution time and server-derived one-year evidence `purgeAfter`; keep open review/dispute/legal holds visible to the retention policy without exposing purge controls in ordinary review UI.
+- [x] Let Admin force-close an active Session with reason/audit/notification and review late completion or Order linkage without reopening the Session.
+- [x] Correct notification entity links and add authorization tests.
+- [x] Complete independent review, testing and local acceptance.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** Follow the [local API walkthrough](../../../server/README.md#admin-visit-history-and-review) with synthetic Salesman requests to start a qualifying Visit and finish it on time. Confirm automatic verification and its resolution timestamp. Repeat with a missing photo, complete with an Order, and choose **View visit** on the Admin notification or open **Visit history** and **Review queue**. Reject the Visit and verify the Order remains open for its own decision. Force-close a separate Session and submit late work to confirm manual review without reopening it.
 
 **Acceptance:** Admin can trace a Visit to the right Shop, Salesman, evidence, and Order without exposing another tenant's data; final resolution starts the accepted evidence window exactly once and a hold prevents purge without changing the recorded decision.
 
@@ -553,6 +560,8 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Use virtualized lists and render only active expensive views.
 - [ ] Audit keyboard/focus, screen-reader labels, touch targets, contrast, reduced motion, text scaling, validation announcement, and bright-light readability.
 - [ ] Check Android system status icon contrast on the light Order Summary preview.
+- [ ] Measure the in-memory JPEG preview on a representative Android device. A development build warned about base64 conversion in `Response.blob()`.
+- [ ] Show a Back button when **View shop** opens Shop details directly from a Visit on Android. During ADM-10 the first direct opening had no on-screen Back button. Android system Back and the web Back link both returned to Visit details.
 - [ ] Keep **Review order** visible during Android Product search. On the ADM-07 emulator, Back dismisses the keyboard to reveal it.
 - [ ] Keep **Continue** visible while entering a Shop phone number on Android. In the ADM-04 emulator check, pressing Back to dismiss the numeric keyboard revealed the button. After a failed Shops refresh, verify Retry also restores the pending count without another pull.
 - [ ] Integrate PostHog analytics and crash reports using the DEC-040 allowlist. Check outbound analytics and crash payloads for sensitive data, prevent session replay, reset on sign-out and verify reporting outages do not delay or break the app.
@@ -653,7 +662,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Atomically start one active Visit Session per Shop, show the current visitor to other Salesmen, and complete it with an Order or “Finish without Order.”
 - [ ] Apply the server-side Tenant timeout captured for the Session; never trust a client-provided duration or device clock for Session expiry. Separately preserve location `ageAtCaptureMs = evidenceCapturedAt - fixTimestamp`; never redefine it as server receipt/upload delay.
 - [ ] Surface force-close/expiry, retain evidence, and send a late acknowledged completion to Admin review without reopening the Session.
-- [ ] Automatically verify only against a trusted Shop location when both precise readings are within 50 m, report accuracy of 30 m or better, are no more than 60 seconds old at evidence capture, have centres no more than 50 m apart, and the live-camera requirement passes; enforce the policy on the server and implement automatic/manual review outcomes.
+- [ ] Automatically verify only after on-time completion against a trusted Shop location when both precise readings are within 50 m, report accuracy of 30 m or better, are no more than 60 seconds old at evidence capture, have centres no more than 50 m apart, and the live-camera photo is also 0–60 seconds old at evidence capture. Measure these ages before upload. Enforce the policy on the server and distinguish automatic verification from Admin acceptance.
 - [ ] Launch the in-app camera for Visit evidence and reject gallery/file-sourced media at both client and server boundaries.
 - [ ] Permit a no-photo attempt only with a captured permission/failure reason and force `review_required`; never automatically verify it.
 - [ ] Allow up to 30 seconds to obtain qualifying current readings. Send stale/invalid/inconsistent coordinates, approximate permission, mocked readings, an untrusted Shop location, and missing or insufficient evidence to `review_required` rather than rejecting the Visit Attempt.
@@ -721,7 +730,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 **Dependencies:** `SAL-01`–`SAL-08`
 
 - [ ] Test on representative low-end Android hardware in bright outdoor conditions.
-- [ ] Cover precise versus approximate permission; trusted versus geocoded/manual/legacy Shop coordinates; 50 m distance, 30 m reported-accuracy, 60 s age-at-capture, 3 s sampling, and 50 m inter-reading boundaries; mocked/inconsistent readings; camera/media failure; duplicate taps; clock skew; slow upload; Session expiry/force-close; transient network interruption; logout; and overlapping Visit prevention.
+- [ ] Cover precise versus approximate permission; trusted versus geocoded/manual/legacy Shop coordinates; 50 m distance, 30 m reported-accuracy, 60 s age at capture for both readings and the photo, 3 s sampling, and 50 m inter-reading boundaries; mocked/inconsistent readings; camera/media failure; duplicate taps; clock skew; slow upload; Session expiry/force-close; transient network interruption; logout; and overlapping Visit prevention.
 - [ ] Verify on Android that an acknowledged Order's Creator can repeatedly share/copy its environment-correct link, another Salesman cannot, and opening or not sharing the link has no effect on validity or the cancellation clock.
 - [ ] Check optional Documenso signing, creator-only access, warm list/detail performance, logout cache cleanup and that no Retailer, Visit, signing or location data reaches PostHog.
 - [ ] Run cross-role flow: Salesman registers Shop → Admin approves → Salesman checks in/places Order → Admin processes → Salesman receives status.
@@ -894,6 +903,7 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 - [ ] Configure each environment's web and native callbacks. Verify the Google provider and web OAuth client, Apple Services ID, signing credentials and HTTPS return URL. Keep hosted direct reads denied until provider proof. Verify protected hosted Firebase grant, read and revocation behavior before release.
 - [ ] Test Google and Apple sign-in through Better Auth in release builds, supported Admin web callbacks, verified provider recovery, invitations, sign-out and immediate revocation for server and Firebase SDK reads. Verify correct production links.
 - [ ] Verify optional Documenso signing with controlled test data. Exercise successful, duplicate and declined requests, provider outage and erasure. Inspect actual PostHog events and a controlled symbolicated crash report for redaction. Confirm private links and business data never leave through diagnostics.
+- [ ] Review with the owner how to retain evidence from expired or force-closed Sessions with no completion. DEC-009 and DEC-036 give these attempts no final resolution deadline.
 - [ ] Approve the handling of free-text Visit notes at purge, assign restricted operators and a legal decision maker, and verify applicable retention categories, basis, scope and fixed end dates. Confirm provider identity cleanup and private seal access and expiry against the [erasure inventory](../../../server/retention-erasure.md).
 - [ ] Approve, configure and verify [bounded backup and recovery limits](../../../server/README.md#proposed-production-recovery-limits). Deploy and verify the three single-field collection group indexes on `tenantId` for `payments`, `corrections` and `refunds`. Verify job monitoring. Drill isolated hosted restore with the current receipts, jobs and seals. Reconcile holds and revoke stale access before reopening. Verify sealed records remain excluded.
 - [ ] Prepare signed Play Store and App Store builds, app identifiers, provider redirects, permissions, privacy disclosures, account closure paths and device smoke tests. Record which builds were installed and verified. Keep store submission, review, approval and availability separate from build readiness.
@@ -903,4 +913,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-10` after local acceptance and push of `ADM-09`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-11` after local acceptance and push of `ADM-10`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.

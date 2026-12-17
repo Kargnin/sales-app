@@ -8,7 +8,7 @@ import {
   registerAdmin,
   registerSalesman,
   createShop,
-  missingPhoto,
+  missingEvidence,
   createProduct,
   createOrder,
   orderBody,
@@ -95,7 +95,7 @@ describe('Notification delivery and read state', () => {
     expect(await list(admin)).toEqual(before);
   });
 
-  it('sends the Admin a Visit review notice', async () => {
+  it('links the Admin’s check-in notice to the new Visit', async () => {
     const shop = await createShop(admin);
     const { body: visit } = await request(app)
       .post('/api/visits')
@@ -103,7 +103,7 @@ describe('Notification delivery and read state', () => {
       .send({
         submissionId: randomUUID(),
         shopId: shop.id,
-        photo: missingPhoto,
+        ...missingEvidence,
       })
       .expect(201);
     const notice = (await list(admin)).find(

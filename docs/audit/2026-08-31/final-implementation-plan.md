@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. ADM-08 passed [CI at `2928a54`](https://github.com/Kargnin/sales-app/actions/runs/49973193885). Start ADM-10 after local acceptance and push of [ADM-09](./admin-first-backlog.md#adm-09--complete-team-management). Client, Server and Shared CI must pass before merge.
+Updated 17 December 2026. ADM-09 passed [CI at `d843f2c`](https://github.com/Kargnin/sales-app/actions/runs/49975505861). Start ADM-11 after local acceptance and push of [ADM-10](./admin-first-backlog.md#adm-10--build-admin-visit-history-and-review). Client, Server and Shared CI must pass before merge.
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 

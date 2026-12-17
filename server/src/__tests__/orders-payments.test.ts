@@ -10,11 +10,13 @@ import {
   createShop,
   createOrder,
   orderBody,
-  missingPhoto,
+  missingEvidence,
   publicTokenFrom,
   type Actor,
 } from './helpers/fixtures.js';
 import { app } from './helpers/http.js';
+import { prepareTrustedVisit } from './helpers/visit-evidence.js';
+import { visitEvidencePurgeAfter } from '../services/visit-photo.service.js';
 import { products, shops, tenantRef } from '../db/schema.js';
 import { orders } from '../services/order.service.js';
 import { correctPayment } from '../services/order-finance.service.js';
@@ -563,7 +565,7 @@ describe('Order persistence, Retailer access and payments', () => {
       const { body } = await request(app)
         .post('/api/visits')
         .set('Cookie', who.cookie)
-        .send({ submissionId: randomUUID(), shopId, photo: missingPhoto })
+        .send({ submissionId: randomUUID(), shopId, ...missingEvidence })
         .expect(201);
       return tenantRef(who.tenantId).collection('visits').doc(body.id);
     };
@@ -617,20 +619,32 @@ describe('Order persistence, Retailer access and payments', () => {
       );
     });
 
-    it.each(['auto_verified', 'admin_accepted'])(
-      'applies no Visit hold for an %s Visit',
-      async (reviewStatus) => {
-        const shop = await createShop(admin);
-        const visit = await start(shop.id);
-        await visit.update({ reviewStatus });
-        const { body } = await submit({
-          ...orderBody(shop.id, productId),
-          intakeMethod: 'in_person',
-          visitId: visit.id,
-        }).expect(201);
-        expect(body).toMatchObject({ visitId: visit.id, activeHolds: [] });
-      },
-    );
+    it('automatically verifies an on-time Visit at Order submission and starts retention exactly once', async () => {
+      const { shop, start, upload } = await prepareTrustedVisit(
+        admin,
+        salesman,
+      );
+      await upload().expect(200);
+      const { body: visit } = await start().expect(201);
+      const input = {
+        ...orderBody(shop.id, productId),
+        intakeMethod: 'in_person',
+        visitId: visit.id,
+      };
+      const { body } = await submit(input).expect(201);
+      expect(body).toMatchObject({ visitId: visit.id, activeHolds: [] });
+      await submit(input).expect(201, body);
+      const saved = await tenantRef(admin.tenantId)
+        .collection('visits')
+        .doc(visit.id)
+        .get();
+      expect(saved.data()).toMatchObject({
+        sessionStatus: 'completed',
+        reviewStatus: 'auto_verified',
+        resolvedAt: body.createdAt,
+        purgeAfter: visitEvidencePurgeAfter(body.createdAt),
+      });
+    });
 
     it('retains a late Order for review without reopening the Session or releasing its successor', async () => {
       const shop = await createShop(admin);

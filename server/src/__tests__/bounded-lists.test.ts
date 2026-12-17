@@ -13,7 +13,7 @@ import {
   createOrder,
   createProduct,
   createShop,
-  missingPhoto,
+  missingEvidence,
   orderBody,
   publicTokenFrom,
   registerAdmin,
@@ -209,7 +209,7 @@ describe('Scoped list boundaries', () => {
     const { body: visit } = await post(salesman, 'visits', {
       submissionId: randomUUID(),
       shopId: shop.id,
-      photo: missingPhoto,
+      ...missingEvidence,
     }).expect(201);
     const filters = {
       reviewStatus: 'review_required',

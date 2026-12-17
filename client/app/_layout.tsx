@@ -91,6 +91,7 @@ function SessionNavigator() {
           <Stack.Protected guard={status === "signedIn" && !!user}>
             <Stack.Screen name="(admin)" />
             <Stack.Screen name="shop-approvals" />
+            <Stack.Screen name="visits" />
             <Stack.Screen
               name="notifications"
               options={{ title: "Notifications" }}

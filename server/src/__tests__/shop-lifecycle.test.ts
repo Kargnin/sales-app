@@ -9,7 +9,7 @@ import {
   createOrder,
   createProduct,
   createShop,
-  missingPhoto,
+  missingEvidence,
   registerAdmin,
   registerSalesman,
   session,
@@ -187,7 +187,7 @@ describe('Shop lifecycle', () => {
     const { body: visit } = await request(app)
       .post('/api/visits')
       .set('Cookie', registrant.cookie)
-      .send({ submissionId: randomUUID(), shopId: id, photo: missingPhoto })
+      .send({ submissionId: randomUUID(), shopId: id, ...missingEvidence })
       .expect(201);
     const { body: replacement } = await request(app)
       .patch(path(id))
@@ -396,7 +396,7 @@ describe('Shop lifecycle', () => {
     const { body: visit } = await request(app)
       .post('/api/visits')
       .set('Cookie', teammate.cookie)
-      .send({ submissionId: randomUUID(), shopId: id, photo: missingPhoto })
+      .send({ submissionId: randomUUID(), shopId: id, ...missingEvidence })
       .expect(201);
     const visitRef = tenantRef(admin.tenantId)
       .collection('visits')

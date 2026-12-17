@@ -1,0 +1,454 @@
+import "react-native-reanimated";
+import { Linking } from "react-native";
+import { act, screen, userEvent, waitFor } from "@testing-library/react-native";
+import { onlineManager } from "@tanstack/react-query";
+import { renderRouter } from "expo-router/testing-library";
+import type { AdminVisitDetail, Notification } from "@sales-app/shared";
+import { queryClient } from "../../lib/queryClient";
+import { shopAdmin, store } from "../../test/shop-fixtures";
+import { orderDetail } from "../../test/order-detail";
+import {
+  visitDetail,
+  visitRow,
+  visitOrder,
+  visitTeam,
+} from "../../test/visit-detail";
+
+jest.mock("expo-network", () => ({
+  addNetworkStateListener: () => ({ remove: jest.fn() }),
+}));
+jest.unmock("expo-router");
+jest.unmock("react-native-safe-area-context");
+jest.mock("../../../global.css", () => ({}));
+jest.mock("../../lib/constants", () => ({ API_BASE_URL: "https://api.test" }));
+
+const { id, salesmanId } = visitDetail;
+const path = "/visits/" + id;
+const endpoint = "/api" + path;
+const originalFetch = globalThis.fetch;
+const session = jest.fn(),
+  list = jest.fn(),
+  detail = jest.fn(),
+  photo = jest.fn(),
+  command = jest.fn();
+const reply = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status });
+const user = userEvent.setup();
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const press = async (name: string | RegExp) =>
+  user.press(await screen.findByRole("button", { name, disabled: false }));
+const { pagination } = visitTeam;
+const resolvedAt = "2026-12-16T06:10:00.000Z";
+const notices: Notification[] = [
+  {
+    id: store.id,
+    type: "visit_status",
+    destination: "visit_review",
+    relatedEntityId: id,
+    title: "Visit ready",
+    message: "Review now.",
+    isRead: false,
+    createdAt: visitOrder.createdAt,
+  },
+  {
+    id: visitOrder.id,
+    type: "visit_status",
+    destination: "visit_detail",
+    relatedEntityId: id,
+    title: "Closed",
+    message: "Session closed.",
+    isRead: true,
+    createdAt: visitOrder.createdAt,
+  },
+];
+
+let visit: AdminVisitDetail;
+beforeEach(() => {
+  visit = visitDetail;
+  session.mockReturnValue(shopAdmin);
+  list.mockImplementation(() => reply({ visits: [visitRow], pagination }));
+  detail.mockImplementation(() => reply(visit));
+  globalThis.fetch = jest.fn(
+    async (input: RequestInfo | URL, config?: RequestInit) => {
+      const { pathname, searchParams } = new URL(String(input));
+      if (pathname === "/api/users/me") return reply(session());
+      if (pathname === "/api/users") return reply(visitTeam);
+      if (pathname === "/api/notifications")
+        return reply({
+          notifications: notices,
+          pagination,
+          readThrough: "x".repeat(64),
+          unreadCount: 1,
+        });
+      if (pathname === "/api/notifications/unread-count")
+        return reply({ unreadCount: 1 });
+      if (pathname === "/api/visits")
+        return list(Object.fromEntries(searchParams));
+      if (pathname === endpoint) return detail();
+      if (pathname === endpoint + "/photo") return photo(config);
+      if (config?.method === "POST")
+        return command(pathname, JSON.parse(String(config.body)));
+      if (pathname === "/api/orders/" + visitOrder.id) {
+        const {
+          startedAt,
+          reviewStatus,
+          hadLivePhoto,
+          missingPhotoReason,
+          failureReasons,
+        } = visit;
+        return reply({
+          ...orderDetail,
+          ...visitOrder,
+          creatorName: visit.salesmanName,
+          creatorRole: "salesman",
+          allowedActions: ["cancel"],
+          visit: {
+            startedAt,
+            reviewStatus,
+            hadLivePhoto,
+            missingPhotoReason,
+            failureReasons,
+          },
+        });
+      }
+      throw new Error("Unknown request");
+    },
+  );
+});
+afterEach(() => {
+  queryClient.clear();
+  onlineManager.setOnline(true);
+  globalThis.fetch = originalFetch;
+  jest.restoreAllMocks();
+  [session, list, detail, photo, command].forEach((mock) => mock.mockReset());
+});
+const open = (initialUrl = path) => renderRouter("./app", { initialUrl });
+
+it.each(["/visits", path])(
+  "denies Salesman navigation to %s before loading data",
+  async (route) => {
+    session.mockReturnValue({ ...shopAdmin, role: "salesman" });
+    await open(route);
+    expect(
+      await screen.findByRole("heading", { name: "Access denied" }),
+    ).toBeVisible();
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("filters the server queue by local day, Shop prefix and Salesman, then resets the cursor on verification change", async () => {
+  const cursor = "c".repeat(64);
+  list.mockImplementation(({ cursor: next }) =>
+    reply({
+      visits: [visitRow],
+      pagination: {
+        ...pagination,
+        totalPages: 2,
+        totalCount: 11,
+        currentPage: next ? 2 : 1,
+        nextCursor: next ? null : cursor,
+      },
+    }),
+  );
+  await open("/visits");
+  await press("Review queue");
+  await press("Today");
+  await press("Filter visits");
+  await press(/Ravi · ravi/);
+  await press("Apply filters");
+  await user.paste(screen.getByLabelText("Search by shop name"), " Shree ");
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  const filters = {
+    limit: "10",
+    search: "Shree",
+    salesmanId,
+    from: start.toISOString(),
+    until: end.toISOString(),
+  };
+  await waitFor(() =>
+    expect(list).toHaveBeenLastCalledWith({
+      ...filters,
+      page: "1",
+      queue: "review",
+    }),
+  );
+  await press("Next");
+  expect(await screen.findByText("Page 2 of 2")).toBeVisible();
+  expect(list).toHaveBeenLastCalledWith({
+    ...filters,
+    cursor,
+    queue: "review",
+  });
+  await press(/View visit at Shree/);
+  await screen.findByText("Spoke to the manager.");
+  await press("Back");
+  expect(await screen.findByText("Page 2 of 2")).toBeVisible();
+  await press("Filter visits");
+  await press("Accepted by Admin");
+  await press("Apply filters");
+  expect(list).toHaveBeenLastCalledWith({
+    ...filters,
+    page: "1",
+    reviewStatus: "admin_accepted",
+  });
+});
+
+it("keeps stale rows visible on refresh error, then shows an empty queue after retry", async () => {
+  await open("/visits");
+  await press("Review queue");
+  list.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(
+    reply({
+      visits: [],
+      pagination: { ...pagination, totalPages: 0, totalCount: 0 },
+    }),
+  );
+  await press("Refresh");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/saved visits/);
+  expect(button(/View visit at/)).toBeVisible();
+  await press("Retry");
+  expect(await screen.findByText("No visits awaiting review")).toBeVisible();
+});
+
+it("opens only the Admin notification intent and links the exact reference, both readings and the Order", async () => {
+  const maps = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  await open("/notifications");
+  await press("View visit");
+  expect(await screen.findByText("Manual pin · Revision 2")).toBeVisible();
+  for (const value of [
+    "Readings 11.12 m apart · 3.5 s between fixes",
+    "Distance to shop · 1.56 m",
+    "Distance to shop · 12.68 m",
+    "Age at capture · 5 s",
+    "Age at capture · 1.5 s",
+    "Approximate permission",
+    "Precise permission",
+    "Visit review hold",
+    "Cancellation request hold",
+  ])
+    expect(screen.getByText(value)).toBeVisible();
+  await press("Open reading 2 in Maps");
+  expect(maps).toHaveBeenCalledWith(
+    "https://www.google.com/maps/search/?api=1&query=19.119811,72.84642",
+  );
+  expect(photo).not.toHaveBeenCalled();
+  await press("View order");
+  expect(await screen.findByText("Created by Ravi (Salesman)")).toBeVisible();
+  await press("View visit");
+  expect(await screen.findByText("Spoke to the manager.")).toBeVisible();
+});
+
+it("requests private photo bytes only on demand and drops evidence after a denied refresh", async () => {
+  photo.mockResolvedValueOnce(reply({ error: "Unavailable" }, 404));
+  await open();
+  await press("View photo");
+  expect(photo).toHaveBeenCalledWith(
+    expect.objectContaining({
+      credentials: "omit",
+      headers: expect.objectContaining({
+        "X-Expected-User": shopAdmin.id,
+        Cookie: expect.any(String),
+      }),
+    }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/load the photo/);
+  detail.mockResolvedValueOnce(reply({ error: "Forbidden" }, 403));
+  await press("Refresh");
+  expect(await screen.findByText("This visit is unavailable.")).toBeVisible();
+  expect(screen.queryByText("Spoke to the manager.")).not.toBeOnTheScreen();
+  expect(
+    queryClient.getQueryData([shopAdmin.tenantId, shopAdmin.id, "visits", id]),
+  ).toBeUndefined();
+});
+
+it.each(["accept", "reject"] as const)(
+  "requires an acknowledged %s decision, keeps the other hold, and never calls manual review GPS verification",
+  async (decision) => {
+    const accept = decision === "accept";
+    const reviewStatus = accept ? "admin_accepted" : "admin_rejected";
+    const confirm = accept ? "Confirm acceptance" : "Confirm rejection";
+    const reason = "Checked against records";
+    let finish!: (r: Response) => void;
+    command.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await open();
+    await press(accept ? "Accept visit" : "Reject visit");
+    expect(button(confirm)).toBeDisabled();
+    await user.paste(screen.getByLabelText("Reason"), "  " + reason + " ");
+    await act(() => onlineManager.setOnline(false));
+    expect(button(confirm)).toBeDisabled();
+    await act(() => onlineManager.setOnline(true));
+    expect(command).not.toHaveBeenCalled();
+    await press(confirm);
+    expect(command).toHaveBeenCalledWith(endpoint + "/review", {
+      decision,
+      reason,
+      submissionId: expect.any(String),
+    });
+    expect(button(confirm)).toBeDisabled();
+    expect(screen.queryByRole("status")).not.toBeOnTheScreen();
+    const order: typeof visitOrder = {
+      ...visitOrder,
+      activeHolds: accept ? ["cancellation"] : ["order_review", "cancellation"],
+    };
+    visit = {
+      ...visit,
+      order,
+      reviewStatus,
+      canReview: false,
+      resolvedAt,
+      reviewReason: reason,
+      reviewedByUserId: shopAdmin.id,
+    };
+    await act(() =>
+      finish(reply({ visitId: id, reviewStatus, resolvedAt, orders: [order] })),
+    );
+    expect(
+      await screen.findByText("Decision reason · " + reason),
+    ).toBeVisible();
+    expect(screen.getByText("Cancellation request hold")).toBeVisible();
+    expect(screen.queryByText("Visit review hold")).not.toBeOnTheScreen();
+    if (!accept) expect(screen.getByText("Order review hold")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Accept visit" }),
+    ).not.toBeOnTheScreen();
+    expect(screen.queryByText(/GPS verified/)).not.toBeOnTheScreen();
+  },
+);
+
+it("preserves an unacknowledged force-close reason on retry and shows a late submission separately", async () => {
+  visit = {
+    ...visit,
+    order: null,
+    sessionStatus: "active",
+    endedAt: null,
+    canForceClose: true,
+    canReview: false,
+  };
+  const reason = "Salesman called";
+  command
+    .mockRejectedValueOnce(new Error("Connection lost"))
+    .mockImplementationOnce(() => {
+      visit = {
+        ...visit,
+        sessionStatus: "force_closed",
+        canForceClose: false,
+        endedAt: visitOrder.createdAt,
+        forceCloseReason: reason,
+        forceClosedByUserId: shopAdmin.id,
+      };
+      return reply({ visitId: id, endedAt: visit.endedAt });
+    });
+  await open();
+  await press("Force-close session");
+  expect(button("Confirm force-close")).toBeDisabled();
+  await user.paste(screen.getByLabelText("Reason"), reason);
+  await press("Confirm force-close");
+  expect(await screen.findByText(/Couldn’t confirm the result/)).toBeVisible();
+  expect(screen.getByLabelText("Reason")).toHaveDisplayValue(reason);
+  await press("Confirm force-close");
+  expect(command.mock.calls[1]).toEqual(command.mock.calls[0]);
+  expect(command).toHaveBeenCalledWith(endpoint + "/force-close", {
+    reason,
+    submissionId: expect.any(String),
+  });
+  expect(
+    await screen.findByText("Force-closed by Admin · " + reason),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Accept visit" }),
+  ).not.toBeOnTheScreen();
+  visit = {
+    ...visit,
+    canReview: true,
+    lateCompletedAt: resolvedAt,
+    order: visitOrder,
+    failureReasons: ["late_completion", "invalid_capture_time"],
+  };
+  await press("Refresh");
+  expect(
+    await screen.findByText(/Late submission.*session stayed closed/),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Photo or evidence time outside the capture window"),
+  ).toBeVisible();
+  expect(button("Accept visit")).toBeEnabled();
+  expect(
+    screen.queryByRole("button", { name: "Force-close session" }),
+  ).not.toBeOnTheScreen();
+});
+
+it("removes stale actions after a conflicting decision and hides purged evidence", async () => {
+  command.mockImplementation(() => {
+    visit = {
+      ...visit,
+      canReview: false,
+      reviewStatus: "admin_rejected",
+      resolvedAt,
+      evidencePurgedAt: resolvedAt,
+      photoAvailable: false,
+      notes: null,
+      evidence: null,
+      reference: null,
+    };
+    return reply({ error: "Already reviewed" }, 409);
+  });
+  await open();
+  await press("Reject visit");
+  await user.paste(screen.getByLabelText("Reason"), "Incorrect location");
+  await press("Confirm rejection");
+  expect(
+    await screen.findByText(/This visit or its order changed/),
+  ).toBeVisible();
+  expect(
+    await screen.findByText(/Photo and GPS evidence removed/),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", {
+      name: /View photo|Accept visit|Reject visit/,
+    }),
+  ).not.toBeOnTheScreen();
+  expect(screen.queryByText("GPS reading 1")).not.toBeOnTheScreen();
+});
+
+it("keeps a cancelled Order closed and uses the acknowledged hold state if refresh fails", async () => {
+  const order = {
+    ...visitOrder,
+    cancelledAt: resolvedAt,
+    activeHolds: ["visit_review"] as typeof visitOrder.activeHolds,
+  };
+  visit = { ...visit, order };
+  await open();
+  await press("Reject visit");
+  expect(
+    screen.getByText("The linked order will stay cancelled."),
+  ).toBeVisible();
+  await user.paste(screen.getByLabelText("Reason"), "Confirmed wrong shop");
+  detail.mockRejectedValueOnce(new Error("Offline"));
+  command.mockResolvedValueOnce(
+    reply({
+      visitId: id,
+      reviewStatus: "admin_rejected",
+      resolvedAt,
+      orders: [{ ...order, activeHolds: [] }],
+    }),
+  );
+  await press("Confirm rejection");
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "Visit rejected by Admin.",
+  );
+  expect(
+    await screen.findByText("Couldn’t load the latest visit details."),
+  ).toBeVisible();
+  expect(screen.getByText("Cancelled")).toBeVisible();
+  expect(screen.getByText("No active holds")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Reject visit" }),
+  ).not.toBeOnTheScreen();
+  expect(screen.queryByText("Visit review hold")).not.toBeOnTheScreen();
+});

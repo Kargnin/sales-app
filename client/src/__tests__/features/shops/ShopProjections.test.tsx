@@ -5,6 +5,7 @@ import ShopDetailScreen from "../../../../app/(admin)/shops/[id]";
 import { RecentVisitsList } from "../../../features/dashboard/recent-visits-list";
 import RegisterNewShopScreen from "../../../../app/(admin)/shops/new";
 import { useAuthStore } from "../../../stores/authStore";
+import { visitRow } from "../../../test/visit-detail";
 import { store, bakery, shopAdmin } from "../../../test/shop-fixtures";
 
 jest.mock("../../../lib/constants", () => ({
@@ -108,27 +109,14 @@ it("displays coordinates, Open in Maps and manual entry on web without a picker 
 
 it("rejects invalid visit lists and shows session and review separately after retry", async () => {
   const user = userEvent.setup();
-  const visits = [
-    {
-      id: "57107d84-18a1-4b56-8439-e36a4981e1fd",
-      tenantId: store.tenantId,
-      shopId: store.id,
-      shopName: store.name,
-      salesmanId: "e9d3ddeb-9406-44cf-adc1-275fd58c74ae",
-      startedAt: "2026-12-05T00:00:00Z",
-      expiresAt: "2026-12-05T00:30:00Z",
-      sessionStatus: "expired",
-      reviewStatus: "review_required",
-      notes: null,
-    },
-  ];
+  const visits = [{ ...visitRow, sessionStatus: "expired" }];
   fetchMock
     .mockResolvedValueOnce(response({ visits: [{}], pagination }))
     .mockResolvedValueOnce(response({ visits, pagination }));
   const client = await renderScreen(<RecentVisitsList />);
   expect(await screen.findByText("Invalid server response.")).toBeOnTheScreen();
   await user.press(screen.getByRole("button", { name: "Retry" }));
-  expect(await screen.findByText("Expired")).toBeOnTheScreen();
+  expect(await screen.findByText(/Expired/)).toBeOnTheScreen();
   expect(screen.getByText(/Needs review/)).toBeOnTheScreen();
   expect(screen.queryByText("Completed")).not.toBeOnTheScreen();
   expect(
@@ -340,4 +328,30 @@ it("orders all pages on the server and starts again when archived records are in
   expect(fetchMock.mock.calls[3][0]).toContain(
     "page=1&limit=10&sort=name_desc&includeArchived=true",
   );
+});
+
+it("distinguishes pending completion from GPS verification and hides revoked dashboard data", async () => {
+  const visits = [
+    {
+      ...visitRow,
+      sessionStatus: "active",
+      reviewStatus: "pending_completion",
+      canReview: false,
+    },
+  ];
+  fetchMock
+    .mockResolvedValueOnce(response({ visits, pagination }))
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+    );
+  const client = await renderScreen(<RecentVisitsList />);
+  expect(await screen.findByText("Pending completion")).toBeVisible();
+  expect(screen.queryByText("GPS verified")).not.toBeOnTheScreen();
+  await client.invalidateQueries({
+    queryKey: [shopAdmin.tenantId, shopAdmin.id, "visits"],
+  });
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Access to visits denied/,
+  );
+  expect(screen.queryByText(store.name)).not.toBeOnTheScreen();
 });

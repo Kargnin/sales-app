@@ -14,7 +14,6 @@ import {
   isAvailableShop,
   type AuthPayload,
   type UploadedVisitPhoto,
-  type Visit,
   type VisitPhotoUpload,
 } from '@sales-app/shared';
 import { db } from '../db/connection.js';
@@ -143,7 +142,11 @@ export async function attachVisitPhoto(
   });
 }
 
-async function linkedPhoto(tx: Transaction, tenantId: string, visitId: string) {
+export async function linkedPhoto(
+  tx: Transaction,
+  tenantId: string,
+  visitId: string,
+) {
   const visitRef = tenantRef(tenantId)
     .collection('visits')
     .doc(entityId(visitId));
@@ -267,7 +270,7 @@ export async function updateVisitRetention(
   tenantId: string,
   visitId: string,
   change:
-    | { reviewStatus: Visit['reviewStatus'] }
+    | { reviewStatus: 'admin_accepted' | 'admin_rejected' }
     | { legalHold: boolean }
     | { disputeOpen: boolean },
   now = new Date().toISOString(),
@@ -297,19 +300,28 @@ export async function updateVisitRetention(
   if ('legalHold' in change) tx.update(ref, { legalHold: change.legalHold });
   else if ('disputeOpen' in change)
     tx.update(ref, { disputeOpen: change.disputeOpen });
-  else if (change.reviewStatus === 'review_required')
-    tx.update(ref, { reviewStatus: change.reviewStatus });
   else {
-    if (visit.reviewStatus !== 'review_required')
+    if (visit.reviewStatus !== 'review_required' || visit.resolvedAt)
       throw new CommandError(409, 'Visit review already resolved');
-    const purgeAfter = visitEvidencePurgeAfter(now);
     tx.update(ref, {
       reviewStatus: change.reviewStatus,
-      resolvedAt: now,
-      purgeAfter,
+      readyForReview: false,
+      ...scheduleVisitPurge(tx, tenantId, visitId, now),
     });
-    scheduleRetention(tx, { kind: 'visit', tenantId, id: visitId }, purgeAfter);
   }
+}
+
+// An on-time automatic completion and a final review use the same clock.
+// Call only after checking the unresolved Visit in the command transaction.
+export function scheduleVisitPurge(
+  tx: Transaction,
+  tenantId: string,
+  visitId: string,
+  resolvedAt: string,
+) {
+  const purgeAfter = visitEvidencePurgeAfter(resolvedAt);
+  scheduleRetention(tx, { kind: 'visit', tenantId, id: visitId }, purgeAfter);
+  return { resolvedAt, purgeAfter };
 }
 
 // Preserve operational Visit fields and the review outcome explicitly. Never
@@ -320,12 +332,17 @@ const visitSummary = visitSchema
     reviewedByUserId: entityIdSchema.optional(),
     orderId: entityIdSchema.optional(),
     reviewReason: z.string().nullable().optional(),
-    policyVersion: versionSchema.optional(),
+    policyVersion: versionSchema,
+    forceClosedByUserId: entityIdSchema.optional(),
+    forceCloseReason: z.string().optional(),
+    lateCompletedAt: isoDateSchema.nullable().optional(),
   })
   .strip()
   .transform((visit) => ({
     ...visit,
     notes: null,
+    shopNameKey: visit.shopName.toLowerCase(),
+    readyForReview: false,
     photoId: null,
     disputeOpen: false,
     legalHold: false,

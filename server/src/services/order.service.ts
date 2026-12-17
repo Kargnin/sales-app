@@ -34,6 +34,7 @@ import { checkActor, entityId, tenantRef, type Tenant } from '../db/schema.js';
 import { notificationRecipients, notifyUser } from './notification.service.js';
 import { memberNames } from './membership.service.js';
 import { updateVisitRetention } from './visit-photo.service.js';
+import { recordVisitEvent } from './visit-events.js';
 import {
   allowedOrderActions,
   advanceStage,
@@ -215,7 +216,11 @@ export function checkVersion(order: StoredOrder, expectedVersion: number) {
     throw new CommandError(409, 'Order changed. Refresh and try again.');
 }
 
-async function loadOrder(tx: Transaction, tenantId: string, orderId: string) {
+export async function loadOrder(
+  tx: Transaction,
+  tenantId: string,
+  orderId: string,
+) {
   const ref = orders(tenantId).doc(entityId(orderId));
   const order = (await tx.get(ref)).data();
   if (order?.tenantId !== tenantId || order.id !== ref.id)
@@ -523,7 +528,7 @@ const notices = {
   cancellation_approved: 'Cancellation approved',
   cancellation_rejected: 'Cancellation rejected',
   visit_accepted: 'Visit review hold released',
-  visit_rejected: 'Visit rejected',
+  visit_rejected: 'Order linked to a rejected Visit',
   order_released: 'Order review hold released',
 } satisfies Record<LifecycleEvent, string>;
 
@@ -767,7 +772,7 @@ export function reviewVisit(
       if (
         visit.sessionStatus === 'active' ||
         visit.reviewStatus !== 'review_required' ||
-        (visit.sessionStatus !== 'completed' && !visit.orderId)
+        (visit.sessionStatus !== 'completed' && !visit.lateCompletedAt)
       )
         throw new CommandError(409, 'Visit is not ready for review');
       if (!input.reason.trim())
@@ -804,6 +809,24 @@ export function reviewVisit(
       tx.update(ref, {
         reviewedByUserId: actor.sub,
         reviewReason: input.reason.trim(),
+      });
+
+      recordVisitEvent(
+        tx,
+        actor,
+        visitId,
+        reviewStatus,
+        resolvedAt,
+        input.reason,
+      );
+      notifyUser(tx, recipients, visit.salesmanId, {
+        type: 'visit_status',
+        relatedEntityId: visitId,
+        title: accepted ? 'Visit accepted by Admin' : 'Visit rejected by Admin',
+        message:
+          visit.shopName +
+          ' · ' +
+          (accepted ? 'Visit accepted.' : 'Visit rejected.'),
       });
 
       const changed: OrderListItem[] = [];

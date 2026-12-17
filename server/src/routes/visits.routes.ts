@@ -1,40 +1,38 @@
-import { randomUUID } from 'node:crypto';
 import { raw, Router } from 'express';
 import {
   hasPermission,
-  isAvailableShop,
+  submissionSchema,
+  visitForceCloseCommandSchema,
   createVisitCommandSchema,
   MAX_VISIT_PHOTO_BYTES,
   uploadedVisitPhotoSchema,
   visitPhotoUploadSchema,
   visitQuerySchema,
   visitListSchema,
-  visitSchema,
   visitReviewCommandSchema,
-  type CreateVisitInput,
-  type Visit,
 } from '@sales-app/shared';
-import { runCommand } from '../db/commands.js';
 import { CommandError } from '../db/errors.js';
-import { entityId, shops, tenantRef } from '../db/schema.js';
+import { checkActor, entityId, tenantRef } from '../db/schema.js';
 import {
   authenticate,
   authorize,
   parseQuery,
   validate,
 } from '../middleware/index.js';
+import { memberNames } from '../services/membership.service.js';
+import { adminVisitDetail } from '../services/visit-detail.service.js';
 import {
-  notificationRecipients,
-  notifyUser,
-} from '../services/notification.service.js';
+  startVisit,
+  forceCloseVisit,
+  finishVisit,
+} from '../services/visit-session.service.js';
 import {
-  attachVisitPhoto,
   cancelVisitPhotoUpload,
   readVisitPhoto,
   uploadVisitPhoto,
 } from '../services/visit-photo.service.js';
 import { reviewVisit } from '../services/order.service.js';
-import { inDateRange, readList } from './paging.js';
+import { inDateRange, readList, searchPrefix } from './paging.js';
 
 const router = Router();
 router.use(authenticate);
@@ -80,21 +78,44 @@ router.get('/', authorize('visits:read'), async (req, res) => {
     filters,
   );
   const readAll = hasPermission(role, 'visits:read-all');
+  if (!readAll && filters.queue)
+    throw new CommandError(403, 'Only the Admin may review Visits');
   if (!readAll && filters.salesmanId && filters.salesmanId !== sub)
     throw new CommandError(403, 'Cannot read another Salesman’s visits');
   const salesmanId = readAll ? filters.salesmanId : sub;
   if (salesmanId) query = query.where('salesmanId', '==', salesmanId);
-  if (filters.reviewStatus)
+  if (filters.queue) query = query.where('readyForReview', '==', true);
+  else if (filters.reviewStatus)
     query = query.where('reviewStatus', '==', filters.reviewStatus);
   if (filters.shopId) query = query.where('shopId', '==', filters.shopId);
-  if (filters.shopName) query = query.where('shopName', '==', filters.shopName);
+  if (filters.shopName)
+    query = query.where('shopNameKey', '==', filters.shopName.toLowerCase());
+  query = searchPrefix(query, 'shopNameKey', filters.search);
   const now = new Date().toISOString();
+  let names: Map<string, string>;
   const page = await readList(
-    query,
+    query.select(
+      'id',
+      'tenantId',
+      'shopId',
+      'shopName',
+      'shopNameKey',
+      'salesmanId',
+      'startedAt',
+      'expiresAt',
+      'sessionStatus',
+      'reviewStatus',
+      'readyForReview',
+    ),
     filters,
     req.user!,
     'visits',
-    [['startedAt', 'desc']],
+    filters.search
+      ? [
+          ['shopNameKey', 'asc'],
+          ['startedAt', 'desc'],
+        ]
+      : [['startedAt', 'desc']],
     (visit) => ({
       id: visit.id,
       tenantId,
@@ -108,10 +129,30 @@ router.get('/', authorize('visits:read'), async (req, res) => {
           ? 'expired'
           : visit.sessionStatus,
       reviewStatus: visit.reviewStatus,
-      notes: visit.notes,
+      salesmanName: names.get(visit.salesmanId),
+      canReview: readAll && visit.readyForReview,
     }),
+    async (tx, rows) => {
+      const [visits] = await Promise.all([
+        rows(),
+        checkActor(tx, req.user!, 'visits:read'),
+      ]);
+      if (visits.some((visit) => visit.tenantId !== tenantId))
+        throw new CommandError(404, 'Visit not found');
+      if (visits.length)
+        names = await memberNames(
+          tx,
+          tenantId,
+          new Set(visits.map((visit) => visit.salesmanId)),
+        );
+      return {};
+    },
   );
   res.json(visitListSchema.parse(page));
+});
+
+router.get('/:visitId', authorize('visits:read-all'), async (req, res) => {
+  res.json(await adminVisitDetail(req.user!, entityId(req.params.visitId)));
 });
 
 router.post(
@@ -119,107 +160,29 @@ router.post(
   authorize('visits:start'),
   validate(createVisitCommandSchema),
   async (req, res) => {
-    const actor = req.user!;
-    const { shopId, notes, photo }: CreateVisitInput = req.body;
-    const { tenantId, sub } = actor;
-    const tenant = tenantRef(tenantId);
-    const visits = tenant.collection('visits');
-    const lock = tenant.collection('activeVisits').doc(shopId);
-    const id = randomUUID();
-    const visit = await runCommand(
-      actor,
-      'visits:start',
-      'visits.start',
-      req.body,
-      async (tx, business) => {
-        const { adminId, visitTimeoutMinutes } = business;
-        const shop = (await tx.get(shops(tenantId).doc(shopId))).data();
-        if (shop?.tenantId !== tenantId)
-          throw new CommandError(404, 'Shop not found');
-        if (!isAvailableShop(shop))
-          throw new CommandError(409, 'This shop is unavailable for visits');
+    res.status(201).json(await startVisit(req.user!, req.body));
+  },
+);
 
-        // The per-Shop pointer serializes starts. Expiry and acquiring the next
-        // Session commit together so a second Salesman cannot start in between.
-        const current = (await tx.get(lock)).data();
-        const prior =
-          current && (await tx.get(visits.doc(current.visitId))).data();
-        const now = Date.now();
-        const startedAt = new Date(now).toISOString();
-        if (prior?.sessionStatus === 'active' && prior.expiresAt > startedAt)
-          throw new CommandError(409, 'A visit is already active at this Shop');
-        const recipients = await notificationRecipients(tx, business, [
-          adminId,
-        ]);
-        const hadLivePhoto = photo.source === 'live_camera';
-        if (hadLivePhoto) await attachVisitPhoto(tx, actor, shopId, id, photo);
-        if (prior?.sessionStatus === 'active') {
-          tx.update(visits.doc(current!.visitId), {
-            sessionStatus: 'expired',
-            endedAt: prior.expiresAt,
-          });
-        }
-        const created: Visit = {
-          id,
-          tenantId,
-          salesmanId: sub,
-          shopId,
-          shopName: shop.name,
-          notes: notes ?? null,
-          referenceLocationRevisionId: shop.currentReferenceLocationRevisionId,
-          timeoutMinutes: visitTimeoutMinutes,
-          startedAt,
-          expiresAt: new Date(now + visitTimeoutMinutes * 60000).toISOString(),
-          sessionStatus: 'active',
-          endedAt: null,
-          reviewStatus: 'review_required',
-          hadLivePhoto,
-          missingPhotoReason: hadLivePhoto ? null : photo.reason,
-          readingCount: 0,
-          failureReasons: hadLivePhoto
-            ? ['missing_readings']
-            : ['missing_readings', 'missing_photo'],
-        };
-        tx.create(visits.doc(id), {
-          ...created,
-          photoId: hadLivePhoto ? photo.mediaId : null,
-          resolvedAt: null,
-          disputeOpen: false,
-          legalHold: false,
-        });
-        tx.set(lock, { visitId: id });
-        notifyUser(tx, recipients, adminId, {
-          title: 'Visit needs review',
-          type: 'new_visit',
-          relatedEntityId: id,
-          message: 'A salesman checked in at ' + shop.name + '.',
-        });
-        return created;
-      },
-      {
-        store: ({ id }) => ({ id }),
-        async replay(tx, { id }) {
-          const stored = (await tx.get(visits.doc(id))).data();
-          if (
-            stored?.tenantId !== tenantId ||
-            stored.salesmanId !== sub ||
-            stored.id !== id
-          )
-            throw new CommandError(404, 'Visit not found');
-          // Return only the Visit projection, excluding photo and retention metadata.
-          const current = visitSchema.strip().parse(stored);
-          if (
-            current.sessionStatus === 'active' &&
-            current.expiresAt <= new Date().toISOString()
-          ) {
-            current.sessionStatus = 'expired';
-            current.endedAt = current.expiresAt;
-          }
-          return current;
-        },
-      },
+router.post(
+  '/:visitId/complete',
+  authorize('visits:complete'),
+  validate(submissionSchema),
+  async (req, res) => {
+    res.json(
+      await finishVisit(req.user!, entityId(req.params.visitId), req.body),
     );
-    res.status(201).json(visitSchema.parse(visit));
+  },
+);
+
+router.post(
+  '/:visitId/force-close',
+  authorize('visits:force-close'),
+  validate(visitForceCloseCommandSchema),
+  async (req, res) => {
+    res.json(
+      await forceCloseVisit(req.user!, entityId(req.params.visitId), req.body),
+    );
   },
 );
 

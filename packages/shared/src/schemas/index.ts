@@ -4,6 +4,7 @@ export * from './shop.schemas';
 export * from './order.schemas';
 export * from './product.schemas';
 export * from './visit.schemas';
+export * from './visit-detail.schemas';
 export * from './payment.schemas';
 export * from './notification.schemas';
 export * from './telemetry.schemas';

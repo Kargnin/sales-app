@@ -55,66 +55,7 @@ import {
   shareUrl,
   type StoredOrder,
 } from './order.service.js';
-
-// Read both the Session and its Shop lock before the first write. A late
-// Order must never close a different Salesman's newer Session.
-async function visitForOrder(
-  tx: Transaction,
-  actor: AuthPayload,
-  { shopId, intakeMethod, visitId }: CreateOrderInput,
-  createdAt: string,
-) {
-  if (!visitId) {
-    if (actor.role === 'salesman' && intakeMethod === 'in_person')
-      throw new CommandError(400, 'An in-person field order requires a visit');
-    return null;
-  }
-  if (actor.role !== 'salesman' || intakeMethod !== 'in_person')
-    throw new CommandError(
-      403,
-      'Only the visiting salesman can complete a visit',
-    );
-  const tenant = tenantRef(actor.tenantId);
-  const ref = tenant.collection('visits').doc(entityId(visitId));
-  const lock = tenant.collection('activeVisits').doc(shopId);
-  const [session, current] = await tx.getAll(ref, lock);
-  const visit = session.data();
-  if (
-    visit?.tenantId !== actor.tenantId ||
-    visit.id !== visitId ||
-    visit.shopId !== shopId ||
-    visit.salesmanId !== actor.sub
-  )
-    throw new CommandError(404, 'Visit not found');
-  if (
-    visit.orderId ||
-    visit.sessionStatus === 'completed' ||
-    visit.reviewStatus === 'admin_rejected'
-  )
-    throw new CommandError(409, 'Visit cannot receive another order');
-
-  const active = visit.sessionStatus === 'active';
-  const onTime = active && visit.expiresAt > createdAt;
-  const ownsLock = current.get('visitId') === visitId;
-  if (onTime && !ownsLock)
-    throw new CommandError(409, 'Visit is no longer active');
-  const needsReview = visit.reviewStatus === 'review_required';
-  if (!onTime && !needsReview)
-    throw new CommandError(409, 'Late visit already resolved');
-
-  return {
-    needsReview,
-    link(orderId: string) {
-      const change = onTime
-        ? { sessionStatus: 'completed', endedAt: createdAt }
-        : active
-          ? { sessionStatus: 'expired', endedAt: visit.expiresAt }
-          : {};
-      tx.update(ref, { ...change, orderId });
-      if (ownsLock) tx.delete(lock);
-    },
-  };
-}
+import { prepareVisitCompletion } from './visit-session.service.js';
 
 const day = 24 * 60 * 60 * 1000;
 
@@ -262,7 +203,32 @@ export async function placeOrder(actor: AuthPayload, input: CreateOrderInput) {
       );
       const now = Date.now();
       const createdAt = new Date(now).toISOString();
-      const visit = await visitForOrder(tx, actor, input, createdAt);
+      if (
+        input.visitId &&
+        (actor.role !== 'salesman' || intakeMethod !== 'in_person')
+      )
+        throw new CommandError(
+          403,
+          'Only the visiting Salesman can complete a Visit',
+        );
+      if (
+        !input.visitId &&
+        actor.role === 'salesman' &&
+        intakeMethod === 'in_person'
+      )
+        throw new CommandError(
+          400,
+          'An in-person field Order requires a Visit',
+        );
+      const visit = input.visitId
+        ? await prepareVisitCompletion(
+            tx,
+            actor,
+            input.visitId,
+            createdAt,
+            shopId,
+          )
+        : null;
       const order: StoredOrder = {
         submissionId,
         id,
@@ -289,7 +255,7 @@ export async function placeOrder(actor: AuthPayload, input: CreateOrderInput) {
         tenant.adminId,
       ]);
       await adjustRevenue(tx, tenantId, [order], 'add');
-      visit?.link(id);
+      visit?.commit(recipients, tenant.adminId, id);
       tx.create(orders(tenantId).doc(id), { ...order, ...orderIndex(order) });
       tx.create(linkRef(publicToken), {
         tenantId,

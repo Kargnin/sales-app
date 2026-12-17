@@ -6,6 +6,7 @@ import type {
 } from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
+import { formatTimestamp } from "../../lib/format";
 import { Text } from "../../components/ui/text";
 
 const sources = {
@@ -19,12 +20,12 @@ const mockLabels = {
   unknown: "Mock detection unavailable",
 };
 
-export function LocationEvidence({
+export function OpenInMaps({
   location,
-  children,
+  label,
 }: {
-  location: ShopReferenceLocationRevision;
-  children?: ReactNode;
+  location: Pick<ReferenceLocationProposal, "latitude" | "longitude">;
+  label?: string;
 }) {
   const [failed, setFailed] = useState(false);
   const coordinates = `${location.latitude},${location.longitude}`;
@@ -38,6 +39,23 @@ export function LocationEvidence({
       setFailed(true);
     }
   };
+  return (
+    <>
+      {failed && <Text role="alert">Couldn’t open Maps on this device.</Text>}
+      <Button variant="secondary" accessibilityLabel={label} onPress={openMaps}>
+        Open in Maps
+      </Button>
+    </>
+  );
+}
+
+export function LocationEvidence({
+  location,
+  children,
+}: {
+  location: ShopReferenceLocationRevision;
+  children?: ReactNode;
+}) {
   return (
     <Card className="gap-3">
       <Text variant="heading-sm" color="charcoal" role="heading">
@@ -59,7 +77,7 @@ export function LocationEvidence({
         </Text>
         {location.confirmedAt && (
           <Text variant="caption">
-            Confirmed on {new Date(location.confirmedAt).toLocaleString()}
+            Confirmed on {formatTimestamp(location.confirmedAt)}
           </Text>
         )}
       </View>
@@ -67,13 +85,10 @@ export function LocationEvidence({
         <DeviceLocationEvidence location={location} />
       )}
       <Text variant="caption">
-        Received · {new Date(location.serverReceivedAt).toLocaleString()}
+        Received · {formatTimestamp(location.serverReceivedAt)}
       </Text>
       {children}
-      {failed && <Text role="alert">Couldn’t open Maps on this device.</Text>}
-      <Button variant="secondary" onPress={openMaps}>
-        Open in Maps
-      </Button>
+      <OpenInMaps location={location} />
     </Card>
   );
 }
@@ -81,12 +96,20 @@ export function LocationEvidence({
 export function DeviceLocationEvidence({
   location,
 }: {
-  location: Extract<ReferenceLocationProposal, { source: "device_current" }>;
+  location: Omit<
+    Extract<ReferenceLocationProposal, { source: "device_current" }>,
+    "reportedHorizontalAccuracyM"
+  > & {
+    reportedHorizontalAccuracyM: number | null;
+  };
 }) {
   return (
     <View className="bg-surface-recessed rounded-10 p-3 gap-1">
       <Text variant="label-medium">
-        Reported accuracy {location.reportedHorizontalAccuracyM} m
+        Reported accuracy{" "}
+        {location.reportedHorizontalAccuracyM === null
+          ? "unavailable"
+          : `${location.reportedHorizontalAccuracyM} m`}
       </Text>
       <Text>
         Requested accuracy ·{" "}
@@ -99,7 +122,7 @@ export function DeviceLocationEvidence({
       </Text>
       <Text>{mockLabels[location.mockedSignal]}</Text>
       <Text variant="caption">
-        GPS fix · {new Date(location.fixTime).toLocaleString()}
+        GPS fix · {formatTimestamp(location.fixTime)}
       </Text>
     </View>
   );

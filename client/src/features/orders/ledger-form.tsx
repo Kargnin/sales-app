@@ -17,7 +17,7 @@ import {
   methodLabels,
   type LedgerChoice,
 } from "./ledger";
-import { OrderDialog } from "./order-dialog";
+import { ActionDialog } from "../../components/shared/ActionDialog";
 import { orderDate } from "./order-labels";
 
 const titles = {
@@ -96,7 +96,7 @@ export function LedgerForm({
   }
 
   return (
-    <OrderDialog hasInput pending={pending} onClose={onClose}>
+    <ActionDialog hasInput pending={pending} onClose={onClose}>
       <Text role="heading" variant="heading" color="midnight">
         {titles[action]}
       </Text>
@@ -234,6 +234,6 @@ export function LedgerForm({
               : "Save payment"}
         </Button>
       </View>
-    </OrderDialog>
+    </ActionDialog>
   );
 }

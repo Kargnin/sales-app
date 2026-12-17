@@ -13,7 +13,7 @@ import {
 import {
   type Actor,
   createShop,
-  missingPhoto,
+  missingEvidence,
   registerAdmin,
   registerSalesman,
   shopInput,
@@ -188,11 +188,14 @@ describe('Firestore command invariants', () => {
   it('starts one Visit and preserves its location revision across a Shop edit', async () => {
     const shop = await createShop(admin);
     const start = (user: Actor) =>
-      request(app).post('/api/visits').set('Cookie', user.cookie).send({
-        submissionId: randomUUID(),
-        shopId: shop.id,
-        photo: missingPhoto,
-      });
+      request(app)
+        .post('/api/visits')
+        .set('Cookie', user.cookie)
+        .send({
+          submissionId: randomUUID(),
+          shopId: shop.id,
+          ...missingEvidence,
+        });
     const starts = await Promise.all([start(first), start(second)]);
     expect(starts.map((r) => r.status).sort()).toEqual([201, 409]);
 

@@ -192,7 +192,7 @@ describe('Server retention and restore', () => {
       await expect(change({ legalHold: true })).rejects.toThrow(
         'removal has started',
       );
-      await expect(change({ reviewStatus: 'review_required' })).rejects.toThrow(
+      await expect(change({ reviewStatus: 'admin_accepted' })).rejects.toThrow(
         'removal has started',
       );
       return remove(key);

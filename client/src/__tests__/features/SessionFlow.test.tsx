@@ -309,7 +309,10 @@ it("allows only the signed-in Admin menu, then sign out removes Team state and r
   expect(
     screen.getByRole("link", { name: "Navigate to Team Management" }),
   ).toBeSelected();
-  expect(screen.getAllByRole("link")).toHaveLength(5);
+  expect(
+    screen.getByRole("link", { name: "Navigate to Visit history" }),
+  ).toBeVisible();
+  expect(screen.getAllByRole("link")).toHaveLength(6);
   await user.press(screen.getByRole("button", { name: "Sign out" }));
   expect(
     await screen.findByRole("button", { name: "Continue with Google" }),

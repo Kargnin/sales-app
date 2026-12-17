@@ -17,6 +17,11 @@ import { useAuthStore } from "../../stores/authStore";
 import { store } from "../../test/shop-fixtures";
 
 const capturedAt = "2026-12-16T00:10:20.000Z";
+const capture = {
+  shopId: store.id,
+  evidenceCapturedAt: capturedAt,
+  readings: [],
+};
 const mediaId = "5e19633d-b85b-4c1a-a41f-89eb20c82981";
 const receipt = { source: "live_camera", mediaId, capturedAt };
 const endpoint = `https://api.test/api/visits/photo-uploads/${mediaId}`;
@@ -134,7 +139,7 @@ it("keeps the local draft out of commands and sends only an acknowledged receipt
   }
   expect(mockMove).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(photo)).not.toContain("file:");
-  expect(createVisitSchema.safeParse({ shopId: store.id, photo }).success).toBe(
+  expect(createVisitSchema.safeParse({ ...capture, photo }).success).toBe(
     false,
   );
 
@@ -160,9 +165,9 @@ it("keeps the local draft out of commands and sends only an acknowledged receipt
   });
   expect(progress).toHaveBeenCalledWith({ bytesSent: 100, totalBytes: 400 });
   expect(result).toEqual(receipt);
-  expect(
-    createVisitSchema.parse({ shopId: store.id, photo: result }).photo,
-  ).toEqual(receipt);
+  expect(createVisitSchema.parse({ ...capture, photo: result }).photo).toEqual(
+    receipt,
+  );
   expect(mockDelete).toHaveBeenCalledTimes(1);
   expect(mockRelease).toHaveBeenCalledTimes(1);
 });
@@ -241,7 +246,7 @@ it("rejects a mismatched acknowledgement and explicitly discards the orphan befo
   await expect(photo.upload()).rejects.toThrow("Take a new visit photo.");
   expect(
     createVisitSchema.parse({
-      shopId: store.id,
+      ...capture,
       photo: missingVisitPhoto("upload_failed"),
     }).photo,
   ).toEqual({ source: "missing", reason: "upload_failed" });

@@ -87,9 +87,9 @@ export function SideMenu({
         key={item.name}
         onPress={() => {
           closeDrawer();
-          router.navigate(`/(admin)/${item.name}`);
+          router.navigate(item.href);
         }}
-        className={`flex-row items-center gap-3 rounded-xl p-3.5 mx-2 my-0.5 ${
+        className={`flex-row min-h-[48px] items-center gap-3 rounded-xl p-3.5 mx-2 my-0.5 ${
           isActive
             ? "bg-surface-recessed border border-stone-border"
             : "active:bg-surface-recessed/50"

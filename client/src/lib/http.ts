@@ -1,5 +1,9 @@
-import { apiErrorSchema, type ApiError as ErrorBody } from "@sales-app/shared";
-import type { z } from "zod";
+import {
+  apiErrorSchema,
+  MAX_VISIT_PHOTO_BYTES,
+  z,
+  type ApiError as ErrorBody,
+} from "@sales-app/shared";
 import { API_BASE_URL } from "./constants";
 import { getProviderCookie } from "./provider";
 
@@ -27,11 +31,58 @@ export class ApiError extends Error {
   }
 }
 
-export async function requestJson<S extends z.ZodTypeAny>(
+export function requestJson<S extends z.ZodTypeAny>(
+  endpoint: string,
+  schema: S,
+  config?: RequestConfig,
+  expectedUser?: string,
+) {
+  return request(endpoint, schema, config, expectedUser, (response) =>
+    response.json(),
+  );
+}
+
+// Decode the bounded JPEG in memory. Auth errors still use the normal JSON
+// contract, including session invalidation when the provider revokes access.
+export function requestJpeg(
+  endpoint: string,
+  expectedUser: string,
+  signal: AbortSignal,
+) {
+  return request(
+    endpoint,
+    z.string().startsWith("data:image/jpeg;base64,"),
+    { signal },
+    expectedUser,
+    async (response) => {
+      const blob = await response.blob();
+      try {
+        if (
+          blob.type !== "image/jpeg" ||
+          !blob.size ||
+          blob.size > MAX_VISIT_PHOTO_BYTES
+        )
+          throw new SyntaxError();
+        return await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new SyntaxError());
+          reader.readAsDataURL(blob);
+        });
+      } finally {
+        // React Native blobs own native buffers. Browser blobs are GC-managed.
+        if ("close" in blob && typeof blob.close === "function") blob.close();
+      }
+    },
+  );
+}
+
+async function request<S extends z.ZodTypeAny>(
   endpoint: string,
   schema: S,
   { method = "GET", body, signal }: RequestConfig = {},
-  expectedUser?: string,
+  expectedUser: string | undefined,
+  readSuccess: (response: Response) => Promise<unknown>,
 ): Promise<z.output<S>> {
   if (!API_BASE_URL) throw new Error("The server address is missing.");
   const cookie = await getProviderCookie();
@@ -54,7 +105,12 @@ export async function requestJson<S extends z.ZodTypeAny>(
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
-    payload = response.status === 204 ? undefined : await response.json();
+    payload =
+      response.status === 204
+        ? undefined
+        : response.ok
+          ? await readSuccess(response)
+          : await response.json();
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error instanceof SyntaxError)

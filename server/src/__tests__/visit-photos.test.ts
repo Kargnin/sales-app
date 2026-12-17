@@ -81,7 +81,14 @@ describe('Private Visit photos', () => {
         request(app)
           .post('/api/visits')
           .set('Cookie', actor.cookie)
-          .send({ submissionId: randomUUID(), shopId, photo, ...changes }),
+          .send({
+            submissionId: randomUUID(),
+            shopId,
+            photo,
+            evidenceCapturedAt: photo.capturedAt,
+            readings: [],
+            ...changes,
+          }),
     };
   }
 
@@ -126,7 +133,7 @@ describe('Private Visit photos', () => {
       reviewStatus: 'review_required',
       hadLivePhoto: true,
       missingPhotoReason: null,
-      failureReasons: ['missing_readings'],
+      failureReasons: ['missing_readings', 'untrusted_shop'],
     });
     expect(visit).not.toHaveProperty('photoId');
     const stored = (await draft.ref.get()).data()!;

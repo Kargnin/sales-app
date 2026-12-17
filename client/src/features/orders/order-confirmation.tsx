@@ -8,7 +8,7 @@ import {
 } from "@sales-app/shared";
 import { FormInput } from "../../components/shared/FormInput";
 import { Button } from "../../components/ui/button";
-import { OrderDialog } from "./order-dialog";
+import { ActionDialog } from "../../components/shared/ActionDialog";
 import { Text } from "../../components/ui/text";
 import type { OrderDecision } from "../../hooks/queries/useOrderTransition";
 import { formatCurrency } from "../../lib/format";
@@ -117,7 +117,7 @@ export function OrderConfirmation({
   }
 
   return (
-    <OrderDialog pending={pending} hasInput={needsReason} onClose={onClose}>
+    <ActionDialog pending={pending} hasInput={needsReason} onClose={onClose}>
       <Text role="heading" variant="heading" color="midnight">
         {actionLabels[action]}?
       </Text>
@@ -211,6 +211,6 @@ export function OrderConfirmation({
           {confirmLabels[action]}
         </Button>
       </View>
-    </OrderDialog>
+    </ActionDialog>
   );
 }

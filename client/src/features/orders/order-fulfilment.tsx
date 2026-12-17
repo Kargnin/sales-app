@@ -1,8 +1,8 @@
 import { View, useWindowDimensions } from "react-native";
+import { router } from "expo-router";
 import type {
   AdminOrderDetail,
   OrderTransitionAction,
-  Visit,
 } from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
@@ -18,28 +18,7 @@ import {
   refundLabels,
   stageLabels,
 } from "./order-labels";
-
-const reviewLabels = {
-  review_required: "Needs review",
-  auto_verified: "Automatically verified",
-  admin_accepted: "Accepted by Admin",
-  admin_rejected: "Rejected by Admin",
-};
-
-const evidenceLabels = {
-  missing_readings: "Missing GPS readings",
-  missing_photo: "Missing live photo",
-  untrusted_shop: "Untrusted shop location",
-  approximate_permission: "Approximate location only",
-  mocked_location: "Mock location detected",
-  unknown_mock_signal: "Couldn’t verify mock location status",
-  insufficient_accuracy: "Low GPS accuracy",
-  stale_reading: "Outdated GPS reading",
-  invalid_fix_time: "Invalid GPS time",
-  outside_radius: "Outside shop radius",
-  readings_too_close_in_time: "GPS readings too close in time",
-  inconsistent_readings: "Inconsistent GPS readings",
-} satisfies Record<Visit["failureReasons"][number], string>;
+import { evidenceLabels, reviewLabels } from "../visits/visit-labels";
 
 function Progress({ order }: { order: AdminOrderDetail }) {
   const { width, fontScale } = useWindowDimensions();
@@ -139,6 +118,14 @@ function VisitDetails({ order }: { order: AdminOrderDetail }) {
           Rejected {orderDate(rejection.createdAt)} · {rejection.reason}
         </Text>
       )}
+      <Button
+        variant="secondary"
+        onPress={() =>
+          router.push({ pathname: "/visits/[id]", params: { id: visitId } })
+        }
+      >
+        View visit
+      </Button>
     </View>
   );
 }

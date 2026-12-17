@@ -8,6 +8,7 @@ import {
   shopTransitionSchemas,
   updateProductCommandSchema,
   updateShopCommandSchema,
+  reviewEvidenceSchema,
   visitEvidenceCaptureSchema,
   visitEvidenceSchema,
 } from '../schemas/index';
@@ -253,6 +254,16 @@ describe('Catalog wire contracts', () => {
       interReadingDistanceM: 0,
     };
     expect(visitEvidenceSchema.parse(evidence)).toEqual(evidence);
+    const review = {
+      ...evidence,
+      photo: { source: 'live_camera', capturedAt },
+    };
+    expect(reviewEvidenceSchema.parse(review)).toEqual(review);
+    expect(reviewEvidenceSchema.safeParse(evidence).success).toBe(false);
+    expect(
+      reviewEvidenceSchema.safeParse({ ...review, interReadingDistanceM: null })
+        .success,
+    ).toBe(false);
     expect(
       visitEvidenceSchema.safeParse({
         ...evidence,

@@ -6,7 +6,7 @@ import {
   registerSalesman,
   createProduct,
   createShop,
-  missingPhoto,
+  missingEvidence,
   shopInput,
   orderBody,
   type Actor,
@@ -29,7 +29,7 @@ describe('Shop registration, review and Visit Sessions', () => {
     request(app)
       .post('/api/visits')
       .set('Cookie', who.cookie)
-      .send({ submissionId: randomUUID(), shopId: id, photo: missingPhoto });
+      .send({ submissionId: randomUUID(), shopId: id, ...missingEvidence });
   const approve = (who: Actor, id: string) =>
     request(app)
       .post('/api/shops/' + id + '/approve')
@@ -154,7 +154,7 @@ describe('Shop registration, review and Visit Sessions', () => {
         .send({
           submissionId: randomUUID(),
           shopId,
-          photo: missingPhoto,
+          ...missingEvidence,
           ...fields,
         })
         .expect(400);
@@ -174,11 +174,15 @@ describe('Shop registration, review and Visit Sessions', () => {
       sessionStatus: 'active',
       reviewStatus: 'review_required',
       hadLivePhoto: false,
-      missingPhotoReason: missingPhoto.reason,
+      missingPhotoReason: missingEvidence.photo.reason,
       readingCount: 0,
       timeoutMinutes: 30,
     });
-    expect(body.failureReasons).toEqual(['missing_readings', 'missing_photo']);
+    expect(body.failureReasons).toEqual([
+      'missing_readings',
+      'missing_photo',
+      'untrusted_shop',
+    ]);
     expect(Date.parse(body.expiresAt) - Date.parse(body.startedAt)).toBe(
       1800000,
     );

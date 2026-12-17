@@ -36,6 +36,7 @@ function destinations(
   return {
     shop_approval: role === 'admin' ? 'shop_review' : 'shop_detail',
     new_visit: 'visit_review',
+    visit_status: role === 'admin' ? 'visit_review' : 'visit_detail',
     new_order: 'order_detail',
     order_status: 'order_detail',
   };

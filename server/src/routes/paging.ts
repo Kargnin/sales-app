@@ -86,7 +86,10 @@ export async function readList<T>(
   key: string,
   sort: [Sort, ...Sort[]],
   project: (data: T) => unknown = (data) => data,
-  metadata?: (tx: Transaction) => Promise<Record<string, unknown>>,
+  metadata?: (
+    tx: Transaction,
+    rows: () => Promise<T[]>,
+  ) => Promise<Record<string, unknown>>,
 ) {
   const scope = Buffer.from(
     JSON.stringify([
@@ -111,12 +114,13 @@ export async function readList<T>(
   // The count and page share one snapshot. Read one extra row to detect
   // remaining results even if earlier records changed between requests.
   const [docs, count, extra] = await db.runTransaction(
-    (tx) =>
-      Promise.all([
-        tx.get(window.limit(limit + 1)),
-        tx.get(query.count()),
-        metadata?.(tx),
-      ]),
+    (tx) => {
+      const docs = tx.get(window.limit(limit + 1));
+      // Callers resolving fields from this page can share the same snapshot.
+      const rows = async () =>
+        (await docs).docs.slice(0, limit).map((doc) => doc.data());
+      return Promise.all([docs, tx.get(query.count()), metadata?.(tx, rows)]);
+    },
     { readOnly: true },
   );
   const totalCount = count.data().count;

@@ -76,6 +76,8 @@ This is the durable record of decisions made while reviewing the implementation 
 
 **Decision:** The Visit flow requests a newly captured in-app camera photo and never accepts gallery/file media. Missing photo does not block the Visit Attempt, but it forces `review_required` and prevents automatic verification; an Admin may still accept or reject it using the remaining evidence.
 
+**Clarified 17 December 2026.** The live-camera receipt must belong to this Salesman, Shop and capture. Apply the same 60-second capture window to the photo and both fixes under DEC-011. This prevents an earlier photo from qualifying with fresh readings. Keep a failed capture or upload reviewable with its reason.
+
 **Why:** Live capture is stronger evidence than an imported image, while camera permission, hardware, or capture failures should not erase real field activity.
 
 **Consequence:** The client records camera permission/capture failure as evidence metadata. The server validates media provenance as far as the upload protocol allows, automatic verification requires a live photo, and Admin review clearly shows when and why it is absent.
@@ -87,6 +89,8 @@ This is the durable record of decisions made while reviewing the implementation 
 **Status:** Accepted
 
 **Decision:** A Salesman starts a Visit Session at an Available Shop and completes it with an Order or an explicit “Finish without Order.” The server permits at most one active Visit Session per Shop at a time.
+
+**Clarified 17 December 2026.** At start the server snapshots the exact Shop reference and trust state. Qualifying evidence produces `pending_completion`. Insufficient evidence produces `review_required`, but the Admin cannot decide until completion. The server automatically verifies only a qualifying Session completed before its deadline while still active, either with its Order or through Finish without Order. A linked Order requiring review receives its Visit Review Hold in the same transaction.
 
 **Why:** An instantaneous check-in or fixed cooldown cannot accurately represent whether another Salesman is still servicing the Shop. A bounded Session makes overlap, duration, abandonment, and Visit-to-Order linkage explicit.
 
@@ -114,6 +118,8 @@ This is the durable record of decisions made while reviewing the implementation 
 
 **Decision:** An Admin may force-close an active Visit Session with a mandatory reason, immediately releasing the Shop and notifying the Salesman. Force-closed and expired Sessions are not completed Visits. Late completion data becomes `review_required` and cannot reopen or overwrite the Session; a valid late Order is retained but its Visit linkage is flagged for review.
 
+**Clarified 17 December 2026.** Completion at or after expiry or after force-close always requires Admin review, even when the original evidence qualified. Preserve the original end and reason, record the late completion once and leave any newer Session alone. The one-year evidence period starts once at on-time automatic verification or final Admin decision. Expiry and force-close alone leave an unfinished attempt unresolved and outside the actionable queue. Review the retention of attempts that never receive completion with the owner before release. No new expiry is set here.
+
 **Why:** Admin needs to recover a Shop from a stuck Session, while intermittent connectivity must not cause genuine Visit evidence or Orders to disappear.
 
 **Consequence:** Force-close is an audited terminal transition. The original evidence/history remains through review and then follows `DEC-036`'s evidence-retention boundary; the Salesman receives a notification, and only Admin can perform this action. A Salesman may finish their own Session without an Order but cannot close another Salesman's Session.
@@ -137,6 +143,8 @@ This is the durable record of decisions made while reviewing the implementation 
 **Status:** Accepted
 
 **Decision:** Automatic verification requires a trusted Shop reference coordinate captured through `High`/`Highest` location with reported horizontal accuracy of 30 metres or better and two newly requested foreground location readings taken at least 3 seconds apart. Each Visit reading must use precise permission, be no more than 50 metres from the Shop, report horizontal accuracy of 30 metres or better, and be no more than 60 seconds old when the Visit evidence is captured; the two reported centres must also be no more than 50 metres apart. The 60-second age is measured at evidence capture, not when a slow upload reaches the server. A live-camera photo remains required by `DEC-006`. A mocked reading, approximate permission, missing or untrusted Shop reference, absent photo, stale/insufficient/inconsistent readings, or failed distance/accuracy check produces `review_required` rather than discarding or automatically rejecting the Visit Attempt.
+
+**Clarified 17 December 2026.** Record `evidenceCapturedAt` when gathering the evidence finishes, before upload. For each fix and for the photo, subtract its capture timestamp from that time. Ages from 0 through 60,000 ms qualify. A future evidence timestamp relative to server receipt or a photo outside that interval requires review. Upload latency does not age the evidence. Session timing is separate and uses the server clock under DEC-008 and DEC-009.
 
 **Why:** Consumer phones are usually substantially better than 30 metres with a clear view of the sky, including hardware older than the initial target devices, but buildings, roofs, multipath, device quality, and Android permission choices produce long error tails. The quality gate therefore protects automatic metrics while the review path preserves genuine field work. Weak data connectivity may delay upload or assisted acquisition; it must not retroactively make a fresh captured fix stale.
 

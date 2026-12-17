@@ -13,7 +13,13 @@ export const noticeSchema = z
   .object({
     title: z.string().min(1),
     message: z.string().min(1),
-    type: z.enum(['shop_approval', 'new_visit', 'new_order', 'order_status']),
+    type: z.enum([
+      'shop_approval',
+      'new_visit',
+      'visit_status',
+      'new_order',
+      'order_status',
+    ]),
     relatedEntityId: entityIdSchema,
   })
   .strict();
@@ -35,6 +41,10 @@ export const notificationSchema = z.discriminatedUnion('type', [
   inboxRow.extend({
     type: z.literal('new_visit'),
     destination: z.literal('visit_review'),
+  }),
+  inboxRow.extend({
+    type: z.literal('visit_status'),
+    destination: z.enum(['visit_review', 'visit_detail']),
   }),
   inboxRow.extend({
     type: z.enum(['new_order', 'order_status']),

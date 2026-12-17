@@ -2,14 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { app } from './helpers/http.js';
-import { tenantRef } from '../db/schema.js';
 import {
   type Actor,
   registerAdmin,
   registerSalesman,
   signIn,
   createShop,
-  missingPhoto,
+  missingEvidence,
   createProduct,
   createOrder,
   publicTokenFrom,
@@ -31,20 +30,30 @@ describe('Dashboard metrics', () => {
       .send({
         submissionId: randomUUID(),
         shopId: shop.id,
-        photo: missingPhoto,
+        ...missingEvidence,
       })
       .expect(201);
-    await tenantRef(admin.tenantId)
-      .collection('visits')
-      .doc(body.id)
-      .update({ reviewStatus: 'admin_accepted' });
+    await request(app)
+      .post('/api/visits/' + body.id + '/complete')
+      .set('Cookie', salesman.cookie)
+      .send({ submissionId: randomUUID() })
+      .expect(200);
+    await request(app)
+      .post('/api/visits/' + body.id + '/review')
+      .set('Cookie', admin.cookie)
+      .send({
+        submissionId: randomUUID(),
+        decision: 'accept',
+        reason: 'Confirmed with shop',
+      })
+      .expect(200);
     await request(app)
       .post('/api/visits')
       .set('Cookie', other.cookie)
       .send({
         submissionId: randomUUID(),
         shopId: (await createShop(admin)).id,
-        photo: missingPhoto,
+        ...missingEvidence,
       })
       .expect(201);
     const first = await createProduct(admin, 'Soap', '1250.50');

@@ -13,7 +13,7 @@ import {
   createOrder,
   createProduct,
   createShop,
-  missingPhoto,
+  missingEvidence,
   orderBody,
   publicTokenFrom,
   registerAdmin,
@@ -486,7 +486,7 @@ describe('Order lifecycle commands', () => {
   async function linkedOrder() {
     const { body: visit } = await post(
       'visits',
-      { submissionId: randomUUID(), shopId, photo: missingPhoto },
+      { submissionId: randomUUID(), shopId, ...missingEvidence },
       seller,
     ).expect(201);
     const body = {
@@ -514,7 +514,7 @@ describe('Order lifecycle commands', () => {
   it('waits for the late Order before reviewing an expired Session and never reopens it', async () => {
     const { body: visit } = await post(
       'visits',
-      { submissionId: randomUUID(), shopId, photo: missingPhoto },
+      { submissionId: randomUUID(), shopId, ...missingEvidence },
       seller,
     ).expect(201);
     await review(visit.id, 'accept').expect(409);
@@ -568,7 +568,7 @@ describe('Order lifecycle commands', () => {
     expect(detail.visit).toEqual({
       startedAt: expect.any(String),
       reviewStatus: 'admin_rejected',
-      failureReasons: ['missing_readings', 'missing_photo'],
+      failureReasons: ['missing_readings', 'missing_photo', 'untrusted_shop'],
       hadLivePhoto: false,
       missingPhotoReason: 'permission_denied',
     });

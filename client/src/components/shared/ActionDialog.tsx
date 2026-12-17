@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Card } from "../../components/ui/card";
+import { Card } from "../ui/card";
 
-export function OrderDialog({
+export function ActionDialog({
   pending,
   hasInput,
   onClose,

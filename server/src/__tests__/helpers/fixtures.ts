@@ -85,9 +85,13 @@ export async function createShop(owner: Actor, name = 'Corner Store') {
   return body;
 }
 
-export const missingPhoto = {
-  source: 'missing',
-  reason: 'permission_denied',
+export const missingEvidence = {
+  evidenceCapturedAt: new Date().toISOString(),
+  readings: [],
+  photo: {
+    source: 'missing',
+    reason: 'permission_denied',
+  },
 } as const;
 
 export async function createProduct(

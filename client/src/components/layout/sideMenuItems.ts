@@ -1,3 +1,4 @@
+import type { Href } from "expo-router";
 import type { Ionicons } from "@expo/vector-icons";
 import {
   hasPermission,
@@ -7,6 +8,7 @@ import {
 
 export interface MenuItem {
   name: string;
+  href: Href;
   label: string;
   tabLabel: string;
   icon: keyof typeof Ionicons.glyphMap;
@@ -17,6 +19,7 @@ export interface MenuItem {
 export const adminTabs: MenuItem[] = [
   {
     name: "dashboard",
+    href: "/(admin)/dashboard",
     label: "Dashboard",
     tabLabel: "Dashboard",
     icon: "grid-outline",
@@ -25,6 +28,7 @@ export const adminTabs: MenuItem[] = [
   },
   {
     name: "shops",
+    href: "/(admin)/shops",
     label: "Shops",
     tabLabel: "Shops",
     icon: "storefront-outline",
@@ -33,6 +37,7 @@ export const adminTabs: MenuItem[] = [
   },
   {
     name: "orders",
+    href: "/(admin)/orders",
     label: "Orders",
     tabLabel: "Orders",
     icon: "cart-outline",
@@ -41,6 +46,7 @@ export const adminTabs: MenuItem[] = [
   },
   {
     name: "products",
+    href: "/(admin)/products",
     label: "Product Catalog",
     tabLabel: "Catalog",
     icon: "cube-outline",
@@ -49,6 +55,7 @@ export const adminTabs: MenuItem[] = [
   },
   {
     name: "team",
+    href: "/(admin)/team",
     label: "Team Management",
     tabLabel: "Team",
     icon: "people-outline",
@@ -57,7 +64,19 @@ export const adminTabs: MenuItem[] = [
   },
 ];
 
+const visitHistory: MenuItem = {
+  name: "visits",
+  href: "/visits",
+  label: "Visit history",
+  tabLabel: "Visits",
+  icon: "footsteps-outline",
+  activeIcon: "footsteps",
+  permission: "visits:read-all",
+};
+
 export function getMenuItems(role: UserRole) {
   if (!hasPermission(role, "admin:access")) return [];
-  return adminTabs.filter(({ permission }) => hasPermission(role, permission));
+  return [...adminTabs, visitHistory].filter(({ permission }) =>
+    hasPermission(role, permission),
+  );
 }

@@ -159,6 +159,12 @@ describe('Verified membership inputs', () => {
 const shopId = '550e8400-e29b-41d4-a716-446655440000';
 const productId = '550e8400-e29b-41d4-a716-446655440001';
 
+const visitCapture = {
+  shopId,
+  evidenceCapturedAt: '2026-12-16T09:20:00.000Z',
+  readings: [],
+};
+
 describe('Online commands', () => {
   it('requires a UUID on submission and rejects client authority', () => {
     for (const [schema, fields] of [
@@ -178,7 +184,10 @@ describe('Online commands', () => {
       [createProductCommandSchema, { name: 'Soap', sellingPrice: '10' }],
       [
         createVisitCommandSchema,
-        { shopId, photo: { source: 'missing', reason: 'permission_denied' } },
+        {
+          ...visitCapture,
+          photo: { source: 'missing', reason: 'permission_denied' },
+        },
       ],
     ] as const) {
       expect(schema.safeParse(fields).success).toBe(false);
@@ -337,7 +346,7 @@ describe('Visits', () => {
     expect(visitPhotoUploadSchema.parse(upload)).toEqual(upload);
     expect(uploadedVisitPhotoSchema.safeParse(upload).success).toBe(false);
     expect(
-      createVisitSchema.safeParse({ shopId, photo: receipt }).success,
+      createVisitSchema.safeParse({ ...visitCapture, photo: receipt }).success,
     ).toBe(true);
   });
   it.each([
@@ -352,21 +361,27 @@ describe('Visits', () => {
     expect(visitPhotoUploadSchema.safeParse({ shopId, ...photo }).success).toBe(
       false,
     );
-    expect(createVisitSchema.safeParse({ shopId, photo }).success).toBe(false);
+    expect(
+      createVisitSchema.safeParse({ ...visitCapture, photo }).success,
+    ).toBe(false);
   });
   it('requires a reason to submit missing evidence for review', () => {
     const photo = { source: 'missing', reason: 'permission_denied' };
-    expect(createVisitSchema.safeParse({ shopId, photo }).success).toBe(true);
-    expect(createVisitSchema.safeParse({ shopId }).success).toBe(false);
     expect(
-      createVisitSchema.safeParse({ shopId, photo: { source: 'missing' } })
-        .success,
+      createVisitSchema.safeParse({ ...visitCapture, photo }).success,
+    ).toBe(true);
+    expect(createVisitSchema.safeParse(visitCapture).success).toBe(false);
+    expect(
+      createVisitSchema.safeParse({
+        ...visitCapture,
+        photo: { source: 'missing' },
+      }).success,
     ).toBe(false);
   });
   it('rejects a client claim of verification and a photo URL', () => {
     expect(
       createVisitSchema.safeParse({
-        shopId,
+        ...visitCapture,
         photo: receipt,
         gpsVerified: true,
         photoUrl: 'file://visit.jpg',
