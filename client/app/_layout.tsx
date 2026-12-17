@@ -20,6 +20,7 @@ import { observeWebSession, useAuthStore } from "../src/stores/authStore";
 import { Button } from "../src/components/ui/button";
 import { Text } from "../src/components/ui/text";
 import { CheckingSession } from "../src/components/layout/route-guard";
+import { ClosureRecovery } from "../src/features/settings/closure-recovery";
 
 export default function RootLayout() {
   return (
@@ -39,6 +40,7 @@ function SessionNavigator() {
   });
   const status = useAuthStore((state) => state.status);
   const user = useAuthStore((state) => state.user);
+  const closure = useAuthStore((state) => state.closure);
   const hydrate = useAuthStore((state) => state.hydrate);
   const logout = useAuthStore((state) => state.logout);
   const authError = useAuthStore((state) => state.authError);
@@ -50,6 +52,11 @@ function SessionNavigator() {
   useEffect(observeReadLifecycle, []);
 
   if (!fontsLoaded || status === "loading") return <CheckingSession />;
+  if (status === "tenantClosing") {
+    return (
+      closure && <ClosureRecovery key={closure.closureId} closure={closure} />
+    );
+  }
 
   if (status === "offline") {
     return (

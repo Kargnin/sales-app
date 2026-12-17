@@ -9,6 +9,7 @@ import { SideMenu } from "../../src/components/layout/SideMenu";
 import {
   adminTabs,
   getMenuItems,
+  settingsItem,
 } from "../../src/components/layout/sideMenuItems";
 import { useNotificationCount } from "../../src/hooks/queries/useNotifications";
 import { useUIStore } from "../../src/stores/uiStore";
@@ -76,7 +77,8 @@ function GlobalHeader() {
   const title =
     activeTab === "dashboard"
       ? greeting()
-      : adminTabs.find((item) => item.name === activeTab)?.label;
+      : [...adminTabs, settingsItem].find((item) => item.name === activeTab)
+          ?.label;
 
   return (
     <View
@@ -171,7 +173,16 @@ function AdminTabs({ user }: { user: User }) {
               />
             </Tabs.Protected>
           ))}
-          <Tabs.Screen name="more" options={{ href: null }} />
+          <Tabs.Protected guard={items.includes(settingsItem)}>
+            <Tabs.Screen
+              name={settingsItem.name}
+              options={{
+                href: null,
+                title: settingsItem.label,
+                tabBarHideOnKeyboard: true,
+              }}
+            />
+          </Tabs.Protected>
         </Tabs>
       </View>
     </SideMenu>

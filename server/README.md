@@ -127,6 +127,15 @@ Use one configuration per environment. `PUBLIC_APP_ORIGIN` is the web origin for
 - Better Auth checks fresh provider verification on each sign-in. Recovery requires the linked provider and the same verified email. A new verified identity gets `403 MEMBERSHIP_REQUIRED` from `GET /api/users/me` until signup, invitation acceptance or direct activation. A reserved email maps to a stable UUID through `identityIds/{emailHash}`. The reservation alone grants no access.
 - After identifying the signed-in User, send `X-Expected-User` with that User’s ID on protected requests and sign-out. If another browser tab switches the cookie to a different account, a mismatch returns `401` before the action or cookie change. The header never grants access.
 
+### Profile, sessions and Tenant settings
+
+Run the [settings tests](src/__tests__/settings.test.ts) with the emulator suite above. The [Firebase exchange tests](src/__tests__/firebase-exchange.test.ts) cover a revoked session even after SDK token refresh. Deploy the [sessions index](../firestore.indexes.json) on `userId` and `expiresAt` ascending and verify real provider sign-in from two devices before release.
+
+1. Sign in twice with the same linked provider. `GET /api/users/me/security` returns the current profile, provider, sign-in and expiry times and number of other active sessions. `PATCH /api/users/me` takes a fresh UUID `submissionId` and `phone` or `null` to clear the number. Username, verified identity and role stay fixed.
+2. Send a new `submissionId` to `POST /api/users/me/revoke-other-sessions`. Only this session keeps access. A retry with the same ID preserves later sign-ins. The usual sign-out action ends just the current session.
+3. As Admin, read `GET /api/tenant/settings`. Signup creates one `settings` map on the Tenant with `visitSessionTimeoutMinutes` set to 30. PATCH the same endpoint with a new `submissionId` and a whole number from 5 through 30 in that field. [Start a new Visit](src/__tests__/shops-visits.test.ts) to see the updated deadline. An existing Session keeps its original expiry.
+4. Use [disposable emulator fixtures](src/__tests__/identity-erasure.test.ts) for closure. A fresh provider sign-in during the 30-day window gives the sole Admin access to closure recovery only. Ordinary settings remain unavailable until cancellation.
+
 ### Team demo
 
 The [index manifest](../firestore.indexes.json) adds two collection indexes. For filtered username search, `memberships` orders `tenantId`, `role`, `status`, `pendingActivation` and `username` ascending. For recently expired links, `invitations` uses `tenantId` ascending and `expiresAt` descending. Verify both hosted queries and index readiness before release.

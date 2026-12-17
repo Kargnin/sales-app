@@ -19,6 +19,7 @@ const grants = {
   'team:invite': admin,
   'team:edit': admin,
   'team:offboard': admin,
+  'tenant:settings': admin,
   'tenant:close': admin,
   'products:read': both,
   'products:read-archived': admin,

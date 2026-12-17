@@ -312,8 +312,19 @@ it("allows only the signed-in Admin menu, then sign out removes Team state and r
   expect(
     screen.getByRole("link", { name: "Navigate to Visit history" }),
   ).toBeVisible();
-  expect(screen.getAllByRole("link")).toHaveLength(6);
+  expect(
+    screen.getByRole("link", { name: "Navigate to Profile & settings" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Open profile for Mallory" }),
+  ).toBeVisible();
+  expect(screen.getAllByRole("link")).toHaveLength(8);
   await user.press(screen.getByRole("button", { name: "Sign out" }));
+  expect(
+    await screen.findByText(/clears cached business data/),
+  ).toBeOnTheScreen();
+  expect(signOutProvider).not.toHaveBeenCalled();
+  await user.press(screen.getByRole("button", { name: "Confirm sign-out" }));
   expect(
     await screen.findByRole("button", { name: "Continue with Google" }),
   ).toBeOnTheScreen();

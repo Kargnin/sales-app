@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-10 passed CI. ADM-11 covers Dashboard metrics and navigation. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-11 passed CI. ADM-12 covers profile, settings and business closure. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -526,14 +526,14 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `ADM-03`, `ADM-07`, `ADM-10`
 
-**Status:** Independent engineering review, 792 local tests and the Android emulator walkthrough passed. CI pending.
+**Status:** Independent engineering review, 792 local tests and the Android emulator walkthrough passed. Client, Server and Shared passed [CI at `edb434d`](https://github.com/Kargnin/sales-app/actions/runs/49980180695).
 
 - [x] Define each metric's time range, inclusion rules, trend comparison, and role meaning.
 - [x] Derive Salesman performance only from factual Salesman Creator/Visit rules; exclude Admin-created Orders and do not infer credit from Shop registration or mutable source labels.
 - [x] Align server response, client type, labels, and empty states; remove constants presented as live trends.
 - [x] Wire New Order, View All, pending approvals, recent Orders, and recent Visits to real screens.
 - [x] Add dashboard contract and rendering tests.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared CI before merge.
 
 **Demo.** Open an empty business and confirm the [Dashboard metrics](../../../server/README.md#dashboard-metrics) start at zero. With synthetic data, use **Review shops**, then open a recent Order and a recent Visit. Check **View all** under each section. Returning from an Order preserves its list context, while **View all** deliberately clears prior Order filters. Start a new Order and confirm **Resume draft** after restarting the Android app. See the [verification record](./implementation-status.md#adm-11--dashboard-metrics-and-navigation).
 
@@ -545,13 +545,20 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-02`–`FND-05`, `FND-08`
 
-- [ ] Replace the More placeholder with only supported destinations.
-- [ ] Build profile editing, linked provider and session management and useful tenant settings.
-- [ ] Add a typed one-row-per-Tenant Settings model/API and Admin form for `visitSessionTimeoutMinutes`, defaulting to 30 and enforcing whole-minute values from 5 through 30 server-side.
-- [ ] Link only to configured support/legal/about destinations; otherwise remove their menu entries rather than creating placeholder subsystems.
-- [ ] Keep actor/Tenant-aware audit events in the relevant entity timelines and server projections; do not build a separate generic audit-viewer screen in v1.
-- [ ] Add clear destructive-action confirmations and session/cache consequences.
-- [ ] Add one guarded Tenant-closure action with clear 30-day grace/finality copy and a limited cancel-closure path; do not add record-by-record deletion, a privacy centre, custom retention controls, or legal-hold editing to ordinary Admin settings.
+**Status:** Independent review, 817 tests across 78 suites and the Android emulator walkthrough passed. CI pending.
+
+- [x] Replace the More placeholder with only supported destinations.
+- [x] Build profile editing, linked provider and session management and useful tenant settings.
+- [x] Add a typed one-row-per-Tenant Settings model/API and Admin form for `visitSessionTimeoutMinutes`, defaulting to 30 and enforcing whole-minute values from 5 through 30 server-side.
+- [x] Link only to configured support/legal/about destinations; otherwise remove their menu entries rather than creating placeholder subsystems.
+- [x] Keep actor/Tenant-aware audit events in the relevant entity timelines and server projections; do not build a separate generic audit-viewer screen in v1.
+- [x] Add clear destructive-action confirmations and session/cache consequences.
+- [x] Add one guarded Tenant-closure action with clear 30-day grace/finality copy and a limited cancel-closure path; do not add record-by-record deletion, a privacy centre, custom retention controls, or legal-hold editing to ordinary Admin settings.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** In a disposable emulator business, sign in twice as the same Admin. Open **Profile & settings** from the side menu. Save and clear a phone number, then **Sign out other sessions**. Check that the current session keeps its draft and the other session loses access. Set **Visit session timeout** to 5 minutes and verify that only new Visits use the change.
+
+Choose **Close business** and confirm. Sign back in as the original Admin. Only recovery and sign-out should be available. Before the 30-day deadline, choose **Cancel closure** and **Reopen business**. Confirm that old sessions remain revoked and the draft is gone. See the [verification record](./implementation-status.md#adm-12--profile-settings-and-business-closure).
 
 **Acceptance:** no production menu item opens a generic placeholder; profile/session changes are consistent across client and server; closure is reversible only during its 30-day grace and ordinary settings cannot bypass retention policy.
 

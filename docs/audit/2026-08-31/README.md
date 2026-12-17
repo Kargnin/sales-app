@@ -1,6 +1,6 @@
 # Sales App implementation audit
 
-Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). ADM-10 passed CI. The [ADM-11 demo](./admin-first-backlog.md#adm-11--make-the-dashboard-truthful-and-actionable) covers Dashboard totals and recent activity. The September validation results below are historical. They do not establish readiness for the current stack.
+Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). ADM-11 passed CI. The [ADM-12 demo](./admin-first-backlog.md#adm-12--finish-required-profile-settings-and-tenant-closure-ux) covers profile and session controls, Visit timeouts and recovery after business closure. The September validation results below are historical. They do not establish readiness for the current stack.
 
 ## Reports
 

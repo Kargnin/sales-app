@@ -74,9 +74,19 @@ const visitHistory: MenuItem = {
   permission: "visits:read-all",
 };
 
+export const settingsItem: MenuItem = {
+  name: "more",
+  href: "/(admin)/more",
+  label: "Profile & settings",
+  tabLabel: "Settings",
+  icon: "settings-outline",
+  activeIcon: "settings",
+  permission: "tenant:settings",
+};
+
 export function getMenuItems(role: UserRole) {
   if (!hasPermission(role, "admin:access")) return [];
-  return [...adminTabs, visitHistory].filter(({ permission }) =>
+  return [...adminTabs, visitHistory, settingsItem].filter(({ permission }) =>
     hasPermission(role, permission),
   );
 }

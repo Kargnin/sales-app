@@ -235,16 +235,27 @@ describe('Shop registration, review and Visit Sessions', () => {
     const shop = await createShop(admin);
     const initial = await checkIn(salesman, shop.id).expect(201);
     await checkIn(teammate, shop.id).expect(409);
-    await tenantRef(admin.tenantId).update({ visitTimeoutMinutes: 5 });
+    await request(app)
+      .patch('/api/tenant/settings')
+      .set('Cookie', admin.cookie)
+      .send({ submissionId: randomUUID(), visitSessionTimeoutMinutes: 5 })
+      .expect(200, { visitSessionTimeoutMinutes: 5 });
     const ref = tenantRef(admin.tenantId)
       .collection('visits')
       .doc(initial.body.id);
+    expect((await ref.get()).data()).toMatchObject({
+      timeoutMinutes: 30,
+      expiresAt: initial.body.expiresAt,
+    });
     await ref.update({
       startedAt: new Date(Date.now() - 31 * 60000).toISOString(),
       expiresAt: new Date(Date.now() - 60000).toISOString(),
     });
     const second = await checkIn(teammate, shop.id).expect(201);
     expect(second.body.timeoutMinutes).toBe(5);
+    expect(
+      Date.parse(second.body.expiresAt) - Date.parse(second.body.startedAt),
+    ).toBe(5 * 60000);
     const previous = (await ref.get()).data()!;
     expect(previous).toMatchObject({
       sessionStatus: 'expired',

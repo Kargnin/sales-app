@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Image,
@@ -18,8 +18,8 @@ import Animated, {
   useReducedMotion,
 } from "react-native-reanimated";
 import { useUIStore } from "../../stores/uiStore";
-import { useAuthStore } from "../../stores/authStore";
-import type { MenuItem } from "./sideMenuItems";
+import { settingsItem, type MenuItem } from "./sideMenuItems";
+import { SignOutDialog } from "../../features/settings/sign-out-dialog";
 import { Text } from "../ui/text";
 
 const mascotPartner = require("../../../assets/mascot_partner.png");
@@ -40,7 +40,8 @@ export function SideMenu({
   const activeTab = useSegments().at(1);
   const isDrawerOpen = useUIStore((s) => s.isDrawerOpen);
   const closeDrawer = useUIStore((s) => s.closeDrawer);
-  const logout = useAuthStore((s) => s.logout);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const hasSettings = items.includes(settingsItem);
 
   const translateX = useSharedValue(-DRAWER_WIDTH);
   const backdropOpacity = useSharedValue(0);
@@ -79,16 +80,19 @@ export function SideMenu({
     };
   });
 
+  function navigate(item: MenuItem) {
+    closeDrawer();
+    router.navigate(item.href);
+  }
+
   function renderItem(item: MenuItem) {
     const isActive = activeTab === item.name;
 
     return (
       <TouchableOpacity
         key={item.name}
-        onPress={() => {
-          closeDrawer();
-          router.navigate(item.href);
-        }}
+        onPress={() => navigate(item)}
+        focusable={isDrawerOpen}
         className={`flex-row min-h-[48px] items-center gap-3 rounded-xl p-3.5 mx-2 my-0.5 ${
           isActive
             ? "bg-surface-recessed border border-stone-border"
@@ -145,33 +149,44 @@ export function SideMenu({
         className="absolute left-0 bg-canvas border-r border-stone-border shadow-2xl rounded-r-2xl z-50"
       >
         {/* User Profile Header Section */}
-        <View className="px-6 mb-6 flex-row items-center gap-4">
-          <View className="w-12 h-12 rounded-full overflow-hidden bg-mascot-peach border border-stone-border flex-shrink-0">
-            <Image
-              source={mascotPartner}
-              style={{
-                width: "100%",
-                height: "100%",
-                transform: [{ scale: 1.15 }],
-              }}
-              resizeMode="cover"
-            />
-          </View>
-          <View className="flex-1 justify-center">
-            <Text
-              variant="heading-sm"
-              color="charcoal"
-              className="font-body-semibold text-[17px] leading-[22px] m-0"
-              numberOfLines={1}
-            >
-              {user.username}
-            </Text>
-            <Text variant="caption" numberOfLines={1}>
-              {user.tenantName}
-            </Text>
-          </View>
+        <View className="px-5 mb-4 flex-row items-center gap-2">
+          <TouchableOpacity
+            className="flex-1 min-h-[48px] flex-row items-center gap-3"
+            activeOpacity={0.7}
+            accessibilityRole="link"
+            accessibilityLabel={`Open profile for ${user.username}`}
+            disabled={!hasSettings}
+            focusable={isDrawerOpen}
+            onPress={() => navigate(settingsItem)}
+          >
+            <View className="w-12 h-12 rounded-full overflow-hidden bg-mascot-peach border border-stone-border flex-shrink-0">
+              <Image
+                source={mascotPartner}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  transform: [{ scale: 1.15 }],
+                }}
+                resizeMode="cover"
+              />
+            </View>
+            <View className="flex-1 justify-center">
+              <Text
+                variant="heading-sm"
+                color="charcoal"
+                className="font-body-semibold text-[17px] leading-[22px] m-0"
+                numberOfLines={1}
+              >
+                {user.username}
+              </Text>
+              <Text variant="caption" numberOfLines={1}>
+                {user.tenantName}
+              </Text>
+            </View>
+          </TouchableOpacity>
           <TouchableOpacity
             onPress={closeDrawer}
+            focusable={isDrawerOpen}
             className="w-12 h-12 items-center justify-center"
             accessibilityRole="button"
             accessibilityLabel="Close side menu"
@@ -185,14 +200,16 @@ export function SideMenu({
           className="flex-1 px-2"
           showsVerticalScrollIndicator={false}
         >
-          {items.map(renderItem)}
+          {items.filter((item) => item !== settingsItem).map(renderItem)}
         </ScrollView>
 
         {/* Bottom Utility Sections */}
-        <View className="mt-auto px-2 pt-4 border-t border-stone-border">
+        <View className="mt-auto px-2 pt-2 border-t border-stone-border">
+          {hasSettings && renderItem(settingsItem)}
           <TouchableOpacity
-            onPress={logout}
-            className="flex-row items-center gap-3 rounded-xl p-3.5 mx-2 my-0.5 mt-4 active:bg-surface-recessed/50"
+            onPress={() => setConfirmSignOut(true)}
+            focusable={isDrawerOpen}
+            className="flex-row min-h-[48px] items-center gap-3 rounded-xl p-3.5 mx-2 my-0.5 active:bg-surface-recessed/50"
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel="Sign out"
@@ -204,6 +221,9 @@ export function SideMenu({
           </TouchableOpacity>
         </View>
       </Animated.View>
+      {confirmSignOut && (
+        <SignOutDialog onClose={() => setConfirmSignOut(false)} />
+      )}
     </View>
   );
 }

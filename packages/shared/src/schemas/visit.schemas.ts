@@ -12,6 +12,17 @@ import {
 import { deviceLocationSchema } from './shop.schemas';
 
 const visitNotes = z.string().max(1000);
+const visitSessionTimeoutMinutes = z.number().int().min(5).max(30);
+export const tenantSettingsSchema = z
+  .object({ visitSessionTimeoutMinutes })
+  .strict();
+export type TenantSettings = z.infer<typeof tenantSettingsSchema>;
+export const updateTenantSettingsSchema = tenantSettingsSchema.extend(
+  submissionSchema.shape,
+);
+export type UpdateTenantSettingsInput = z.infer<
+  typeof updateTenantSettingsSchema
+>;
 
 export const MAX_VISIT_PHOTO_BYTES = 2 * 1024 * 1024;
 export const MAX_VISIT_PHOTO_DIMENSION = 2048;
@@ -170,7 +181,7 @@ export type VisitListItem = z.infer<typeof visitListItemSchema>;
 export const visitSchema = visitFields.extend({
   notes: visitNotes.nullable(),
   referenceLocationRevisionId: entityIdSchema,
-  timeoutMinutes: z.number().int().min(5).max(30),
+  timeoutMinutes: visitSessionTimeoutMinutes,
   endedAt: isoDateSchema.nullable(),
   hadLivePhoto: z.boolean(),
   missingPhotoReason: missingPhotoReason.nullable(),

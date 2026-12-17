@@ -82,7 +82,13 @@ describe('Live Firebase read sessions', () => {
     await exchange(admin.cookie).expect(200);
   });
 
-  it.each(['sign-out', 'expiry', 'deactivation', 'closing'] as const)(
+  it.each([
+    'sign-out',
+    'remote revocation',
+    'expiry',
+    'deactivation',
+    'closing',
+  ] as const)(
     'denies server and SDK access after %s, including after Firebase refresh',
     async (reason) => {
       const admin = await registerAdmin();
@@ -130,6 +136,17 @@ describe('Live Firebase read sessions', () => {
 
         const session = db.doc('sessions/' + actor.sessionId);
         switch (reason) {
+          case 'remote revocation': {
+            const other = await signIn(actor.email);
+            await request(app)
+              .post('/api/users/me/revoke-other-sessions')
+              .set('Cookie', other)
+              .send({ submissionId: randomUUID() })
+              .expect(200);
+            await exchange(other).expect(200);
+            expect((await session.get()).exists).toBe(false);
+            break;
+          }
           case 'sign-out':
             await request(app)
               .post('/api/auth/sign-out')

@@ -2,13 +2,19 @@ import { create } from "zustand";
 import { Platform } from "react-native";
 import type { z } from "zod";
 import {
+  cancelClosureSchema,
+  requestClosureSchema,
+  successSchema,
+  tenantClosureSchema,
   userSchema,
   type authProviderSchema,
   type AuthState,
   type RegisterBusinessInput,
   type RegisterSalesmanInput,
+  type TenantClosure,
   type User,
 } from "@sales-app/shared";
+import { formatTimestamp } from "../lib/format";
 import { ApiError, requestJson } from "../lib/http";
 import {
   clearProviderCookie,
@@ -25,6 +31,7 @@ interface AuthStore {
   status: AuthState["status"];
   user: User | null;
   identityId: string | null;
+  closure: TenantClosure | null;
   authError: string | null;
   login: (provider: z.infer<typeof authProviderSchema>) => Promise<void>;
   register: (input: RegisterBusinessInput) => Promise<void>;
@@ -51,6 +58,7 @@ async function expire(message: string | null) {
     status: "signedOut",
     user: null,
     identityId: null,
+    closure: null,
     authError: message,
   });
   await Promise.all([clearPrivateData(), clearProviderCookie()]);
@@ -63,6 +71,20 @@ function accountChanged() {
 function expectedUser({ status, user, identityId }: AuthStore) {
   if (status === "signedIn") return user?.id;
   if (status === "membershipRequired" && identityId) return identityId;
+}
+
+function enterRecovery(error: NonNullable<ApiError["closing"]>) {
+  const { identityId, closureId, closureRequestedAt, eraseAfter } = error;
+  const wasActive = expectedUser(useAuthStore.getState());
+  generation++;
+  useAuthStore.setState({
+    status: "tenantClosing",
+    user: null,
+    identityId,
+    closure: { closureId, closureRequestedAt, eraseAfter },
+    authError: null,
+  });
+  if (wasActive) return clearPrivateData();
 }
 
 // Every API command and SDK read belongs to the session that started it.
@@ -80,54 +102,163 @@ export async function withSession<T>(
     if (owner !== generation) throw accountChanged();
     return result;
   } catch (error) {
-    if (
-      owner === generation &&
-      error instanceof ApiError &&
-      (error.status === 401 ||
-        (error.membership && state.status === "signedIn"))
-    ) {
-      await expire("Your session is no longer active. Please sign in again.");
+    if (owner === generation && error instanceof ApiError) {
+      if (error.status === 403 && error.closing) {
+        // A different browser tab may already have signed back in for recovery.
+        await enterRecovery(error.closing);
+      } else if (
+        error.status === 401 ||
+        (error.membership && state.status === "signedIn")
+      ) {
+        await expire("Your session is no longer active. Please sign in again.");
+      }
     }
     throw error;
   }
 }
 
-async function loadIdentity(attempt: number, signingIn: boolean) {
+async function loadIdentity(
+  attempt: number,
+  signingIn: boolean,
+  expectedId?: string,
+) {
   if (attempt !== generation) return;
   try {
-    const user = await requestJson("/api/users/me", userSchema);
+    const user = await requestJson("/api/users/me", userSchema, {}, expectedId);
     if (attempt === generation)
       useAuthStore.setState({
         status: "signedIn",
         user,
         identityId: null,
+        closure: null,
         authError: null,
       });
   } catch (error) {
     if (attempt !== generation) return;
-    if (error instanceof ApiError && error.status === 403 && error.membership) {
+    if (error instanceof ApiError && error.status === 403 && error.closing) {
+      await enterRecovery(error.closing);
+    } else if (
+      error instanceof ApiError &&
+      error.status === 403 &&
+      error.membership
+    ) {
       useAuthStore.setState({
         status: "membershipRequired",
         user: null,
         identityId: error.membership.identityId,
+        closure: null,
         authError: null,
       });
     } else if (error instanceof ApiError && error.status === 401) {
       await expire(
         signingIn
           ? "This account couldn’t sign in. Please check your access and try again."
-          : null,
+          : expectedId
+            ? "This session is no longer active. Sign in again to check whether you can still cancel closure."
+            : null,
       );
     } else {
-      // Network failure cannot establish access or invalidate a cookie.
+      // Offline has no access. Keep the known identity so sign-out cannot
+      // revoke a different account's cookie after a browser tab switch.
       useAuthStore.setState({
         status: "offline",
         user: null,
-        identityId: null,
+        identityId: expectedId ?? null,
+        closure: null,
         authError: null,
       });
     }
   }
+}
+
+const closurePath = "/api/tenant/closure";
+
+export async function requestTenantClosure(submissionId: string) {
+  const { user } = useAuthStore.getState();
+  if (!user) throw accountChanged();
+  const owner = generation;
+  const body = requestClosureSchema.parse({ submissionId, confirm: true });
+  let closure: TenantClosure;
+  try {
+    closure = await withSession((id) =>
+      requestJson(
+        closurePath,
+        tenantClosureSchema,
+        { method: "POST", body },
+        id,
+      ),
+    );
+  } catch (error) {
+    if (owner !== generation) return;
+    if (error instanceof ApiError && error.status < 500 && error.status !== 409)
+      throw error;
+    // A lost acknowledgement may have left this device with a revoked session.
+    // Check it before allowing a retry, without sending another command.
+    await loadIdentity(owner, false, user.id);
+    if (owner !== generation) return;
+    if (useAuthStore.getState().status !== "signedIn") {
+      await clearPrivateData();
+      return;
+    }
+    throw new Error(
+      "Couldn’t confirm closure. Check your connection and try again.",
+    );
+  }
+  await expire(
+    `Closure requested. Sign in with the same Admin account before ${formatTimestamp(closure.eraseAfter)} (local time) to cancel.`,
+  );
+}
+
+// Recovery has no normal member session. Only check this closure or cancel it,
+// binding both requests to the verified account and the displayed closure.
+export async function recoverTenant(
+  closureId: string,
+  action: "check" | { submissionId: string },
+) {
+  const { status, identityId, closure } = useAuthStore.getState();
+  if (
+    status !== "tenantClosing" ||
+    !identityId ||
+    closureId !== closure?.closureId
+  )
+    throw accountChanged();
+  const owner = generation;
+  try {
+    if (action === "check") {
+      const current = await requestJson(
+        closurePath,
+        tenantClosureSchema,
+        {},
+        identityId,
+      );
+      if (owner !== generation) throw accountChanged();
+      if (current.closureId === closureId) return;
+    } else {
+      const body = cancelClosureSchema.parse({
+        closureId,
+        submissionId: action.submissionId,
+      });
+      await requestJson(
+        closurePath + "/cancel",
+        successSchema,
+        { method: "POST", body },
+        identityId,
+      );
+    }
+  } catch (error) {
+    if (owner !== generation) return;
+    if (
+      error instanceof ApiError &&
+      (error.status === 401 || error.status === 403)
+    )
+      return expire(
+        "Recovery access ended. Sign in again to check whether you can still cancel closure.",
+      );
+    if (!(error instanceof ApiError) || ![404, 409].includes(error.status))
+      throw error;
+  }
+  // Confirm live membership after cancellation or if another device changed it.
+  if (owner === generation) await loadIdentity(++generation, false, identityId);
 }
 
 // A verified identity has at most one membership. If the registration
@@ -199,6 +330,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   status: "loading",
   user: null,
   identityId: null,
+  closure: null,
   authError: null,
 
   login: async (provider) => {
@@ -219,9 +351,17 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
 
   logout: async () => {
     const attempt = ++generation;
-    logoutPending ??= { userId: expectedUser(get()) };
+    logoutPending ??= {
+      userId: get().user?.id ?? get().identityId ?? undefined,
+    };
     openOrderDraft(null);
-    set({ status: "loading", user: null, identityId: null, authError: null });
+    set({
+      status: "loading",
+      user: null,
+      identityId: null,
+      closure: null,
+      authError: null,
+    });
     try {
       await Promise.all([
         clearPrivateData(),
@@ -242,18 +382,38 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
 
   hydrate: async () => {
     if (logoutPending) return get().logout();
+    const { status, identityId } = get();
     const attempt = ++generation;
-    set({ status: "loading", user: null, identityId: null, authError: null });
+    set({
+      status: "loading",
+      user: null,
+      identityId: null,
+      closure: null,
+      authError: null,
+    });
     await clearPrivateData();
-    await loadIdentity(attempt, false);
+    await loadIdentity(
+      attempt,
+      false,
+      status === "offline" && identityId ? identityId : undefined,
+    );
   },
 }));
 
 // Loading and temporary outages say nothing about who owns a saved draft.
 useAuthStore.subscribe(({ status, user }, previous) => {
-  if (status === previous.status && user === previous.user) return;
+  if (
+    status === previous.status &&
+    user?.id === previous.user?.id &&
+    user?.tenantId === previous.user?.tenantId
+  )
+    return;
   if (status === "signedIn") openOrderDraft(user);
-  if (status === "signedOut" || status === "membershipRequired")
+  if (
+    status === "signedOut" ||
+    status === "membershipRequired" ||
+    status === "tenantClosing"
+  )
     openOrderDraft(null);
 });
 
@@ -262,7 +422,14 @@ useAuthStore.subscribe(({ status, user }, previous) => {
 export function observeWebSession() {
   if (Platform.OS !== "web") return;
   function onFocus() {
-    if (!expectedUser(useAuthStore.getState())) return;
+    const state = useAuthStore.getState();
+    if (state.closure) {
+      void recoverTenant(state.closure.closureId, "check").catch(() => {
+        /* A temporary outage leaves the recovery screen available. */
+      });
+      return;
+    }
+    if (!expectedUser(state)) return;
     void withSession((userId) =>
       requestJson("/api/users/me", userSchema, {}, userId),
     ).catch(() => {

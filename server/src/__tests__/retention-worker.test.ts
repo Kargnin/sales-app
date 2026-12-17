@@ -64,7 +64,7 @@ async function resolvedVisit(photo = false) {
       name: 'Synthetic',
       adminId: randomUUID(),
       teamVersion: 1,
-      visitTimeoutMinutes: 30,
+      settings: { visitSessionTimeoutMinutes: 30 },
       createdAt: data.startedAt,
     });
     if (photo)

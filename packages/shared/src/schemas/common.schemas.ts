@@ -99,6 +99,7 @@ export type TenantClosure = z.infer<typeof tenantClosureSchema>;
 export const tenantClosingSchema = requestErrorSchema.extend({
   ...tenantClosureSchema.shape,
   code: z.literal('TENANT_CLOSING'),
+  identityId: entityIdSchema,
 });
 export const apiErrorSchema = z.union([
   membershipRequiredSchema,

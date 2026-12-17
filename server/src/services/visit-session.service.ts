@@ -44,7 +44,8 @@ export function startVisit(actor: AuthPayload, input: CreateVisitCommand) {
     'visits.start',
     input,
     async (tx, business) => {
-      const { adminId, visitTimeoutMinutes } = business;
+      const { adminId, settings } = business;
+      const timeoutMinutes = settings.visitSessionTimeoutMinutes;
       const shop = (await tx.get(shops(tenantId).doc(shopId))).data();
       if (shop?.tenantId !== tenantId || shop.id !== shopId)
         throw new CommandError(404, 'Shop not found');
@@ -81,9 +82,9 @@ export function startVisit(actor: AuthPayload, input: CreateVisitCommand) {
         shopName: shop.name,
         notes: notes ?? null,
         referenceLocationRevisionId: reference.id,
-        timeoutMinutes: visitTimeoutMinutes,
+        timeoutMinutes,
         startedAt,
-        expiresAt: new Date(now + visitTimeoutMinutes * 60000).toISOString(),
+        expiresAt: new Date(now + timeoutMinutes * 60000).toISOString(),
         sessionStatus: 'active',
         endedAt: null,
         reviewStatus: evidence.failureReasons.length

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  accountSecuritySchema,
   createEmployeeCommandSchema,
   generateInviteCommandSchema,
   inviteResponseSchema,
@@ -7,6 +8,7 @@ import {
   offboardSalesmanSchema,
   teamQuerySchema,
   salesmanSchema,
+  submissionSchema,
   successSchema,
   teamSchema,
   updateEmployeeSchema,
@@ -30,6 +32,10 @@ import {
 import { readList, searchPrefix } from './paging.js';
 import { offboardSalesman } from '../services/identity-erasure.service.js';
 import {
+  accountSecurity,
+  revokeOtherSessions,
+} from '../services/settings.service.js';
+import {
   createSalesman,
   issueInvitation,
   profile,
@@ -43,6 +49,20 @@ import {
 
 const router = Router();
 router.use(authenticate);
+
+router.get('/me/security', authorize('profile:read'), async (req, res) => {
+  res.json(accountSecuritySchema.parse(await accountSecurity(req.user!)));
+});
+
+router.post(
+  '/me/revoke-other-sessions',
+  authorize('profile:edit'),
+  validate(submissionSchema),
+  async (req, res) => {
+    const result = await revokeOtherSessions(req.user!, req.body);
+    res.json(successSchema.parse(result));
+  },
+);
 
 router.get('/me', authorize('profile:read'), async (req, res) => {
   const actor = req.user!;

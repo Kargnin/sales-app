@@ -94,6 +94,7 @@ export async function authenticate(
       tenantClosingSchema.parse({
         error: 'Only closure cancellation is available',
         code: 'TENANT_CLOSING',
+        identityId: identity.id,
         ...closure,
       }),
     );

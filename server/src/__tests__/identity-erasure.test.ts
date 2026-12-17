@@ -454,9 +454,23 @@ describe('Restricted Tenant closure', () => {
     const recovery = tenantClosingSchema.parse(
       (await profile(cookie).expect(403)).body,
     );
-    expect(recovery).toMatchObject({ code: 'TENANT_CLOSING', ...closure });
+    expect(recovery).toMatchObject({
+      code: 'TENANT_CLOSING',
+      identityId: admin.id,
+      ...closure,
+    });
     await post(cookie, '/auth/firebase-token', {}).expect(403);
     await request(app).get('/api/orders').set('Cookie', cookie).expect(403);
+    for (const path of ['/api/users/me/security', '/api/tenant/settings'])
+      await request(app).get(path).set('Cookie', cookie).expect(403, recovery);
+    await post(cookie, '/api/users/me/revoke-other-sessions', {
+      submissionId: randomUUID(),
+    }).expect(403, recovery);
+    await request(app)
+      .patch('/api/tenant/settings')
+      .set('Cookie', cookie)
+      .send({ submissionId: randomUUID(), visitSessionTimeoutMinutes: 5 })
+      .expect(403, recovery);
     await request(app)
       .get(closurePath)
       .set('Cookie', cookie)
@@ -464,6 +478,7 @@ describe('Restricted Tenant closure', () => {
     await post(cookie, closurePath, input).expect(200, closure);
     await post(cookie, closurePath, confirmed()).expect(409);
     const undo = { submissionId: randomUUID(), closureId: closure.closureId };
+    await cancel(cookie, undo).set('X-Expected-User', outsider.id).expect(401);
     await cancel(outsider.cookie, undo).expect(409);
     await cancel(cookie, { ...undo, closureId: randomUUID() }).expect(409);
     await membershipRef(admin.id).update({ role: 'salesman' });

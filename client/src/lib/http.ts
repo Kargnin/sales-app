@@ -17,6 +17,7 @@ export class ApiError extends Error {
   readonly fields?: ErrorBody["fields"];
   readonly current?: unknown;
   readonly membership?: Extract<ErrorBody, { code: "MEMBERSHIP_REQUIRED" }>;
+  readonly closing?: Extract<ErrorBody, { code: "TENANT_CLOSING" }>;
 
   constructor(
     readonly status: number,
@@ -25,8 +26,9 @@ export class ApiError extends Error {
     super(body.error);
     this.fields = body.fields;
     this.current = body.current;
-    if ("code" in body && body.code === "MEMBERSHIP_REQUIRED") {
-      this.membership = body;
+    if ("code" in body) {
+      if (body.code === "MEMBERSHIP_REQUIRED") this.membership = body;
+      if (body.code === "TENANT_CLOSING") this.closing = body;
     }
   }
 }

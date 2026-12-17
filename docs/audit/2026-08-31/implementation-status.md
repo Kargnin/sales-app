@@ -2,10 +2,20 @@
 
 ## Current status — 17 December 2026
 
-**ADM-10 passed CI. ADM-11 passed local checks and awaits CI.** Start ADM-12 after local acceptance and push of [ADM-11](./admin-first-backlog.md#adm-11--make-the-dashboard-truthful-and-actionable). CI must pass before merge.
+**ADM-11 passed CI. ADM-12 passed local checks and awaits CI.** Start ADM-13 after local acceptance and push of [ADM-12](./admin-first-backlog.md#adm-12--finish-required-profile-settings-and-tenant-closure-ux). Client, Server and Shared CI must pass before merge.
+
+### ADM-12 — Profile, settings and business closure
+
+- **Account.** In [Profile & settings](../../../client/app/%28admin%29/more/index.tsx), the Admin can edit or clear the phone number, check the linked provider and session times, and sign out other sessions. Revoking those sessions preserves the current draft. Signing out here clears it and cached business data.
+- **Visit timeout.** Each Tenant has [typed settings](../../../server/README.md#profile-sessions-and-tenant-settings). The timeout defaults to 30 minutes and accepts whole minutes from 5 through 30. Only new Visits use a changed value.
+- **Closure.** Confirmation ends all sessions and pauses public Order links. During the 30-day grace period, only the original Admin can sign back in for [recovery](../../../client/src/features/settings/closure-recovery.tsx). Cancelling requires a fresh deadline check and confirmation. The app checks membership again before showing private screens. Old sessions stay revoked.
+- **Verification.** Independent review and 817 tests in 78 suites passed without skips, including 439 Server, 111 Shared and 267 Client tests. Clean install, typecheck, server build, compiled health and shutdown, Docker storage and fresh Android and web exports passed. Synthetic checks covered denied Firebase reads after token refresh, expiry, lost acknowledgements and [changed accounts during recovery](../../../client/src/__tests__/features/TenantClosure.test.tsx).
+- **Android emulator.** With isolated data, QA verified keyboard dismissal, timeout limits and new Visit deadlines, draft preservation, remote sign-out and access denial. During closure, an Orders deep link stayed blocked. After a failed deadline check, retry and cancellation restored access with the draft cleared.
+- **Before release.** Deploy and verify the new [sessions index](../../../firestore.indexes.json) on `userId` and `expiresAt` ascending. The hosted index, real provider sign-in on two devices and physical Android verification remain open. Closure used only disposable fixtures. REL-01 still requires owner approval of [retention and recovery procedures](../../../server/retention-erasure.md).
 
 ### ADM-11 — Dashboard metrics and navigation
 
+- Client, Server and Shared passed [CI at `edb434d`](https://github.com/Kargnin/sales-app/actions/runs/49980180695).
 - **Metrics.** The [Dashboard API](../../../server/README.md#dashboard-metrics) reads four metrics from one snapshot. Order value and accepted Visits cover all time. Active Salesmen and pending Shops are current counts. Held and delivered Orders contribute their value. Cancelled Orders do not. Personal totals use the actual Creator and visiting Salesman. No trend or online presence is inferred.
 - **Navigation.** The [Dashboard](../../../client/app/%28admin%29/dashboard.tsx) shows up to three recent Orders and three Visit starts, each list on its own snapshot. Choose a row for details, **View all** for the corresponding list, or **Review shops** for pending approvals. The Order shortcut offers a new Order, draft recovery or a submission check as appropriate.
 - **Verification.** Engineering review and 792 tests across 75 suites passed without skips, including 433 Server, 109 Shared and 250 Client tests. Build, typecheck, compiled checks, storage and Android and web exports passed. The [client tests](../../../client/src/__tests__/features/Dashboard.test.tsx) cover empty state, links, retries and access loss. The [emulator tests](../../../server/src/__tests__/dashboard.test.ts) cover Tenant and role boundaries.

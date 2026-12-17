@@ -4,8 +4,19 @@ import {
   requestClosureSchema,
   successSchema,
   tenantClosureSchema,
+  tenantSettingsSchema,
+  updateTenantSettingsSchema,
 } from '@sales-app/shared';
-import { identify, validate } from '../middleware/index.js';
+import {
+  authenticate,
+  authorize,
+  identify,
+  validate,
+} from '../middleware/index.js';
+import {
+  getTenantSettings,
+  updateTenantSettings,
+} from '../services/settings.service.js';
 import {
   cancelClosure,
   getClosure,
@@ -13,7 +24,27 @@ import {
 } from '../services/identity-erasure.service.js';
 
 const router = Router();
-router.use(identify);
+router.get(
+  '/settings',
+  authenticate,
+  authorize('tenant:settings'),
+  async (req, res) => {
+    res.json(tenantSettingsSchema.parse(await getTenantSettings(req.user!)));
+  },
+);
+
+router.patch(
+  '/settings',
+  authenticate,
+  authorize('tenant:settings'),
+  validate(updateTenantSettingsSchema),
+  async (req, res) => {
+    const settings = await updateTenantSettings(req.user!, req.body);
+    res.json(tenantSettingsSchema.parse(settings));
+  },
+);
+
+router.use('/closure', identify);
 
 router.get('/closure', async (req, res) => {
   res.json(tenantClosureSchema.parse(await getClosure(req.identity!)));

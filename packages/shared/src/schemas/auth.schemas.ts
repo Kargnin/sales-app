@@ -6,6 +6,7 @@ import {
   listQuery,
   paginationSchema,
   submissionSchema,
+  tenantClosureSchema,
 } from './common.schemas';
 
 const phone = z
@@ -172,6 +173,17 @@ export const userSchema = memberSchema.extend({
 export type User = z.infer<typeof userSchema>;
 
 export const authProviderSchema = z.enum(['google', 'apple']);
+export const accountSecuritySchema = z
+  .object({
+    user: userSchema,
+    provider: authProviderSchema,
+    signedInAt: isoDateSchema,
+    expiresAt: isoDateSchema,
+    otherSessionCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export type AccountSecurity = z.infer<typeof accountSecuritySchema>;
+
 // The only optional profile is a local development run with real Google OAuth.
 // Neither missing Apple credentials nor a demo project selects it implicitly.
 export function isGoogleLocalProfile(settings: {
@@ -219,6 +231,13 @@ export const authStateSchema = z.discriminatedUnion('status', [
     .object({
       status: z.literal('membershipRequired'),
       identityId: entityIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      status: z.literal('tenantClosing'),
+      identityId: entityIdSchema,
+      closure: tenantClosureSchema,
     })
     .strict(),
   z.object({ status: z.literal('signedIn'), user: userSchema }).strict(),

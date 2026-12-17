@@ -19,10 +19,14 @@ import {
   updateShopCommandSchema,
   registerSalesmanSchema,
   updateProfileSchema,
+  accountSecuritySchema,
+  tenantSettingsSchema,
+  updateTenantSettingsSchema,
   offboardSalesmanSchema,
   requestClosureSchema,
   cancelClosureSchema,
   apiErrorSchema,
+  authStateSchema,
   isGoogleLocalProfile,
 } from '../schemas/index';
 
@@ -77,14 +81,27 @@ describe('Retention requests', () => {
       submissionId,
       closureId,
     });
-    const recovery = {
-      error: 'Closure pending',
-      code: 'TENANT_CLOSING',
+    const closure = {
       closureId,
       closureRequestedAt: '2027-01-01T00:00:00Z',
       eraseAfter: '2027-01-31T00:00:00Z',
     };
+    const identityId = 'f0125b30-94b3-4fee-9843-a8d8bb8d457d';
+    const recovery = {
+      error: 'Closure pending',
+      code: 'TENANT_CLOSING',
+      identityId,
+      ...closure,
+    };
+    const state = { status: 'tenantClosing', identityId, closure };
+    expect(authStateSchema.parse(state)).toEqual(state);
+    expect(authStateSchema.safeParse({ ...state, user: {} }).success).toBe(
+      false,
+    );
     expect(apiErrorSchema.parse(recovery)).toEqual(recovery);
+    expect(
+      apiErrorSchema.safeParse({ ...recovery, identityId: undefined }).success,
+    ).toBe(false);
     expect(
       apiErrorSchema.safeParse({ ...recovery, email: 'private@demo.test' })
         .success,
@@ -154,6 +171,35 @@ describe('Verified membership inputs', () => {
       updateProfileSchema.safeParse({ submissionId: shopId }).success,
     ).toBe(false);
   });
+
+  it('exposes the verified provider and session summary without credentials', () => {
+    const summary = {
+      user: {
+        id: shopId,
+        tenantId: productId,
+        tenantName: 'Soap Co',
+        username: 'owner',
+        email: 'owner@example.org',
+        phone: null,
+        role: 'admin',
+        status: 'active',
+        createdAt: '2026-12-16T10:00:00Z',
+      },
+      provider: 'apple',
+      signedInAt: '2026-12-16T10:00:00Z',
+      expiresAt: '2026-12-23T10:00:00Z',
+      otherSessionCount: 1,
+    };
+    expect(accountSecuritySchema.parse(summary)).toEqual(summary);
+    for (const extra of [
+      { provider: 'password' },
+      { token: 'secret' },
+      { otherSessionCount: -1 },
+    ])
+      expect(
+        accountSecuritySchema.safeParse({ ...summary, ...extra }).success,
+      ).toBe(false);
+  });
 });
 
 const shopId = '550e8400-e29b-41d4-a716-446655440000';
@@ -166,8 +212,22 @@ const visitCapture = {
 };
 
 describe('Online commands', () => {
+  it('sets only a whole-minute Visit timeout from 5 through 30', () => {
+    for (const visitSessionTimeoutMinutes of [5, 16, 30]) {
+      const settings = { visitSessionTimeoutMinutes };
+      expect(tenantSettingsSchema.parse(settings)).toEqual(settings);
+      const command = { submissionId: shopId, ...settings };
+      expect(updateTenantSettingsSchema.parse(command)).toEqual(command);
+    }
+    for (const visitSessionTimeoutMinutes of [4, 5.5, 31, '30', null])
+      expect(
+        tenantSettingsSchema.safeParse({ visitSessionTimeoutMinutes }).success,
+      ).toBe(false);
+  });
+
   it('requires a UUID on submission and rejects client authority', () => {
     for (const [schema, fields] of [
+      [updateTenantSettingsSchema, { visitSessionTimeoutMinutes: 10 }],
       [
         createEmployeeCommandSchema,
         { username: 'seller', email: 'seller@example.org' },

@@ -8,10 +8,10 @@ Run the [identity lifecycle tests](src/__tests__/identity-erasure.test.ts) and [
 
 1. Use `PATCH /api/users/:id` with `status` set to `inactive` for temporary deactivation. Access stops immediately. The Admin can restore the same membership and the Salesman signs in again.
 2. For permanent offboarding, send `POST /api/users/:id/offboard` with `submissionId` and `confirm` set to `true`. The server revokes access, removes sessions and blocks reactivation. The [worker](src/services/identity-erasure.service.ts) removes the Firebase UID, Better Auth user, Google or Apple binding, sessions, same-Tenant invitations and identity reservations. Only the opaque ID and former role remain in `formerMembers`. Order, Payment, Refund and audit references stay intact. A future signup cannot reclaim that ID.
-3. To start Tenant closure, send `POST /api/tenant/closure` with `submissionId` and `confirm` set to `true`. All active team sessions end, including the requesting Admin's. Use the original Admin provider account to sign in again. During grace, `GET /api/users/me` returns HTTP 403 with `TENANT_CLOSING` and the recovery details. `GET /api/tenant/closure` returns only `closureId`, `closureRequestedAt` and `eraseAfter`.
+3. To start Tenant closure, send `POST /api/tenant/closure` with `submissionId` and `confirm` set to `true`. All active team sessions end, including the requesting Admin's. Use the original Admin provider account to sign in again. During grace, `GET /api/users/me` returns HTTP 403 with `TENANT_CLOSING`, the verified `identityId` and the recovery details. Send that ID in `X-Expected-User` during recovery to reject a changed browser account. `GET /api/tenant/closure` returns only `closureId`, `closureRequestedAt` and `eraseAfter`.
 4. Before `eraseAfter`, send `POST /api/tenant/closure/cancel` with a new `submissionId` and the current `closureId`. Cancellation removes the pending job. Pre-closure credentials stay revoked. At the exact deadline, cancellation is unavailable even if the worker has yet to run.
 
-Use synthetic identities for these tests. Hosted provider and credential checks remain a release requirement. Team and Settings UI belong to ADM-09 and ADM-12.
+Use synthetic identities for these tests. Hosted provider and credential checks remain a release requirement.
 
 ## Final closure
 

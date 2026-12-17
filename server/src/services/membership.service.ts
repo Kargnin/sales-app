@@ -148,7 +148,7 @@ export async function registerBusiness(
       adminId: admin.id,
       status: 'active',
       teamVersion: 0,
-      visitTimeoutMinutes: 30,
+      settings: { visitSessionTimeoutMinutes: 30 },
       createdAt: admin.createdAt,
     });
     return { ...profile(admin), tenantName: input.businessName };

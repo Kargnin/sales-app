@@ -12,6 +12,7 @@ import {
   type Product as ProductData,
   type Shop,
   type TenantClosure,
+  type TenantSettings,
 } from '@sales-app/shared';
 import { db } from './connection.js';
 import { CommandError } from './errors.js';
@@ -21,7 +22,7 @@ export interface Tenant extends Partial<TenantClosure> {
   name: string;
   adminId: string;
   status: 'active' | 'closing' | 'closed';
-  visitTimeoutMinutes: number;
+  settings: TenantSettings;
   teamVersion: number;
   createdAt: string;
 }
@@ -75,7 +76,7 @@ export async function reserveUserId(tx: Transaction, email: string) {
   return id;
 }
 
-const sessions = db.collection('sessions');
+export const sessions = db.collection('sessions');
 
 // Deactivate membership and revoke the same sessions used by the Firebase
 // rules atomically. Call after all other transaction reads.
