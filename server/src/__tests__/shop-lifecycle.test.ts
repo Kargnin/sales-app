@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { tenantRef } from '../db/schema.js';
-import { orderDetail, recordPayment } from '../services/order.service.js';
+import { orderDetail } from '../services/order.service.js';
+import { recordPayment } from '../services/order-finance.service.js';
 import {
   type Actor,
   createOrder,

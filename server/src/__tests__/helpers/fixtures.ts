@@ -103,12 +103,17 @@ export async function createProduct(
   return body;
 }
 
-export function orderBody(shopId: string, productId: string, quantity = 1) {
+export function orderBody(
+  shopId: string,
+  productId: string,
+  quantity = 1,
+  expectedProductVersion = 1,
+) {
   return {
     submissionId: randomUUID(),
     shopId,
     intakeMethod: 'phone',
-    items: [{ productId, quantity }],
+    items: [{ productId, quantity, expectedProductVersion }],
   };
 }
 
@@ -117,11 +122,12 @@ export async function createOrder(
   shopId: string,
   productId: string,
   quantity = 1,
+  expectedProductVersion = 1,
 ) {
   const { body } = await request(app)
     .post('/api/orders')
     .set('Cookie', creator.cookie)
-    .send(orderBody(shopId, productId, quantity))
+    .send(orderBody(shopId, productId, quantity, expectedProductVersion))
     .expect(201);
   return body;
 }

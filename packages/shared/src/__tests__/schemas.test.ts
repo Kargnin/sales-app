@@ -257,14 +257,14 @@ describe('Shop registration', () => {
 });
 
 describe('Order inputs', () => {
-  const item = { productId, quantity: 10 };
+  const item = { productId, quantity: 10, expectedProductVersion: 1 };
   const order = {
     shopId,
     submissionId: '550e8400-e29b-41d4-a716-446655440002',
     intakeMethod: 'phone',
     items: [item],
   };
-  it('accepts only product and quantity on a line', () => {
+  it('accepts product, reviewed version and quantity on a line without accepting a price', () => {
     expect(createOrderSchema.safeParse(order).success).toBe(true);
     expect(
       createOrderSchema.safeParse({
@@ -282,7 +282,7 @@ describe('Order inputs', () => {
     expect(
       createOrderSchema.safeParse({
         ...order,
-        items: [{ productId, quantity }],
+        items: [{ ...item, quantity }],
       }).success,
     ).toBe(false);
   });

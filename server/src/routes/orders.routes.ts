@@ -4,9 +4,8 @@ import { entityId, shops } from '../db/schema.js';
 import {
   hasPermission,
   canReadShop,
-  createOrderSchema,
-  createPaymentBodySchema,
-  markAsPaidSchema,
+  orderTransitionSchemas,
+  orderTransitionActionSchema,
   cancelOrderSchema,
   orderListSchema,
   orderQuerySchema,
@@ -24,10 +23,13 @@ import {
   orderDetail,
   cancelPublicOrder,
   orders,
-  placeOrder,
+  changeOrder,
   publicOrder,
-  recordPayment,
+  requestPublicCancellation,
 } from '../services/order.service.js';
+import { transitionPermission } from '../services/order-policy.js';
+import financeRouter from './order-finance.routes.js';
+import signingRouter from './order-signing.routes.js';
 import { inDateRange, readList, searchPrefix } from './paging.js';
 
 const router = Router();
@@ -60,7 +62,18 @@ router.post(
   },
 );
 
+router.post(
+  '/public/request-cancellation',
+  publicOrderLimiter,
+  validate(cancelOrderSchema),
+  async (req, res) => {
+    res.json(successSchema.parse(await requestPublicCancellation(req.body)));
+  },
+);
+
 router.use(authenticate, apiOrderLimiter);
+router.use(financeRouter);
+router.use(signingRouter);
 
 async function listOrders(req: Request, res: Response) {
   const { tenantId, role, sub } = req.user!;
@@ -80,12 +93,7 @@ async function listOrders(req: Request, res: Response) {
       throw new CommandError(404, 'Shop not found');
     query = query.where('shopId', '==', id);
   }
-  if (filters.status === 'pending_collection')
-    query = query.where('statusKeys', 'array-contains-any', [
-      'unpaid',
-      'partially_paid',
-    ]);
-  else if (filters.status)
+  if (filters.status)
     query = query.where('statusKeys', 'array-contains', filters.status);
   query = searchPrefix(query, 'shopNameKey', filters.search);
   res.json(
@@ -114,24 +122,20 @@ router.get('/:id', async (req, res) => {
   res.json(await orderDetail(req.user!, req.params.id));
 });
 
-router.post('/', validate(createOrderSchema), async (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.status(201).json(await placeOrder(req.user!, req.body));
-});
-
-router.post(
-  '/:id/payments',
-  validate(createPaymentBodySchema),
-  async (req, res) => {
-    res
-      .status(201)
-      .json(await recordPayment(req.user!, req.params.id as string, req.body));
-  },
-);
-router.post('/:id/mark-paid', validate(markAsPaidSchema), async (req, res) => {
-  res
-    .status(201)
-    .json(await recordPayment(req.user!, req.params.id as string, req.body));
-});
+for (const action of orderTransitionActionSchema.options) {
+  router.post(
+    '/:id/' + action,
+    authorize(transitionPermission(action)),
+    validate(orderTransitionSchemas[action]),
+    async (req, res) => {
+      res.json(
+        await changeOrder(req.user!, entityId(req.params.id), {
+          ...req.body,
+          action,
+        }),
+      );
+    },
+  );
+}
 
 export default router;

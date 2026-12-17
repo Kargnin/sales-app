@@ -3,7 +3,10 @@ import request from 'supertest';
 import { afterEach, expect, it, vi } from 'vitest';
 import { db } from '../db/connection.js';
 import { membershipRef, tenantRef } from '../db/schema.js';
-import { correctPayment, recordRefund } from '../services/order.service.js';
+import {
+  correctPayment,
+  recordRefund,
+} from '../services/order-finance.service.js';
 import {
   retentionJobs,
   retentionKey,
@@ -102,6 +105,7 @@ it('waits 30 days, revokes public links and drains the nested ledger in bounded 
     })
     .expect(201);
   await correctPayment(actor, order.id, body.payment.id, {
+    expectedVersion: body.version,
     submissionId: randomUUID(),
     effectiveAmount: '9.00',
     reason: 'Keying error',
@@ -111,6 +115,7 @@ it('waits 30 days, revokes public links and drains the nested ledger in bounded 
     .send({ submissionId: randomUUID(), token: publicToken })
     .expect(200);
   await recordRefund(actor, order.id, {
+    expectedVersion: 4,
     submissionId: randomUUID(),
     amount: '1.00',
     refundMethod: 'upi',

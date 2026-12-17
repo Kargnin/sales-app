@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { beforeAll, it, describe, expect } from 'vitest';
 import request from 'supertest';
+import { MAX_ORDER_LINES } from '@sales-app/shared';
 import {
   session,
   registerAdmin,
@@ -9,20 +10,18 @@ import {
   createShop,
   createOrder,
   orderBody,
+  missingPhoto,
   publicTokenFrom,
   type Actor,
 } from './helpers/fixtures.js';
 import { app } from './helpers/http.js';
-import { shops, tenantRef } from '../db/schema.js';
-import {
-  correctPayment,
-  orders,
-  recordRefund,
-} from '../services/order.service.js';
+import { products, shops, tenantRef } from '../db/schema.js';
+import { orders } from '../services/order.service.js';
+import { correctPayment } from '../services/order-finance.service.js';
 import { db } from '../db/connection.js';
 
 describe('Order persistence, Retailer access and payments', () => {
-  let admin: Actor, salesman: Actor, outsider: Actor;
+  let admin: Actor, salesman: Actor, colleague: Actor, outsider: Actor;
   let shopId: string, productId: string;
   const base = '/api/orders';
   const saved = (id: string) => orders(admin.tenantId).doc(id);
@@ -61,6 +60,7 @@ describe('Order persistence, Retailer access and payments', () => {
   beforeAll(async () => {
     admin = await registerAdmin();
     salesman = await registerSalesman(admin);
+    colleague = await registerSalesman(admin);
     outsider = await registerAdmin();
     shopId = (await createShop(admin)).id;
     productId = (await createProduct(admin)).id;
@@ -125,7 +125,7 @@ describe('Order persistence, Retailer access and payments', () => {
       const { body: first } = await submit(input).expect(201);
       const changed = await submit({
         ...input,
-        items: [{ productId, quantity: 2 }],
+        items: [{ ...input.items[0], quantity: 2 }],
       }).expect(409);
       expect(JSON.stringify(changed.body)).not.toContain(
         publicTokenFrom(first),
@@ -189,7 +189,11 @@ describe('Order persistence, Retailer access and payments', () => {
     it('rejects an unknown Product without a partial write', async () => {
       const before = (await orders(admin.tenantId).get()).size;
       const body = orderBody(shopId, productId);
-      body.items.push({ productId: randomUUID(), quantity: 1 });
+      body.items.push({
+        productId: randomUUID(),
+        quantity: 1,
+        expectedProductVersion: 1,
+      });
       await submit(body).expect(400);
       expect((await orders(admin.tenantId).get()).size).toBe(before);
     });
@@ -211,6 +215,14 @@ describe('Order persistence, Retailer access and payments', () => {
       await submit({ ...body, items: [body.items[0], body.items[0]] }).expect(
         400,
       );
+      await submit({
+        ...body,
+        items: Array.from({ length: MAX_ORDER_LINES + 1 }, () => ({
+          productId: randomUUID(),
+          quantity: 1,
+          expectedProductVersion: 1,
+        })),
+      }).expect(400);
     });
     it.each([
       { createdByUserId: randomUUID() },
@@ -218,6 +230,11 @@ describe('Order persistence, Retailer access and payments', () => {
       { status: 'confirmed' },
       { tenantId: randomUUID() },
       { source: 'whatsapp' },
+      { orderSource: 'phone' },
+      { salesmanId: randomUUID() },
+      { invoiceNumber: '00001' },
+      { taxRate: '0.18' },
+      { stockQuantity: 5 },
     ])('rejects client-controlled fields %o', async (values) => {
       await submit({ ...orderBody(shopId, productId), ...values }).expect(400);
     });
@@ -227,6 +244,19 @@ describe('Order persistence, Retailer access and payments', () => {
         ...body,
         items: [{ ...body.items[0], unitPrice: '0.01' }],
       }).expect(400);
+    });
+    it('prices exactly beyond the safe integer range and ignores any stock value', async () => {
+      const product = await createProduct(admin, 'Large pack', '9999999999.99');
+      const ref = products(admin.tenantId).doc(product.id);
+      await ref.update({ stockQuantity: 0 });
+      const order = await createOrder(admin, shopId, product.id, 1000000);
+      expect(order.totalAmount).toBe('9999999999990000.00');
+      const stored = (await saved(order.id).get()).data();
+      expect(JSON.stringify(stored)).not.toMatch(/stock|tax|invoice/i);
+      const { body } = await pay(order.id, '9999999999989999.99').expect(201);
+      expect(body.outstandingAmount).toBe('0.01');
+      await cancel(publicTokenFrom(order)).expect(200);
+      expect((await ref.get()).get('stockQuantity')).toBe(0);
     });
     it('derives the Admin Creator for a phone order', async () => {
       const order = await createOrder(admin, shopId, productId);
@@ -275,7 +305,11 @@ describe('Order persistence, Retailer access and payments', () => {
     it('computes exact totals and snapshots across multiple Products', async () => {
       const second = await createProduct(admin, 'Mini Soap', '0.07');
       const input = orderBody(shopId, productId, 2);
-      input.items.push({ productId: second.id, quantity: 3 });
+      input.items.push({
+        productId: second.id,
+        quantity: 3,
+        expectedProductVersion: second.version,
+      });
       const { body: order } = await submit(input).expect(201);
       expect(order.totalAmount).toBe('51.21');
       expect(order.createdByUserId).toBe(salesman.id);
@@ -293,7 +327,8 @@ describe('Order persistence, Retailer access and payments', () => {
     });
     it('preserves historical item names and prices after catalog changes', async () => {
       const product = await createProduct(admin, 'Old Name', '15.99');
-      const order = await createOrder(salesman, shopId, product.id, 3);
+      const original = orderBody(shopId, product.id, 3);
+      const { body: order } = await submit(original).expect(201);
       await request(app)
         .patch('/api/products/' + product.id)
         .set('Cookie', admin.cookie)
@@ -313,7 +348,37 @@ describe('Order persistence, Retailer access and payments', () => {
           .set('Cookie', admin.cookie)
           .send({ submissionId: randomUUID(), expectedVersion })
           .expect(200);
-      const next = await createOrder(salesman, shopId, product.id, 3);
+      await submit(original).expect(201, order);
+      const stale = orderBody(shopId, product.id, 3);
+      const { body: conflict } = await submit(stale).expect(409);
+      expect(conflict.current).toMatchObject({
+        id: product.id,
+        version: 4,
+        sellingPrice: '35.00',
+      });
+      const tenant = tenantRef(admin.tenantId);
+      expect(
+        (
+          await tenant
+            .collection('commandReceipts')
+            .doc(stale.submissionId)
+            .get()
+        ).exists,
+      ).toBe(false);
+      expect(
+        (
+          await orders(admin.tenantId)
+            .where('submissionId', '==', stale.submissionId)
+            .get()
+        ).empty,
+      ).toBe(true);
+      const next = await createOrder(
+        salesman,
+        shopId,
+        product.id,
+        3,
+        conflict.current.version,
+      );
       expect(next.items[0]).toMatchObject({
         productNameSnapshot: 'New Name',
         unitSellingPrice: '35.00',
@@ -344,6 +409,102 @@ describe('Order persistence, Retailer access and payments', () => {
         .set('Cookie', admin.cookie)
         .expect(200);
       expect(result.body.fulfilmentStage).toBe('not_started');
+    });
+  });
+
+  describe('Visit linkage', () => {
+    const start = async (shopId: string, who = salesman) => {
+      const { body } = await request(app)
+        .post('/api/visits')
+        .set('Cookie', who.cookie)
+        .send({ submissionId: randomUUID(), shopId, photo: missingPhoto })
+        .expect(201);
+      return tenantRef(who.tenantId).collection('visits').doc(body.id);
+    };
+    const lock = (id: string) =>
+      tenantRef(admin.tenantId).collection('activeVisits').doc(id);
+
+    it('completes only the visiting Salesman’s Session and accepts one Order for it', async () => {
+      const shop = await createShop(admin);
+      const visit = await start(shop.id);
+      const input = {
+        ...orderBody(shop.id, productId),
+        intakeMethod: 'in_person',
+      };
+      const linked = { ...input, visitId: visit.id };
+      await submit(input).expect(400);
+      await submit({ ...linked, intakeMethod: 'phone' }).expect(400);
+      await submit({ ...linked, shopId }).expect(404);
+      await submit({ ...linked, visitId: randomUUID() }).expect(404);
+      await request(app)
+        .post(base)
+        .set('Cookie', colleague.cookie)
+        .send(linked)
+        .expect(404);
+      await request(app)
+        .post(base)
+        .set('Cookie', admin.cookie)
+        .send(linked)
+        .expect(403);
+      expect((await visit.get()).get('sessionStatus')).toBe('active');
+      const results = await Promise.all([
+        submit(linked),
+        submit({ ...linked, submissionId: randomUUID() }),
+      ]);
+      expect(results.map(({ status }) => status).sort()).toEqual([201, 409]);
+      const order = results.find(({ status }) => status === 201)!.body;
+      expect(order).toMatchObject({
+        activeHolds: ['visit_review'],
+        visitId: visit.id,
+        createdByUserId: salesman.id,
+        intakeMethod: 'in_person',
+      });
+      expect((await visit.get()).data()).toMatchObject({
+        orderId: order.id,
+        sessionStatus: 'completed',
+        endedAt: order.createdAt,
+      });
+      expect((await lock(shop.id).get()).exists).toBe(false);
+      await submit({ ...linked, submissionId: order.submissionId }).expect(
+        201,
+        order,
+      );
+    });
+
+    it.each(['auto_verified', 'admin_accepted'])(
+      'applies no Visit hold for an %s Visit',
+      async (reviewStatus) => {
+        const shop = await createShop(admin);
+        const visit = await start(shop.id);
+        await visit.update({ reviewStatus });
+        const { body } = await submit({
+          ...orderBody(shop.id, productId),
+          intakeMethod: 'in_person',
+          visitId: visit.id,
+        }).expect(201);
+        expect(body).toMatchObject({ visitId: visit.id, activeHolds: [] });
+      },
+    );
+
+    it('retains a late Order for review without reopening the Session or releasing its successor', async () => {
+      const shop = await createShop(admin);
+      const visit = await start(shop.id);
+      const expiresAt = new Date(Date.now() - 1000).toISOString();
+      await visit.update({ expiresAt });
+      const next = await start(shop.id, colleague);
+      const { body } = await submit({
+        ...orderBody(shop.id, productId),
+        intakeMethod: 'in_person',
+        visitId: visit.id,
+      }).expect(201);
+      expect(body.activeHolds).toEqual(['visit_review']);
+      expect((await visit.get()).data()).toMatchObject({
+        orderId: body.id,
+        sessionStatus: 'expired',
+        endedAt: expiresAt,
+      });
+      expect((await lock(shop.id).get()).get('visitId')).toBe(next.id);
+      expect((await next.get()).get('sessionStatus')).toBe('active');
     });
   });
 
@@ -445,22 +606,28 @@ describe('Order persistence, Retailer access and payments', () => {
   describe('Payments', () => {
     it('projects effective collections to field staff, protects correction history, and shows only totals publicly', async () => {
       const order = await newOrder();
-      const actor = session(admin, 'admin');
       const { body: first } = await pay(order.id, '10.10').expect(201);
       expect(first).toMatchObject({
         outstandingAmount: '15.40',
         payment: { recordedByUserId: admin.id, amountPaid: '10.10' },
       });
-      const corrected = await correctPayment(
-        actor,
-        order.id,
-        first.payment.id,
-        {
-          submissionId: randomUUID(),
-          effectiveAmount: '9.12',
-          reason: 'Correction visible to Admin only',
-        },
-      );
+      const correction = {
+        submissionId: randomUUID(),
+        expectedVersion: first.version,
+        effectiveAmount: '9.12',
+        reason: 'Correction visible to Admin only',
+      };
+      const correct = (who: Actor, input = correction) =>
+        request(app)
+          .post(
+            path(order.id) + '/payments/' + first.payment.id + '/corrections',
+          )
+          .set('Cookie', who.cookie)
+          .send(input);
+      await correct(salesman).expect(403);
+      await correct(outsider).expect(404);
+      await correct(admin, { ...correction, reason: '  ' }).expect(400);
+      const { body: corrected } = await correct(admin).expect(201);
       expect(corrected).toMatchObject({
         outstandingAmount: '16.38',
         paidAmount: '9.12',
@@ -475,23 +642,59 @@ describe('Order persistence, Retailer access and payments', () => {
       });
       expect(adminView.corrections).toEqual([corrected.correction]);
       await cancel(publicTokenFrom(order)).expect(200);
-      const refunded = await recordRefund(actor, order.id, {
+      const refund = {
         submissionId: randomUUID(),
+        expectedVersion: corrected.version + 1,
         amount: '2.12',
         refundMethod: 'upi',
-      });
+        reference: 'Internal transaction reference',
+        notes: 'Internal repayment note',
+      };
+      const refundPath = path(order.id) + '/refunds';
+      const repay = (who: Actor, input = refund) =>
+        request(app).post(refundPath).set('Cookie', who.cookie).send(input);
+      await repay(outsider).expect(404);
+      await repay(admin, {
+        ...refund,
+        expectedVersion: corrected.version,
+      }).expect(409);
+      const { body: refunded } = await repay(colleague).expect(201);
+      await repay(colleague).expect(201, refunded);
+      await correct(admin).expect(201, corrected);
+      await correct(admin, {
+        ...correction,
+        submissionId: randomUUID(),
+        expectedVersion: refunded.version,
+      }).expect(409);
       expect(refunded).toMatchObject({
         refundDue: '7.00',
         refundStatus: 'partially_refunded',
         outstandingAmount: '0.00',
+        refund: {
+          recordedByUserId: colleague.id,
+          notes: refund.notes,
+          reference: refund.reference,
+        },
       });
+      const entry = refundPath + '/' + refunded.refund.id;
+      for (const attempt of [
+        request(app).patch(entry).send({ amount: '1.00' }),
+        request(app).delete(entry),
+        request(app).post(entry + '/void'),
+        request(app).post(entry + '/reverse'),
+      ])
+        await attempt.set('Cookie', admin.cookie).expect(404);
       const { body: field } = await detail(salesman);
       expect(field.payments[0].effectiveAmount).toBe('9.12');
       expect(field.payments[0]).not.toHaveProperty('amountPaid');
       expect(field).not.toHaveProperty('corrections');
       expect(field).not.toHaveProperty('canCorrectPayments');
-      expect(field.refunds).toEqual([refunded.refund]);
-      expect((await detail(admin)).body.canCorrectPayments).toBe(false);
+      const { notes, reference, ...fieldRefund } = refunded.refund;
+      expect(field.refunds).toEqual([fieldRefund]);
+      expect((await detail(colleague)).body.refunds).toEqual([fieldRefund]);
+      const { body: afterRefund } = await detail(admin);
+      expect(afterRefund.refunds).toEqual([refunded.refund]);
+      expect(afterRefund.canCorrectPayments).toBe(false);
       const { body: view } = await publicOrder(publicTokenFrom(order)).expect(
         200,
       );
@@ -501,6 +704,13 @@ describe('Order persistence, Retailer access and payments', () => {
         updatedAt: refunded.updatedAt,
         disclaimer: 'Not a tax invoice',
       });
+      for (const value of [
+        refund.notes,
+        refund.reference,
+        correction.reason,
+        colleague.id,
+      ])
+        expect(JSON.stringify(view)).not.toContain(value);
       for (const key of [
         'refunds',
         'payments',
@@ -569,9 +779,13 @@ describe('Order persistence, Retailer access and payments', () => {
       const order = await newOrder();
       await pay(order.id, '10.00').expect(201);
       const [payment] = await payments(order.id);
-      for (const effectiveAmount of ['9.00', '7.25']) {
+      for (const [expectedVersion, effectiveAmount] of [
+        [2, '9.00'],
+        [3, '7.25'],
+      ] as const) {
         await correctPayment(session(admin, 'admin'), order.id, payment.id, {
           submissionId: randomUUID(),
+          expectedVersion,
           effectiveAmount,
           reason: 'Wrong amount',
         });
@@ -633,10 +847,9 @@ describe('Order persistence, Retailer access and payments', () => {
         expect(response.body.shareUrl).toBe(shareUrl);
         expect(response.headers['cache-control']).toBe('no-store');
       }
-      const otherSalesman = await registerSalesman(admin);
       await request(app)
         .get(path(id))
-        .set('Cookie', otherSalesman.cookie)
+        .set('Cookie', colleague.cookie)
         .expect(403);
       await request(app)
         .get(path(id))

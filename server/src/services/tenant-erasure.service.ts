@@ -115,17 +115,34 @@ async function eraseDocuments(tenantId: string, now: string, replay: boolean) {
   ];
 
   return db.runTransaction(async (tx) => {
-    const [records, projections] = await Promise.all([
+    const [records, projections, signatures] = await Promise.all([
       Promise.all(business.map((query) => tx.get(query.limit(pageSize)))),
       Promise.all(
         operational.map((query) => tx.get(query.select().limit(pageSize))),
       ),
+      tx.get(tenant.collection('orderSignatures').limit(pageSize)),
     ]);
     for (const page of records)
       for (const doc of page.docs) eraseRecord(tx, tenantId, doc, now, replay);
     for (const page of projections)
       for (const doc of page.docs) tx.delete(doc.ref);
-    return [...records, ...projections].every((page) => page.size < pageSize);
+    // A completed Documenso envelope cannot be erased through ordinary
+    // API deletion. Preserve only the handles for operator-verified purge.
+    for (const doc of signatures.docs) {
+      if (doc.get('tenantId') !== tenantId)
+        throw new Error('Incorrect signing Tenant');
+      const externalId = entityId(doc.get('externalId'));
+      // Offline replay already has the authoritative provider work list.
+      if (!replay)
+        tx.set(db.collection('documensoPurgeRequests').doc(externalId), {
+          envelopeId: doc.get('envelopeId'),
+          requestedAt: now,
+        });
+      tx.delete(doc.ref);
+    }
+    return [...records, ...projections, signatures].every(
+      (page) => page.size < pageSize,
+    );
   });
 }
 

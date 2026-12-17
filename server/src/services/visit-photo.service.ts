@@ -318,6 +318,7 @@ const visitSummary = visitSchema
   .extend({
     resolvedAt: isoDateSchema,
     reviewedByUserId: entityIdSchema.optional(),
+    orderId: entityIdSchema.optional(),
     reviewReason: z.string().nullable().optional(),
     policyVersion: versionSchema.optional(),
   })

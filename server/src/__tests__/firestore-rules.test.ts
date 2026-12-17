@@ -162,6 +162,8 @@ describe('Firestore Security Rules', () => {
     const seller = await grant(salesman);
     for (const target of [
       'sealedRecords/' + 'a'.repeat(64),
+      'documensoPurgeRequests/' + randomUUID(),
+      tenant + '/orderSignatures/' + randomUUID(),
       'retentionControl/restore',
       'retentionJobs/member_' + admin.tenantId + '_' + salesman.id,
       'retentionReceipts/member_' + admin.tenantId + '_' + salesman.id,

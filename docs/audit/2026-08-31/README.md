@@ -1,6 +1,6 @@
 # Sales App implementation audit
 
-Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). The [ADM-05 demo](./admin-first-backlog.md#adm-05--complete-product-catalog-setup) covers catalog edits, archive and restore, including recovery from a duplicate active name. The September validation results below are historical. They do not establish readiness for the current stack.
+Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). ADM-05 passed CI. [ADM-06](./admin-first-backlog.md#adm-06--deepen-and-secure-the-order-lifecycle-backend) covers the Order lifecycle, ledger and optional signing backend. The September validation results below are historical. They do not establish readiness for the current stack.
 
 ## Reports
 

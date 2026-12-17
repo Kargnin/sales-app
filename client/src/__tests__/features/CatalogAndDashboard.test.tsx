@@ -492,6 +492,8 @@ it("rejects order lists containing a private link before rendering any rows", as
     version: 1,
     intakeMethod: "phone",
     fulfilmentStage: "not_started",
+    activeHolds: [],
+    cancellationRequest: null,
     visitId: null,
     totalAmount: "25.50",
     paidAmount: "0.00",

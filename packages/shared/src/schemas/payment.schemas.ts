@@ -12,15 +12,18 @@ import {
 const method = z.nativeEnum(PaymentMethod);
 const recordedAmount = moneySchema.refine((amount) => amount !== '0.00');
 const reason = z.string().trim().min(1).max(500);
+const reference = z.string().trim().min(1).max(120);
+const notes = z.string().trim().max(500);
 
 export const markAsPaidSchema = submissionSchema.extend({
   paymentMethod: method,
+  reference: reference.optional(),
+  notes: notes.optional(),
 });
 export type MarkAsPaidInput = z.infer<typeof markAsPaidSchema>;
 
 export const createPaymentBodySchema = markAsPaidSchema.extend({
   amountPaid: positiveAmount(22),
-  notes: z.string().max(500).optional(),
 });
 export type CreatePaymentBodyInput = z.infer<typeof createPaymentBodySchema>;
 
@@ -30,8 +33,11 @@ export const createPaymentSchema = createPaymentBodySchema.extend({
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 
 export const createRefundSchema = submissionSchema.extend({
+  expectedVersion: versionSchema,
   amount: positiveAmount(22),
   refundMethod: method,
+  reference: reference.optional(),
+  notes: notes.optional(),
 });
 export type CreateRefundInput = z.infer<typeof createRefundSchema>;
 
@@ -42,7 +48,12 @@ const correction = z
     reason,
   })
   .strict();
-export const correctPaymentSchema = correction.merge(submissionSchema);
+export const correctPaymentSchema = correction.merge(submissionSchema).extend({
+  expectedVersion: versionSchema,
+});
+export const correctPaymentBodySchema = correctPaymentSchema.omit({
+  paymentId: true,
+});
 export type CorrectPaymentInput = z.infer<typeof correctPaymentSchema>;
 
 const ledgerEntry = z
@@ -57,7 +68,8 @@ export const paymentSchema = ledgerEntry.extend({
   paymentDate: isoDateSchema,
   amountPaid: recordedAmount,
   paymentMethod: method,
-  notes: z.string().max(500).nullable(),
+  reference: reference.nullable(),
+  notes: notes.nullable(),
 });
 export type Payment = z.infer<typeof paymentSchema>;
 
@@ -65,6 +77,8 @@ export const refundSchema = ledgerEntry.extend({
   createdAt: isoDateSchema,
   amount: recordedAmount,
   refundMethod: method,
+  reference: reference.nullable(),
+  notes: notes.nullable(),
 });
 export type Refund = z.infer<typeof refundSchema>;
 
@@ -79,7 +93,7 @@ export type PaymentCorrection = z.infer<typeof paymentCorrectionSchema>;
 
 // Field staff see the effective amount. Only the Admin can inspect corrections.
 export const fieldPaymentSchema = paymentSchema
-  .omit({ amountPaid: true, notes: true })
+  .omit({ amountPaid: true, notes: true, reference: true })
   .extend({
     effectiveAmount: moneySchema,
   });

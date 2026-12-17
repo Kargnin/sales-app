@@ -7,7 +7,7 @@ import {
   correctPayment,
   recordPayment,
   recordRefund,
-} from '../services/order.service.js';
+} from '../services/order-finance.service.js';
 import {
   type Actor,
   createOrder,
@@ -340,24 +340,37 @@ describe('Scoped list boundaries', () => {
     expect(await byStatus('paid')).toEqual([order.id]);
     expect(await byStatus('pending_collection')).toEqual([second.id]);
     await correctPayment(actor, order.id, payment.payment.id, {
+      expectedVersion: payment.version,
       submissionId: randomUUID(),
       reason: 'Receipt discrepancy',
       effectiveAmount: '10.00',
     });
     expect(await byStatus('partially_paid')).toEqual([order.id]);
     expect(await byStatus('paid')).toEqual([]);
-    await post(admin, 'orders/public/cancel', {
+    expect(await byStatus('pending_collection')).toEqual([second.id, order.id]);
+    const cancellation = {
       submissionId: randomUUID(),
       token: publicTokenFrom(order),
-    }).expect(200);
+    };
+    await post(admin, 'orders/public/cancel', cancellation).expect(200);
+    // Retry a lost acknowledgement. Neither the retry nor repayment can
+    // make the historical partial payment collectible again.
+    await post(admin, 'orders/public/cancel', cancellation).expect(200);
+    expect(await byStatus('pending_collection')).toEqual([second.id]);
+    expect(await byStatus('partially_paid')).toEqual([order.id]);
+    const field = await read(salesman, 'orders', filters).expect(200);
+    expect(field.body.pagination.totalCount).toBe(0);
     expect(await byStatus('due')).toEqual([order.id]);
     await recordRefund(actor, order.id, {
+      expectedVersion: 4,
       submissionId: randomUUID(),
       amount: '10.00',
       refundMethod: 'cash',
     });
     expect(await byStatus('refunded')).toEqual([order.id]);
     expect(await byStatus('due')).toEqual([]);
+    expect(await byStatus('pending_collection')).toEqual([second.id]);
+    expect(await byStatus('partially_paid')).toEqual([order.id]);
   });
 
   it('keeps exact active revenue once per acknowledged Order, even beyond numeric precision', async () => {

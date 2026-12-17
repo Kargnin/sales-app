@@ -14,11 +14,11 @@ import {
   invitations,
   usernameRef,
 } from '../services/membership.service.js';
+import { cancelPublicOrder } from '../services/order.service.js';
 import {
-  cancelPublicOrder,
   recordPayment,
   recordRefund,
-} from '../services/order.service.js';
+} from '../services/order-finance.service.js';
 import {
   retentionJobs,
   retentionKey,
@@ -250,6 +250,7 @@ describe('Permanent Salesman offboarding', () => {
       token: publicTokenFrom(order),
     });
     await recordRefund(actor, order.id, {
+      expectedVersion: 3,
       submissionId: randomUUID(),
       refundMethod: 'cash',
       amount: '12.00',

@@ -7,13 +7,15 @@ import { shops, tenantRef } from '../db/schema.js';
 import {
   cancelOrdersForShopRejection,
   cancelPublicOrder,
-  correctPayment,
   orderDetail,
   orders,
   publicOrder,
-  recordPayment,
   revenueRef,
 } from '../services/order.service.js';
+import {
+  correctPayment,
+  recordPayment,
+} from '../services/order-finance.service.js';
 import {
   type Actor,
   createOrder,
@@ -113,6 +115,7 @@ describe('Order cancellation on Shop rejection', () => {
       amountPaid: '12.00',
     });
     await correctPayment(actor, partial.id, payment.payment.id, {
+      expectedVersion: payment.version,
       submissionId: randomUUID(),
       effectiveAmount: '10.25',
       reason: 'Wrong amount',
@@ -153,6 +156,16 @@ describe('Order cancellation on Shop rejection', () => {
       const { id, createdByUserId, paidAmount } = original;
       expect(await orderDetail(actor, id)).toEqual({
         ...original,
+        allowedActions: [],
+        history: [
+          expect.objectContaining({
+            eventType: 'shop_rejected',
+            reason,
+            version: original.version + 1,
+            createdAt: body.updatedAt,
+          }),
+          ...original.history,
+        ],
         version: original.version + 1,
         updatedAt: body.updatedAt,
         cancelledAt: body.updatedAt,
@@ -167,6 +180,18 @@ describe('Order cancellation on Shop rejection', () => {
         [...new Set([admin.id, createdByUserId])].sort(),
       );
     }
+    const pending = await request(app)
+      .get('/api/orders?status=pending_collection')
+      .set('Cookie', admin.cookie)
+      .expect(200);
+    expect(pending.body.pagination.totalCount).toBe(0);
+    const unpaidHistory = await request(app)
+      .get('/api/orders?status=unpaid')
+      .set('Cookie', admin.cookie)
+      .expect(200);
+    expect(unpaidHistory.body.orders).toMatchObject([
+      { id: unpaid.id, outstandingAmount: '0.00', paymentStatus: 'unpaid' },
+    ]);
     const due = await request(app)
       .get('/api/orders?status=due')
       .set('Cookie', admin.cookie)

@@ -2,17 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   cancelOrderSchema,
+  correctPaymentBodySchema,
   correctPaymentSchema,
   createPaymentBodySchema,
   markAsPaidSchema,
   createOrderSchema,
   createRefundSchema,
+  MAX_ORDER_LINES,
   orderDraftSchema,
   orderItemSchema,
   orderReceiptSchema,
   orderSignatureStatusSchema,
   orderSigningLinkSchema,
   orderSummarySchema,
+  requestOrderSignatureBodySchema,
   requestOrderSignatureSchema,
 } from '../schemas/index';
 
@@ -21,7 +24,11 @@ const draft = {
   intakeMethod: 'phone',
   items: [{ productId: randomUUID(), quantity: 3 }],
 };
-const submitted = { ...draft, submissionId: randomUUID() };
+const submitted = {
+  ...draft,
+  items: [{ ...draft.items[0], expectedProductVersion: 1 }],
+  submissionId: randomUUID(),
+};
 const summary = {
   id: randomUUID(),
   businessName: 'Sales',
@@ -30,6 +37,8 @@ const summary = {
   updatedAt: '2026-12-15T10:00:00Z',
   cancellationWindowExpiresAt: '2026-12-16T10:00:00Z',
   fulfilmentStage: 'not_started',
+  cancellationAction: 'cancel',
+  cancellationRequest: null,
   totalAmount: '0.21',
   paymentStatus: 'unpaid',
   paidAmount: '0.00',
@@ -52,18 +61,22 @@ const summary = {
 describe('Order wire boundaries', () => {
   it('requires a submission UUID on each mutation, including quick pay and public cancellation', () => {
     for (const [schema, input] of [
-      [createOrderSchema, draft],
+      [createOrderSchema, { ...draft, items: submitted.items }],
       [createPaymentBodySchema, { amountPaid: '1.00', paymentMethod: 'cash' }],
       [markAsPaidSchema, { paymentMethod: 'cash' }],
       [
         correctPaymentSchema,
         {
           paymentId: randomUUID(),
+          expectedVersion: 2,
           reason: 'Wrong amount',
           effectiveAmount: '0.00',
         },
       ],
-      [createRefundSchema, { amount: '1.00', refundMethod: 'cash' }],
+      [
+        createRefundSchema,
+        { expectedVersion: 3, amount: '1.00', refundMethod: 'cash' },
+      ],
       [cancelOrderSchema, { token: 'private' }],
     ] as const) {
       expect(
@@ -76,10 +89,51 @@ describe('Order wire boundaries', () => {
     }
   });
 
+  it('bounds unique products, rejects tax and keeps Visit linkage out of saved drafts', () => {
+    const items = Array.from({ length: MAX_ORDER_LINES }, () => ({
+      productId: randomUUID(),
+      quantity: 1,
+      expectedProductVersion: 1,
+    }));
+    const linked = {
+      ...submitted,
+      visitId: randomUUID(),
+      intakeMethod: 'in_person',
+      items,
+    };
+    expect(createOrderSchema.parse(linked)).toEqual(linked);
+    expect(
+      orderDraftSchema.safeParse({ ...draft, visitId: linked.visitId }).success,
+    ).toBe(false);
+    for (const added of [
+      { items: [...items, { ...items[0], productId: randomUUID() }] },
+      {
+        items: [
+          items[0],
+          { ...items[0], productId: items[0].productId.toUpperCase() },
+        ],
+      },
+      { intakeMethod: 'phone' },
+      { items: [{ ...items[0], taxRate: '18' }] },
+      { taxAmount: '5.00' },
+      { invoiceNumber: '0001' },
+      { reviewStatus: 'auto_verified' },
+    ])
+      expect(createOrderSchema.safeParse({ ...linked, ...added }).success).toBe(
+        false,
+      );
+  });
+
   it('keeps saved quantities distinct from submission intent and server confirmation', () => {
     expect(orderDraftSchema.parse(draft)).toEqual(draft);
     expect(createOrderSchema.safeParse(draft).success).toBe(false);
     expect(createOrderSchema.parse(submitted)).toEqual(submitted);
+    expect(
+      createOrderSchema.safeParse({ ...submitted, items: draft.items }).success,
+    ).toBe(false);
+    expect(
+      orderDraftSchema.safeParse({ ...draft, items: submitted.items }).success,
+    ).toBe(false);
     expect(orderDraftSchema.safeParse(submitted).success).toBe(false);
     expect(orderReceiptSchema.safeParse(submitted).success).toBe(false);
     for (const added of [
@@ -111,6 +165,8 @@ describe('Order wire boundaries', () => {
       { totalAmount: 0.21 },
       { recordedByUserId: randomUUID() },
       { corrections: [] },
+      { activeHolds: [] },
+      { history: [] },
       { recipientEmail: 'private@example.org' },
       { signingUrl: 'https://example.org' },
       { taxAmount: '0.00' },
@@ -125,12 +181,17 @@ describe('Order wire boundaries', () => {
   it('allows zero only in a reasoned correction and does not accept claimed ledger actors', () => {
     const correction = {
       submissionId: randomUUID(),
+      expectedVersion: 2,
       paymentId: randomUUID(),
       effectiveAmount: '0.00',
       reason: 'Wrong payment',
     };
     expect(correctPaymentSchema.parse(correction)).toEqual(correction);
+    const { paymentId, ...body } = correction;
+    expect(correctPaymentBodySchema.parse(body)).toEqual(body);
+    expect(correctPaymentBodySchema.safeParse(correction).success).toBe(false);
     for (const added of [
+      { expectedVersion: undefined },
       { reason: '  ' },
       { effectiveAmount: '-1.00' },
       { correctedByUserId: randomUUID() },
@@ -141,11 +202,15 @@ describe('Order wire boundaries', () => {
     }
     const refund = {
       submissionId: randomUUID(),
+      expectedVersion: 4,
       amount: '0.2',
       refundMethod: 'upi',
     };
     expect(createRefundSchema.parse(refund).amount).toBe('0.20');
     for (const added of [
+      { expectedVersion: undefined },
+      { reference: ' ' },
+      { notes: 'n'.repeat(501) },
       { amount: '0.00' },
       { amount: '5.001' },
       { recordedByUserId: randomUUID() },
@@ -163,12 +228,28 @@ describe('Order wire boundaries', () => {
     expect(
       createOrderSchema.safeParse({ ...submitted, recipientEmail }).success,
     ).toBe(false);
+    const input = { submissionId: randomUUID(), recipientEmail };
+    expect(requestOrderSignatureSchema.parse({ orderId, ...input })).toEqual({
+      orderId,
+      ...input,
+    });
     expect(
-      requestOrderSignatureSchema.parse({ orderId, recipientEmail }),
-    ).toEqual({ orderId, recipientEmail });
-    expect(requestOrderSignatureSchema.safeParse({ orderId }).success).toBe(
-      false,
-    );
+      requestOrderSignatureBodySchema.parse({
+        ...input,
+        recipientEmail: ' RETAILER@example.org ',
+      }),
+    ).toEqual(input);
+    for (const invalid of [
+      { recipientEmail },
+      { submissionId: input.submissionId },
+      { ...input, recipientEmail: 'invalid' },
+      { ...input, orderId },
+      { ...input, status: 'signed' },
+      { ...input, signingUrl },
+    ])
+      expect(requestOrderSignatureBodySchema.safeParse(invalid).success).toBe(
+        false,
+      );
     expect(
       orderSigningLinkSchema.safeParse({ orderId, signingUrl }).success,
     ).toBe(true);

@@ -4,13 +4,15 @@ import type { AuthPayload } from '@sales-app/shared';
 import { tenantRef } from '../db/schema.js';
 import {
   cancelPublicOrder,
-  correctPayment,
   orders,
-  placeOrder,
   publicOrder,
+} from '../services/order.service.js';
+import {
+  correctPayment,
+  placeOrder,
   recordPayment,
   recordRefund,
-} from '../services/order.service.js';
+} from '../services/order-finance.service.js';
 import {
   session,
   publicTokenFrom,
@@ -57,7 +59,7 @@ describe('Order persistence under concurrent writes', () => {
       submissionId: randomUUID(),
       shopId,
       intakeMethod: 'phone',
-      items: [{ productId, quantity: 1 }],
+      items: [{ productId, quantity: 1, expectedProductVersion: 1 }],
     });
   }
 
@@ -96,6 +98,7 @@ describe('Order persistence under concurrent writes', () => {
 
     const correction = {
       submissionId: randomUUID(),
+      expectedVersion: original.version,
       effectiveAmount: '9.00',
       reason: 'Private adjustment',
     };
@@ -113,11 +116,17 @@ describe('Order persistence under concurrent writes', () => {
     ).rejects.toMatchObject({ status: 409 });
     const refund = {
       submissionId: randomUUID(),
+      expectedVersion: corrected.version + 1,
       amount: '2.00',
       refundMethod: 'upi' as const,
     };
     const receipts = tenantRef(admin.tenantId).collection('commandReceipts');
-    await expect(recordRefund(salesman, id, refund)).rejects.toMatchObject({
+    await expect(
+      recordRefund(salesman, id, {
+        ...refund,
+        expectedVersion: corrected.version,
+      }),
+    ).rejects.toMatchObject({
       status: 409,
     });
     expect((await receipts.doc(refund.submissionId).get()).exists).toBe(false);
@@ -149,7 +158,7 @@ describe('Order persistence under concurrent writes', () => {
   });
 
   it('rejects duplicate lines without an order or notifications', async () => {
-    const line = { productId, quantity: 1 };
+    const line = { productId, quantity: 1, expectedProductVersion: 1 };
     const counts = () =>
       Promise.all(
         ['orders', 'notifications', 'auditLogs'].map(
@@ -185,6 +194,7 @@ describe('Order persistence under concurrent writes', () => {
     ).rejects.toMatchObject({ status: 401 });
     await expect(
       recordRefund(outsider, id, {
+        expectedVersion: 1,
         submissionId: randomUUID(),
         amount: '1.00',
         refundMethod: 'cash',
@@ -279,6 +289,7 @@ describe('Order persistence under concurrent writes', () => {
     const { id, payment, publicToken } = await collectedOrder();
     const input = {
       submissionId: randomUUID(),
+      expectedVersion: 2,
       effectiveAmount: '0.00',
       reason: 'Collected for a different order',
     };
@@ -297,13 +308,14 @@ describe('Order persistence under concurrent writes', () => {
     await expect(
       recordRefund(admin, id, {
         submissionId: randomUUID(),
+        expectedVersion: 2,
         amount: '1.00',
         refundMethod: 'cash',
       }),
     ).rejects.toMatchObject({ status: 409 });
     await cancelPublicOrder({ submissionId: randomUUID(), token: publicToken });
     await expect(
-      correctPayment(admin, id, payment.id, input),
+      correctPayment(admin, id, payment.id, { ...input, expectedVersion: 3 }),
     ).resolves.toMatchObject({
       paymentStatus: 'unpaid',
       paidAmount: '0.00',
@@ -328,12 +340,14 @@ describe('Order persistence under concurrent writes', () => {
     await cancelPublicOrder({ submissionId: randomUUID(), token: publicToken });
     await correctPayment(admin, id, payment.id, {
       submissionId: randomUUID(),
+      expectedVersion: 3,
       effectiveAmount: '21.15',
       reason: 'Entered the wrong amount',
     });
     await expect(
       recordRefund(admin, id, {
         submissionId: randomUUID(),
+        expectedVersion: 4,
         amount: '0.00',
         refundMethod: 'cash',
       }),
@@ -341,11 +355,13 @@ describe('Order persistence under concurrent writes', () => {
     await expectOneCommit(
       recordRefund(admin, id, {
         submissionId: randomUUID(),
+        expectedVersion: 4,
         amount: '12.00',
         refundMethod: 'cash',
       }),
       recordRefund(salesman, id, {
         submissionId: randomUUID(),
+        expectedVersion: 4,
         amount: '12.00',
         refundMethod: 'upi',
       }),
@@ -353,6 +369,7 @@ describe('Order persistence under concurrent writes', () => {
     await expect(
       recordRefund(salesman, id, {
         submissionId: randomUUID(),
+        expectedVersion: 5,
         amount: '9.16',
         refundMethod: 'cash',
       }),
@@ -375,6 +392,7 @@ describe('Order persistence under concurrent writes', () => {
     await expect(
       recordRefund(salesman, id, {
         submissionId: randomUUID(),
+        expectedVersion: 5,
         amount: '9.15',
         refundMethod: 'upi',
       }),
@@ -400,6 +418,7 @@ describe('Order persistence under concurrent writes', () => {
     await cancelPublicOrder({ submissionId: randomUUID(), token: publicToken });
     const correction = {
       submissionId: randomUUID(),
+      expectedVersion: 3,
       effectiveAmount: '5.00',
       reason: 'Actual collection',
     };
@@ -407,7 +426,10 @@ describe('Order persistence under concurrent writes', () => {
       correctPayment(admin, id, payment.id, correction),
       recordRefund(salesman, id, {
         submissionId: randomUUID(),
-        amount: '25.50',
+        // This still fits after the proposed correction. A balance check
+        // alone would incorrectly allow both stale submissions to commit.
+        expectedVersion: 3,
+        amount: '1.00',
         refundMethod: 'upi',
       }),
     );
@@ -415,6 +437,7 @@ describe('Order persistence under concurrent writes', () => {
     if (state.paidAmount === '5.00') {
       expect(state.refundedAmount).toBe('0.00');
       await recordRefund(admin, id, {
+        expectedVersion: state.version,
         submissionId: randomUUID(),
         amount: '1.00',
         refundMethod: 'cash',
@@ -422,14 +445,88 @@ describe('Order persistence under concurrent writes', () => {
     } else {
       expect(state).toMatchObject({
         paidAmount: '25.50',
-        refundedAmount: '25.50',
+        refundedAmount: '1.00',
       });
     }
     await expect(
       correctPayment(admin, id, payment.id, {
         ...correction,
+        expectedVersion: (await saved(id).get()).get('version'),
         submissionId: randomUUID(),
       }),
     ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('checks the cumulative total across payments and rejects a stale correction even within the cap', async () => {
+    const { id } = await order();
+    const first = await recordPayment(admin, id, {
+      submissionId: randomUUID(),
+      paymentMethod: 'upi',
+      amountPaid: '5.00',
+    });
+    const second = await recordPayment(salesman, id, {
+      submissionId: randomUUID(),
+      paymentMethod: 'cash',
+      amountPaid: '20.00',
+    });
+    const correction = {
+      submissionId: randomUUID(),
+      expectedVersion: first.version,
+      effectiveAmount: '5.50',
+      reason: 'Misread receipt',
+    };
+    await expect(
+      correctPayment(admin, id, first.payment.id, correction),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      correctPayment(admin, id, first.payment.id, {
+        ...correction,
+        expectedVersion: second.version,
+        effectiveAmount: '5.51',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      correctPayment(admin, id, first.payment.id, {
+        ...correction,
+        expectedVersion: second.version,
+      }),
+    ).resolves.toMatchObject({
+      paidAmount: '25.50',
+      outstandingAmount: '0.00',
+      paymentStatus: 'paid',
+    });
+  });
+
+  it('permits only the Refund when collection races repayment of a Cancelled Order', async () => {
+    const submitted = await order();
+    const { id } = submitted;
+    await recordPayment(admin, id, {
+      submissionId: randomUUID(),
+      amountPaid: '10.00',
+      paymentMethod: 'cash',
+    });
+    await cancelPublicOrder({
+      submissionId: randomUUID(),
+      token: publicTokenFrom(submitted),
+    });
+    await expectOneCommit(
+      recordPayment(admin, id, {
+        submissionId: randomUUID(),
+        amountPaid: '1.00',
+        paymentMethod: 'upi',
+      }),
+      recordRefund(salesman, id, {
+        submissionId: randomUUID(),
+        expectedVersion: 3,
+        amount: '10.00',
+        refundMethod: 'upi',
+      }),
+    );
+    expect((await saved(id).get()).data()).toMatchObject({
+      version: 4,
+      paidAmount: '10.00',
+      refundedAmount: '10.00',
+    });
+    expect(await paymentHistory(id)).toHaveLength(1);
   });
 });

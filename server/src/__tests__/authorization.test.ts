@@ -8,12 +8,14 @@ import { membershipRef, shops, tenantRef } from '../db/schema.js';
 import { createSalesman } from '../services/membership.service.js';
 import {
   cancelPublicOrder,
-  correctPayment,
   orderDetail,
   orderForAction,
+} from '../services/order.service.js';
+import {
+  correctPayment,
   recordPayment,
   recordRefund,
-} from '../services/order.service.js';
+} from '../services/order-finance.service.js';
 import {
   type Actor,
   createOrder,
@@ -158,6 +160,7 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
     });
     await get(colleague, path).expect(403);
     await correctPayment(owner, order.id, payment.id, {
+      expectedVersion: 2,
       submissionId: randomUUID(),
       effectiveAmount: '12.00',
       reason: 'Private correction',
@@ -167,6 +170,7 @@ describe('Live authorization at the HTTP and transaction boundaries', () => {
       token: publicTokenFrom(order),
     });
     await recordRefund(other, order.id, {
+      expectedVersion: 4,
       submissionId: randomUUID(),
       amount: '3.00',
       refundMethod: 'cash',

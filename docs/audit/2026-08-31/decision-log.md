@@ -192,6 +192,8 @@ This is the durable record of decisions made while reviewing the implementation 
 
 **Decision:** Creating an eligible Cancellation Request atomically applies a Cancellation Hold that prevents every further fulfilment transition, including dispatch. A request submitted within the Retailer Cancellation Window remains valid after that window ends and never expires merely because Admin reviews it later. Admin approval cancels the Order; Admin rejection removes the Cancellation Hold and resumes from the preserved fulfilment state.
 
+**Clarified 17 December 2026.** After rejection the Retailer may make a fresh request only while still eligible within the original 24 hours. A retry with the previous submission ID cannot open another Hold. If the Admin separately cancels an Order with a pending request, record the request as superseded and retain the original history.
+
 **Why:** Without an immediate hold, warehouse work could advance or dispatch while Admin is reviewing a valid request, defeating the review path. Expiring an already-submitted request at 24 hours would also make the outcome depend on Admin response time rather than the Retailer's timely action.
 
 **Consequence:** Request creation, eligibility checking, and hold placement must be one transaction. Admin decision must be idempotent, audited, and reason-required, and a dispatch/request race must produce exactly one winner. The Cancellation Hold is an independent reason: approving or rejecting it must not accidentally clear a Visit or other Admin review hold on the same Order. There is no automatic request expiry; Admin needs a visible actionable queue and in-app notification. Approval cancels immediately and applies `DEC-027`–`DEC-030` when money was collected. The secure link reflects the decision, while `DEC-033` keeps its delivery manual. It has no inventory side effect in the initial release.
@@ -290,7 +292,7 @@ This is the durable record of decisions made while reviewing the implementation 
 
 **Decision:** An Admin or Salesman may record the amount actually collected against an Order. The entry control defaults to the full outstanding Order balance and offers a simple Paid in Full action, but the User may edit it to a smaller positive amount. Its maximum is always the current outstanding balance, so earlier partial Payments reduce the next entry's limit. A submitted Payment counts immediately without Admin approval or reconciliation. Cumulative Payments derive the Order's Payment Status: `unpaid` at zero, `partially_paid` below the Order total, and `paid` when the total is fully covered.
 
-“Pending Collection” is only a filter over Orders with `unpaid` or `partially_paid` Payment Status. It is not a fourth Payment Status, separate Collection record, Admin queue, workflow, or screen. Admin and Salesman use their normal Order lists to filter Paid, Partially Paid, Unpaid, or Pending Collection Orders; Partially Paid receives a visible text label plus a yellow indicator rather than relying on colour alone.
+**Clarified 17 December 2026.** Pending Collection filters the existing Admin and Salesman Order lists to Unpaid or Partially Paid Orders with a positive amount still collectible. A Cancelled Order retains its historical Payment Status but has zero outstanding to collect. Show any repayment under Refund Status. This adds no status or queue. Show Partially Paid with a text label and yellow indicator.
 
 **Why:** The business needs a quick field record of what the Retailer paid, not a finance reconciliation subsystem. Deriving one status from the recorded amounts keeps the workflow understandable and makes outstanding Orders findable without creating another lifecycle.
 
@@ -360,6 +362,8 @@ Salesmen have no direct post-submission cancellation action in v1. Retailer self
 
 A fully or partially paid Order is still cancellable before Dispatched. Its Payments remain visible and `DEC-027` separately tracks whether the collected amount has been repaid to the Retailer.
 
+**Clarified 17 December 2026.** If a dispatch was recorded by mistake and the goods never left, an audited fulfilment correction can establish the actual pre-dispatch stage. The Admin may then cancel with a separate reason. The recorded dispatch still closes Retailer cancellation and automatic cancellation on Shop rejection. A real shipment or return cannot use this correction path. Correcting a mistaken Preparing entry likewise never restores the Retailer’s direct cancellation option.
+
 **Why:** Immutable submitted Orders need one controlled correction path, and the business Admin must be able to stop an Order before goods leave even after the Retailer's self-service deadline. Restricting the command to Admin, requiring a reason, and closing it at physical dispatch keeps the initial permission and operational boundary simple. Blocking cancellation merely because money was collected would leave a false active Order; cancellation truth and repayment truth must be represented independently.
 
 **Consequence:** Replace generic status assignment with a named, idempotent, optimistic-concurrency-safe Admin Cancellation command. It evaluates the current Order outcome and Fulfilment atomically, records reason/actor/time, prevents any later fulfilment or Payment entry, and produces one Cancelled outcome without deleting submitted contents, Payments, Holds, requests, or audit history. A cancellation/dispatch race has exactly one winner. Paid cancellation applies the independent Refund model in `DEC-027` rather than silently deleting or reversing Payment history.
@@ -395,6 +399,8 @@ A Payment Correction is also separate: it records that a Payment entry itself wa
 Admins may see the complete Refund history. Salesmen may see the Payment/Refund amounts, status, and history required to return money safely on same-Tenant Orders; internal Payment Correction details remain Admin-only. `DEC-030` limits the Retailer Order Status Link to a minimal Refund summary.
 
 Payment Correction is Admin-only and reason-required; Salesmen cannot correct Payment history. `DEC-029` defines its deliberately narrow v1 boundary. Refund authority does not grant Salesmen Order cancellation, fulfilment, Hold, or Payment Correction authority.
+
+**Clarified 17 December 2026.** A recorder’s own Payment or Refund receipt can include the reference and notes they supplied. Only the Admin sees those fields in history. Salesman history omits both fields and Payment Correction details. Recording a Refund for another Creator grants no share or signature authority.
 
 **Why:** Salesmen often return money in person, and restricting entry to the original Creator or Payment recorder would conflict with the business rule that Salesmen may service the same Shops. Reusing the direct Payment-entry pattern is the smallest truthful workflow: record the real actor and amount, enforce the balance on the server, and avoid assignments, approval queues, or reconciliation states.
 
@@ -580,7 +586,7 @@ The server may issue a Firebase custom token only to a live Better Auth session 
 
 **Accepted 17 December 2026.** This supersedes DEC-013 for optional Documenso signing only. DEC-012 still grants presumed acceptance on acknowledged submission. Only an Admin for the Tenant or the Salesman Creator may initiate signing. An explicit request creates a separate manually shared signing link bound to the immutable, public-safe Order Summary. Collect a recipient email only for that action. Do not add it to Shop registration or trigger automatic delivery.
 
-No signature is required for an in-person or phone Order. Signing, declining, expiry, outage or no request has no effect on acceptance, cancellation timing, fulfilment, Holds, Visits, Payments or Refunds. Use authenticated provider results to show status. Limit metadata and provider access, exclude signing secrets from public responses and telemetry, and apply DEC-036 to linked data. The server owns requests and duplicate protection at ADM-06. Order detail exposes the optional action at ADM-08 and SAL-06. Verify hosted signing at REL-01.
+Submitting an Order never creates a signing request. Any later signing request uses its own submission ID and operates independently of the tracking link. No signature is required for an in-person or phone Order. Signing, declining, expiry, outage or no request has no effect on acceptance, cancellation timing, fulfilment, Holds, Visits, Payments or Refunds. Use authenticated provider results to show status. Limit metadata and provider access, exclude signing secrets from public responses and telemetry, and apply DEC-036 to linked data. The server owns requests and duplicate protection at ADM-06. Order detail exposes the optional action at ADM-08 and SAL-06. Verify hosted signing at REL-01.
 
 ### DEC-042 — Preserve unfinished work for later online submission
 

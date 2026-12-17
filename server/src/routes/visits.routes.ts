@@ -10,6 +10,7 @@ import {
   visitQuerySchema,
   visitListSchema,
   visitSchema,
+  visitReviewCommandSchema,
   type CreateVisitInput,
   type Visit,
 } from '@sales-app/shared';
@@ -32,6 +33,7 @@ import {
   readVisitPhoto,
   uploadVisitPhoto,
 } from '../services/visit-photo.service.js';
+import { reviewVisit } from '../services/order.service.js';
 import { inDateRange, readList } from './paging.js';
 
 const router = Router();
@@ -218,6 +220,17 @@ router.post(
       },
     );
     res.status(201).json(visitSchema.parse(visit));
+  },
+);
+
+router.post(
+  '/:visitId/review',
+  authorize('visits:review'),
+  validate(visitReviewCommandSchema),
+  async (req, res) => {
+    res.json(
+      await reviewVisit(req.user!, entityId(req.params.visitId), req.body),
+    );
   },
 );
 

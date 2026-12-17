@@ -109,6 +109,10 @@ export const config = {
   },
   HOST: googleLocal ? '127.0.0.1' : undefined,
   ORDER_LINK_SECRET: secret('ORDER_LINK_SECRET'),
+  // Emulator fixtures must never reach a hosted signature provider.
+  DOCUMENSO_API_KEY: project.startsWith('demo-')
+    ? undefined
+    : process.env.DOCUMENSO_API_KEY?.trim(),
   PORT: port,
   GCLOUD_PROJECT: project,
   VISIT_S3: {
