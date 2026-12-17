@@ -8,6 +8,10 @@ import { cn } from "../../lib/utils";
 function destinationFor(item: Notification): Href | null {
   switch (item.destination) {
     case "shop_review":
+      return {
+        pathname: "/shop-approvals/[id]",
+        params: { id: item.relatedEntityId },
+      };
     case "shop_detail":
       return {
         pathname: "/(admin)/shops/[id]",
@@ -68,7 +72,7 @@ export function NotificationRow({
               className="px-4"
               onPress={() => router.push(destination)}
             >
-              View shop
+              {item.destination === "shop_review" ? "Review shop" : "View shop"}
             </Button>
           )}
           {!item.isRead && (

@@ -34,7 +34,7 @@ export function Button({
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
       className={cn(
-        "rounded-pill flex-row items-center justify-center gap-2 py-3.5 px-6 active:opacity-80",
+        "min-h-[48px] rounded-pill flex-row items-center justify-center gap-2 py-3.5 px-6 active:opacity-80",
         variantClasses[variant],
         (disabled || loading) && "opacity-70",
         className,

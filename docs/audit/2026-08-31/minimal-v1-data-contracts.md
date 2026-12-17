@@ -168,6 +168,7 @@ An archived Product cannot be edited or selected for a new Order until restored.
 - `POST /api/shops/:id/reference-location/confirm` — Admin; requires `expectedReferenceLocationRevisionId` so a stale revision cannot be confirmed.
 - `POST /api/shops/:id/archive` and `/restore` — Admin. Submit `submissionId` and `expectedVersion`. Only restore can change an archived Shop. Approval stays unchanged.
 - `GET /api/shops` and `/:id` — Admin may read all same-Tenant records; Salesmen may read Available Shops and their own submissions. Reads expose current location revision, confirmation, and trust state but never permit the client to write them.
+- `GET /api/shops/:id/review` — Admin only. Read the current Shop, registrant, latest rejection reason and a bounded page of lifecycle events. The [review API](../../../server/README.md#shop-review) retains the same Shop identity through resubmission.
 
 Approval, rejection, resubmission, confirmation, archival, and restoration are not generic PATCH fields. Commands validate the current state and expected version atomically. See the [executable Shop contracts](../../../packages/shared/src/schemas/shop.schemas.ts) and [lifecycle examples](../../../server/src/__tests__/shop-lifecycle.test.ts).
 

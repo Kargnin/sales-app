@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { View, ScrollView, Share, Linking } from "react-native";
-import { Stack, useLocalSearchParams, useNavigation } from "expo-router";
+import {
+  router,
+  Stack,
+  useLocalSearchParams,
+  useNavigation,
+} from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { useForm, FormProvider } from "react-hook-form";
@@ -28,11 +33,7 @@ import { editShopFormSchema } from "../../../src/features/shops/shop-form";
 import { useAuthStore } from "../../../src/stores/authStore";
 import { ApiError, setApiErrors } from "../../../src/lib/apiClient";
 
-const locationSources = {
-  device_current: "Current device location",
-  manual: "Manual pin",
-  geocoded: "From address",
-};
+import { LocationEvidence } from "../../../src/features/shops/location-evidence";
 
 function EditShopForm({ shop, onClose }: { shop: Shop; onClose: () => void }) {
   const insets = useSafeAreaInsets();
@@ -242,29 +243,7 @@ export default function ShopDetailScreen() {
                 </Button>
               </View>
             </Card>
-            <Card className="gap-3">
-              <Text variant="heading-sm" color="charcoal">
-                Reference location
-              </Text>
-              <Text>
-                {location.latitude}, {location.longitude}
-              </Text>
-              <Text>
-                {locationSources[location.source]} · Revision{" "}
-                {location.revisionNumber}
-              </Text>
-              {location.source === "device_current" && (
-                <Text>
-                  Reported accuracy {location.reportedHorizontalAccuracyM} m
-                </Text>
-              )}
-              <Text>
-                {location.confirmationStatus === "pending"
-                  ? "Awaiting confirmation"
-                  : "Confirmed"}
-                {" · "}
-                {location.trustStatus === "trusted" ? "Trusted" : "Untrusted"}
-              </Text>
+            <LocationEvidence location={location}>
               {mapsError && <Text role="alert">{mapsError}</Text>}
               {shopMaps && (
                 <View className="h-44 rounded-xl overflow-hidden border border-stone-border">
@@ -274,17 +253,15 @@ export default function ShopDetailScreen() {
                   />
                 </View>
               )}
-              <Button
-                variant="secondary"
-                onPress={() =>
-                  openLink(
-                    `https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`,
-                  )
-                }
-              >
-                Open in Maps
-              </Button>
-            </Card>
+            </LocationEvidence>
+            <Button
+              variant="secondary"
+              onPress={() => router.push(`/shop-approvals/${shop.id}`)}
+            >
+              {shop.approvalStatus === "pending_approval" && !shop.archivedAt
+                ? "Review shop"
+                : "Approval history"}
+            </Button>
             {actionError && <Text role="alert">{actionError}</Text>}
             {canEdit && !shop.archivedAt && (
               <Button onPress={() => setEditing(shop)}>Edit shop</Button>

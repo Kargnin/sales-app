@@ -6,7 +6,7 @@ import { router } from "expo-router";
 import type { Notification, NotificationList } from "@sales-app/shared";
 import { queryClient } from "../../lib/queryClient";
 import { useAuthStore } from "../../stores/authStore";
-import { shopAdmin, store } from "../../test/shop-fixtures";
+import { shopAdmin, store, pendingReview } from "../../test/shop-fixtures";
 
 jest.mock("expo-network", () => ({
   addNetworkStateListener: () => ({ remove: jest.fn() }),
@@ -66,8 +66,8 @@ beforeEach(() => {
         return reply({ unreadCount: count() });
       if (path === "/api/notifications") return list(url.searchParams);
       if (init?.method === "PATCH") return patch(path, init.body);
-      if (path === "/api/shops/" + store.id)
-        return reply({ ...store, approvalStatus: "pending_approval" });
+      if (path === "/api/shops/" + store.id + "/review")
+        return reply(pendingReview);
       if (path === "/api/dashboard/metrics")
         return reply({
           totalRevenue: "0.00",
@@ -102,9 +102,10 @@ it("opens the inbox from the bell, follows a Shop link and returns to the source
   expect(
     screen.queryByRole("button", { name: /Notifications,/ }),
   ).not.toBeOnTheScreen();
-  await user.press(await button("View shop"));
+  await user.press(await button("Review shop"));
   expect(await screen.findByText("Pending Approval")).toBeVisible();
   expect(screen.getByText(store.name)).toBeVisible();
+  expect(await button("Approve")).toBeEnabled();
   await act(() => router.back());
   expect(await screen.findByText(notice.message)).toBeVisible();
   expect(list).toHaveBeenCalledTimes(2);

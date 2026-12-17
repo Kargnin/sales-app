@@ -34,6 +34,7 @@ const databaseCoverage: Reporter = {
       'tenant-erasure.test.ts',
       'order-concurrency.test.ts',
       'shop-rejection.test.ts',
+      'shop-review.test.ts',
       'shop-lifecycle.test.ts',
       'shop-events.test.ts',
       'notifications.e2e.test.ts',

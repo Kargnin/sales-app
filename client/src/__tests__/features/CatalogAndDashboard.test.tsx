@@ -30,6 +30,7 @@ import { useOrders } from "../../hooks/queries/useOrders";
 import { readProductSnapshot } from "../../lib/firebaseReads";
 
 jest.mock("expo-router", () => ({
+  useIsFocused: () => true,
   Stack: { Screen: () => null },
   useNavigation: () => ({ addListener: () => jest.fn() }),
   useLocalSearchParams: jest.fn(),

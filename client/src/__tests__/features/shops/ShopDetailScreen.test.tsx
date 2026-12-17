@@ -10,6 +10,7 @@ jest.mock("../../../lib/constants", () => ({
   API_BASE_URL: "https://api.test",
 }));
 jest.mock("expo-router", () => ({
+  useIsFocused: () => true,
   useLocalSearchParams: () => ({ id: "4939da4d-19eb-45c1-be3a-fdb311874194" }),
   useNavigation: () => ({ addListener: () => jest.fn() }),
   Stack: { Screen: () => null },
@@ -30,7 +31,15 @@ const detailKey = [shopAdmin.tenantId, shopAdmin.id, "shops", store.id];
 
 beforeEach(() => {
   useAuthStore.setState({ status: "signedIn", user: shopAdmin });
-  globalThis.fetch = fetchMock;
+  globalThis.fetch = async (input, init) =>
+    String(input).endsWith("/api/dashboard/metrics")
+      ? response({
+          totalRevenue: "0.00",
+          activeSalesmen: 1,
+          pendingApprovals: 3,
+          totalVisits: 0,
+        })
+      : fetchMock(input, init);
   fetchMock.mockResolvedValueOnce(response(store));
 });
 afterEach(() => {

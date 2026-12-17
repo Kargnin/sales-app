@@ -3,6 +3,7 @@ import {
   isoDateSchema,
   noticeSchema,
   type Shop,
+  type ShopHistoryEntry,
   z,
 } from '@sales-app/shared';
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
@@ -12,15 +13,7 @@ import { tenantRef } from '../db/schema.js';
 import { notificationRecipients, notifyUser } from './notification.service.js';
 
 export type ShopEvent =
-  | {
-      eventType:
-        | 'pending_approval'
-        | 'approved'
-        | 'resubmitted'
-        | 'edited'
-        | 'archived'
-        | 'restored';
-    }
+  | { eventType: Exclude<ShopHistoryEntry['eventType'], 'rejected'> }
   | { eventType: 'rejected'; reason: string; cancelledOrderCount: number };
 
 const outbox = 'shopNoticeOutbox';

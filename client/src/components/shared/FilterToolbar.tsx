@@ -107,7 +107,7 @@ export function FilterToolbar<T, K extends string>({
     <>
       {/* Search Bar */}
       <View className="px-4 pt-4 pb-3">
-        <View className="flex-row items-center bg-surface border border-stone-border rounded-10 px-4 py-3 gap-3 shadow-sm">
+        <View className="flex-row items-center bg-surface border border-stone-border rounded-10 pl-4 pr-1 py-1 gap-2 shadow-sm">
           <Ionicons name="search-outline" size={18} color="#848281" />
           <TextInput
             placeholder={searchPlaceholder}
@@ -115,13 +115,14 @@ export function FilterToolbar<T, K extends string>({
             value={search}
             onChangeText={onSearchChange}
             maxLength={searchMaxLength}
-            className="flex-1 font-body text-[15px] text-charcoal"
+            className="flex-1 min-h-[48px] font-body text-[15px] text-charcoal"
             accessibilityLabel={searchPlaceholder}
             autoCorrect={false}
           />
           {search.length > 0 && (
             <TouchableOpacity
               onPress={() => onSearchChange("")}
+              className="h-[48px] w-[48px] items-center justify-center"
               accessibilityLabel="Clear search"
               accessibilityRole="button"
             >
@@ -132,7 +133,7 @@ export function FilterToolbar<T, K extends string>({
             <TouchableOpacity
               onPress={openSheet}
               testID="filter-funnel-button"
-              className="relative p-1"
+              className="relative h-[48px] w-[48px] items-center justify-center"
               accessibilityLabel="Filter and sort options"
               accessibilityRole="button"
             >
@@ -144,7 +145,7 @@ export function FilterToolbar<T, K extends string>({
               {filterBadge && (
                 <View
                   testID="filter-badge-dot"
-                  className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-ember-orange border border-surface"
+                  className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-ember-orange border border-surface"
                 />
               )}
             </TouchableOpacity>
@@ -195,7 +196,7 @@ export function FilterToolbar<T, K extends string>({
                         activeFilter === opt.key ? undefined : opt.key,
                       )
                     }
-                    className={`px-4 py-2 rounded-full border ${
+                    className={`px-4 py-2 min-h-[48px] justify-center rounded-full border ${
                       activeFilter === opt.key
                         ? "bg-midnight border-midnight shadow-sm"
                         : "bg-surface border-stone-border"
@@ -205,7 +206,7 @@ export function FilterToolbar<T, K extends string>({
                   >
                     <Text
                       variant="caption"
-                      color={activeFilter === opt.key ? "surface" : "ash"}
+                      color={activeFilter === opt.key ? "surface" : "graphite"}
                       className="font-medium"
                     >
                       {opt.label}
@@ -225,7 +226,7 @@ export function FilterToolbar<T, K extends string>({
                   <TouchableOpacity
                     key={opt.key}
                     onPress={() => handleSortPress(opt.key)}
-                    className={`px-4 py-2 rounded-full border ${
+                    className={`px-4 py-2 min-h-[48px] justify-center rounded-full border ${
                       activeSort === opt.key
                         ? "bg-midnight border-midnight shadow-sm"
                         : "bg-surface border-stone-border"
@@ -235,7 +236,7 @@ export function FilterToolbar<T, K extends string>({
                   >
                     <Text
                       variant="caption"
-                      color={activeSort === opt.key ? "surface" : "ash"}
+                      color={activeSort === opt.key ? "surface" : "graphite"}
                       className="font-medium"
                     >
                       {opt.label}
@@ -249,7 +250,7 @@ export function FilterToolbar<T, K extends string>({
           {/* Apply / Done */}
           <TouchableOpacity
             onPress={closeSheet}
-            className="bg-midnight rounded-full py-3.5 items-center shadow-md"
+            className="bg-midnight min-h-[48px] justify-center rounded-full py-3.5 items-center shadow-md"
             accessibilityLabel="Apply filters"
             accessibilityRole="button"
           >

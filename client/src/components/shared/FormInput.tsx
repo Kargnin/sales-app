@@ -69,6 +69,7 @@ export function FormInput({
           accessibilityLabel={label}
           className={cn(
             "flex-1 font-body text-[15px] text-charcoal leading-[22.05px] p-0",
+            multiline && "min-h-[72px]",
             !editable && "opacity-60",
           )}
           placeholder={placeholder}

@@ -168,3 +168,44 @@ export const shopListSchema = z
     pagination: paginationSchema,
   })
   .strict();
+
+const historyEntry = z
+  .object({
+    id: entityIdSchema,
+    version: versionSchema,
+    actorUserId: entityIdSchema,
+    actorName: z.string().min(1),
+    createdAt: isoDateSchema,
+  })
+  .strict();
+const rejectionReason = shopTransitionSchemas.reject.shape.reason;
+export const shopHistoryEntrySchema = z.discriminatedUnion('eventType', [
+  historyEntry.extend({
+    eventType: z.enum([
+      'pending_approval',
+      'approved',
+      'resubmitted',
+      'edited',
+      'archived',
+      'restored',
+    ]),
+    reason: z.null(),
+  }),
+  historyEntry.extend({
+    eventType: z.literal('rejected'),
+    reason: rejectionReason,
+    cancelledOrderCount: z.number().int().nonnegative(),
+  }),
+]);
+export type ShopHistoryEntry = z.infer<typeof shopHistoryEntrySchema>;
+
+export const shopReviewSchema = z
+  .object({
+    shop: shopSchema,
+    registeredByName: z.string().min(1),
+    lastRejectionReason: rejectionReason.nullable(),
+    history: z.array(shopHistoryEntrySchema).max(100),
+    pagination: paginationSchema,
+  })
+  .strict();
+export type ShopReview = z.infer<typeof shopReviewSchema>;

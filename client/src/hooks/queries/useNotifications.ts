@@ -1,4 +1,5 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
+import { useOnline } from "../useOnline";
 import { useIsFocused } from "expo-router";
 import {
   onlineManager,
@@ -45,11 +46,7 @@ export function useNotifications(pages: ReturnType<typeof useCursorPages>) {
   const key = usePrivateKey("notifications");
   const client = useQueryClient();
   const focused = useIsFocused();
-  const online = useSyncExternalStore(
-    onlineManager.subscribe,
-    isOnline,
-    isOnline,
-  );
+  const online = useOnline();
   const list = useListQuery(
     "notifications",
     endpoint,

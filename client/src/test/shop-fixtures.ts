@@ -1,4 +1,4 @@
-import { shopSchema, type User } from "@sales-app/shared";
+import { shopSchema, type User, type ShopReview } from "@sales-app/shared";
 
 const tenantId = "6df88275-1db1-4801-9da5-ee4b33e3ffb7";
 const adminId = "e2fdaca2-cde5-485a-a7ff-4ee2ac705766";
@@ -72,3 +72,27 @@ export const bakery = makeShop(
   19.252,
   72.874,
 );
+
+export const pendingReview: ShopReview = {
+  shop: { ...store, approvalStatus: "pending_approval", version: 1 },
+  registeredByName: "Ravi Patil",
+  lastRejectionReason: null,
+  history: [
+    {
+      id: "1b2c29c8-fe07-4c31-a226-c86aafd3a4ee",
+      version: 1,
+      actorUserId: store.registeredByUserId,
+      actorName: "Ravi Patil",
+      createdAt: store.createdAt,
+      eventType: "pending_approval",
+      reason: null,
+    },
+  ],
+  pagination: {
+    currentPage: 1,
+    totalCount: 1,
+    totalPages: 1,
+    limit: 10,
+    nextCursor: null,
+  },
+};

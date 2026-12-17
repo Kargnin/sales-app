@@ -113,6 +113,14 @@ Use one configuration per environment. `PUBLIC_APP_ORIGIN` is the web origin for
 - Keep [composite indexes](../firestore.indexes.json) aligned with queries. The [Firestore emulator](https://firebase.google.com/docs/emulator-suite/connect_firestore#how_the_cloud_firestore_emulator_differs_from_production) does not enforce production indexes. Confirm queries and contention in a protected hosted environment before release.
 - For a hosted server use an explicit `GCLOUD_PROJECT`, application default credentials and the least privilege needed by the server. Keep emulator host variables unset. Never store service account keys in the client or source control.
 
+### Shop review
+
+1. Open `GET /api/shops?approvalStatus=pending_approval&limit=10` as Admin. Use `pagination.totalCount` for the pending count. The default list excludes archived Shops.
+2. From that queue or a `shop_review` notice, read `GET /api/shops/{id}/review`. The [response](../packages/shared/src/schemas/shop.schemas.ts) includes the current Shop and location evidence, registrant, last rejection reason and a [bounded page](#bounded-list-reads) of history from one snapshot. History sorts by descending Shop version. A cursor applies only to that Shop.
+3. To reject, post `{"submissionId":"28e08d77-9030-4414-9b35-eae3321d1ea3","expectedVersion":1,"reason":"Please correct the phone number."}` to `/api/shops/{id}/reject`. Use the reviewed version and a fresh UUID for each decision. For `/approve`, omit the reason. Approval leaves location trust unchanged. Retry an uncertain request unchanged. On a stale version, refresh the review before deciding again.
+
+The [emulator suite](src/__tests__/shop-review.test.ts) follows that same Shop through correction, resubmission and approval. Before hosted use, verify the two [auditLogs indexes](../firestore.indexes.json) for Shop history and the latest rejection.
+
 ### Shop notification delivery
 
 Each Shop change commits an audit event. Registration by a Salesman and resubmission also queue an Admin notice. Approval and rejection queue a notice for the registering Salesman. The private `tenants/{tenantId}/shopNoticeOutbox` entry and inbox row use the audit event UUID. Delivery checks the active Tenant and recipient in the same transaction that consumes the entry and creates the row. An ineligible recipient gets no row. The audit history remains intact.

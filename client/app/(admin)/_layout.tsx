@@ -38,7 +38,7 @@ function NotificationBell() {
   return (
     <TouchableOpacity
       onPress={() => router.push("/notifications")}
-      className="h-12 w-12 items-center justify-center rounded-full border border-stone-border bg-surface"
+      className="h-[48px] w-[48px] items-center justify-center rounded-full border border-stone-border bg-surface"
       activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -76,7 +76,7 @@ function GlobalHeader() {
     >
       <TouchableOpacity
         onPress={openDrawer}
-        className="w-12 h-12 rounded-full bg-mascot-peach overflow-hidden border border-stone-border"
+        className="w-[48px] h-[48px] rounded-full bg-mascot-peach overflow-hidden border border-stone-border"
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel="Open side menu"

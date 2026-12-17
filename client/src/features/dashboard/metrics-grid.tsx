@@ -1,4 +1,6 @@
-import { View } from "react-native";
+import { TouchableOpacity, View } from "react-native";
+import { router } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
 import { LoadError } from "../../components/shared/LoadError";
@@ -52,10 +54,20 @@ export function MetricsGrid() {
               value={formatCurrency(data.totalRevenue)}
             />
             <MetricCard label="Active salesmen" value={data.activeSalesmen} />
-            <MetricCard
-              label="Shops awaiting approval"
-              value={data.pendingApprovals}
-            />
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`Shops awaiting approval, ${data.pendingApprovals}`}
+              className="flex-1 min-w-[46%] md:min-w-[22%] gap-2 p-4 bg-surface rounded-10 border border-stone-border"
+              onPress={() => router.push("/shop-approvals")}
+            >
+              <Text variant="label-medium">Shops awaiting approval</Text>
+              <View className="flex-row items-center justify-between gap-2">
+                <Text variant="heading" color="midnight">
+                  {data.pendingApprovals}
+                </Text>
+                <Ionicons name="arrow-forward" size={20} />
+              </View>
+            </TouchableOpacity>
             <MetricCard label="Accepted visits" value={data.totalVisits} />
           </>
         )}

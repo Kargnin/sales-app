@@ -3,13 +3,15 @@ import { Filter } from 'firebase-admin/firestore';
 import {
   createShopCommandSchema,
   hasPermission,
+  pageQuerySchema,
   shopQuerySchema,
   shopListSchema,
+  shopReviewSchema,
   shopTransitionSchemas,
   updateShopCommandSchema,
   type ShopTransitionAction,
 } from '@sales-app/shared';
-import { entityId, shops } from '../db/schema.js';
+import { entityId, shops, tenantRef } from '../db/schema.js';
 import {
   authenticate,
   authorize,
@@ -20,6 +22,7 @@ import {
   changeShop,
   createShop,
   shopData,
+  shopReviewNames,
   visibleShop,
 } from '../services/shop.service.js';
 import { readList, searchPrefix } from './paging.js';
@@ -64,6 +67,53 @@ router.get('/:id', authorize('shops:read'), async (req, res) => {
   const actor = req.user!;
   const doc = await shops(actor.tenantId).doc(entityId(req.params.id)).get();
   res.json(visibleShop(doc.data(), actor));
+});
+
+router.get('/:id/review', authorize('shops:read-all'), async (req, res) => {
+  const actor = req.user!;
+  const shopId = entityId(req.params.id);
+  // Include the Shop in the cursor scope. Only pagination is client-supplied.
+  const filters = { ...parseQuery(pageQuerySchema, req), shopId };
+  const events = tenantRef(actor.tenantId)
+    .collection('auditLogs')
+    .where('entityType', '==', 'shop')
+    .where('entityId', '==', shopId);
+  const latestRejection = events
+    .where('eventType', '==', 'rejected')
+    .orderBy('version', 'desc')
+    .select('reason')
+    .limit(1);
+  let names: Map<string, string>;
+  const review = await readList(
+    events.select(
+      'id',
+      'version',
+      'actorUserId',
+      'createdAt',
+      'eventType',
+      'reason',
+      'cancelledOrderCount',
+    ),
+    filters,
+    actor,
+    'history',
+    [['version', 'desc']],
+    (event) => ({ ...event, actorName: names.get(event.actorUserId) }),
+    async (tx) => {
+      const [doc, rejected] = await Promise.all([
+        tx.get(shops(actor.tenantId).doc(shopId)),
+        tx.get(latestRejection),
+      ]);
+      const shop = visibleShop(doc.data(), actor);
+      names = await shopReviewNames(tx, actor, shop);
+      return {
+        shop,
+        registeredByName: names.get(shop.registeredByUserId),
+        lastRejectionReason: rejected.docs[0]?.get('reason') ?? null,
+      };
+    },
+  );
+  res.json(shopReviewSchema.parse(review));
 });
 
 router.post(

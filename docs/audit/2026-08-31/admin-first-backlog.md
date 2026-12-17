@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 and ADM-01 passed CI. ADM-02 adds the Admin notification inbox. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-02 passed CI. ADM-03 adds the Shop review queue. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -303,7 +303,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-03`, `FND-04`, `FND-07`; event shape coordinated with `ADM-01`
 
-**Status:** Engineering review, 582 local tests, web and Android emulator checks passed. CI pending.
+**Status:** Engineering review, 582 local tests, web and Android emulator checks and [CI at `0aaa7b8`](https://github.com/Kargnin/sales-app/actions/runs/49950060908) passed.
 
 - [x] Add paginated notification list, unread count/badge, mark-one/read-all, empty/error states, and refresh behavior.
 - [x] Add typed related-entity/deep-link metadata and route resolution.
@@ -311,9 +311,9 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Treat Notification rows as operational projections rather than audit history; support bounded cleanup and Tenant-closure erasure without deleting the source audit event.
 - [x] Make the dashboard/header bell open the inbox.
 - [x] Defer push delivery behind the same delivery interface if needed, but keep the database inbox durable.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared [CI at `0aaa7b8`](https://github.com/Kargnin/sales-app/actions/runs/49950060908).
 
-**Demo.** Open the Admin bell in a session with a pending Shop notice. Choose **View shop**, return to Notifications, mark one notice read, then use **Mark all as read**. Refresh the inbox in a second session. Later deliveries remain unread. The [client tests](../../../client/src/__tests__/features/Notifications.test.tsx) cover navigation and retries. The [API suite](../../../server/src/__tests__/inbox.test.ts) checks isolation, pagination and cleanup. ADM-03 adds the review queue and decision controls.
+**Demo.** Open the Admin bell in a session with a pending Shop notice. Choose **Review shop**, return to Notifications, mark one notice read, then use **Mark all as read**. Refresh the inbox in a second session. Later deliveries remain unread. The [client tests](../../../client/src/__tests__/features/Notifications.test.tsx) cover navigation and retries. The [API suite](../../../server/src/__tests__/inbox.test.ts) checks isolation, pagination and cleanup. ADM-03 adds the review queue and decision controls.
 
 **Acceptance:** an Admin sees the pending-Shop notification in a real inbox, the bell/unread state remains consistent across refreshes/devices, and the typed destination is ready for `ADM-03` to connect to the review screen.
 
@@ -323,12 +323,17 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `ADM-00`–`ADM-02`
 
-- [ ] Add pending count/filter and a dedicated approval queue.
-- [ ] Build detail review with every accepted v1 Shop field plus trusted-location evidence, creator, and lifecycle history; do not show deferred profile media.
-- [ ] Add approve and reject confirmation, required reason per decision, conflict handling, and result feedback.
-- [ ] Show rejection reason and history, and support the later Salesman correction/resubmission deep link without creating a duplicate Shop.
-- [ ] Replace the Shop list's incorrect “Review Approval” Order action with the real review route; leave genuine New Order entry-point repair to `ADM-07`.
-- [ ] Ensure the Salesman receives a correctly linked approval/rejection notification for the later client.
+**Status:** Independent local review, 596 tests and the Android emulator walkthrough passed. CI pending.
+
+- [x] Add pending count/filter and a dedicated approval queue.
+- [x] Build detail review with every accepted v1 Shop field plus trusted-location evidence, creator, and lifecycle history; do not show deferred profile media.
+- [x] Confirm approval and rejection, require a reason for rejection, handle conflicts and show the result.
+- [x] Show rejection reason and history, and support the later Salesman correction/resubmission deep link without creating a duplicate Shop.
+- [x] Replace the Shop list's incorrect “Review Approval” Order action with the real review route; leave genuine New Order entry-point repair to `ADM-07`.
+- [x] Ensure the Salesman receives a correctly linked approval/rejection notification for the later client.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** Open **Shops awaiting approval** on the Dashboard or **Pending approvals** in Shops. Select **Review shop** for a pending Shop. The same action in Notifications goes directly to that review. Review the registrant, location evidence and history, then reject with a reason. In the [emulator example](../../../server/src/__tests__/shop-review.test.ts), the registering Salesman corrects the location and resubmits the same Shop. Approve it on the new version. Both decision notices point to that Shop. The example also races two Admin sessions and checks that only one decision commits.
 
 **Acceptance:** Admin can review, approve, or reject a pending Shop end to end; double/concurrent action is handled; the Shop and related Orders/notifications reflect one coherent result.
 
@@ -863,4 +868,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-03` after local acceptance and push of `ADM-02`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-04` after local acceptance and push of `ADM-03`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.

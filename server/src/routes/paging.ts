@@ -41,7 +41,7 @@ export function inDateRange<T>(
 const cursorKey = createHmac('sha256', config.BETTER_AUTH_SECRET)
   .update('list-cursor')
   .digest();
-type Position = { page: number; values: string[] };
+type Position = { page: number; values: (string | number)[] };
 
 export function encodeCursor(scope: Buffer, position: object) {
   const iv = randomBytes(12);

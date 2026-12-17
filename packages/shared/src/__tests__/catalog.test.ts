@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   productSchema,
+  shopHistoryEntrySchema,
   shopReferenceLocationRevisionSchema,
   shopTransitionSchemas,
   updateShopCommandSchema,
@@ -61,6 +62,31 @@ describe('Catalog wire contracts', () => {
     ])
       expect(
         updateShopCommandSchema.safeParse({ ...input, ...fields }).success,
+      ).toBe(false);
+  });
+
+  it('reserves reasons and cancellation counts for rejection history', () => {
+    const entry = {
+      id,
+      actorUserId: id,
+      actorName: 'Admin',
+      createdAt: capturedAt,
+      version: 2,
+      eventType: 'rejected',
+      reason: 'Incorrect phone',
+      cancelledOrderCount: 0,
+    };
+    expect(shopHistoryEntrySchema.parse(entry)).toEqual(entry);
+    for (const fields of [
+      { reason: '  ' },
+      { reason: null },
+      { cancelledOrderCount: -1 },
+      { eventType: 'approved' },
+      { eventType: 'resubmitted' },
+      { primaryPhone: '+919876543210' },
+    ])
+      expect(
+        shopHistoryEntrySchema.safeParse({ ...entry, ...fields }).success,
       ).toBe(false);
   });
 

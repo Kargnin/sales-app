@@ -90,6 +90,7 @@ function SessionNavigator() {
                 A signed-in deep link can therefore explain a denied request. */}
           <Stack.Protected guard={status === "signedIn" && !!user}>
             <Stack.Screen name="(admin)" />
+            <Stack.Screen name="shop-approvals" />
             <Stack.Screen
               name="notifications"
               options={{ title: "Notifications" }}

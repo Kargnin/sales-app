@@ -12,6 +12,7 @@ interface ShopGridViewProps {
   isRefetching?: boolean;
   onRefresh?: () => void;
   onShopPress: (shop: Shop) => void;
+  onReview: (shop: Shop) => void;
 }
 
 function SkeletonShopGrid() {
@@ -20,7 +21,7 @@ function SkeletonShopGrid() {
       {Array.from({ length: 4 }).map((_, i) => (
         <Card
           key={`shop-skeleton-${i}`}
-          className="w-[48%] h-64 gap-3 opacity-60 pt-10 relative"
+          className="w-full min-[360px]:w-[48%] h-64 gap-3 opacity-60 pt-10 relative"
         >
           <View className="absolute -top-6 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full bg-stone-border" />
           <View className="gap-2 p-1 items-center">
@@ -41,6 +42,7 @@ export function ShopGridView({
   isRefetching,
   onRefresh,
   onShopPress,
+  onReview,
 }: ShopGridViewProps) {
   const insets = useSafeAreaInsets();
 
@@ -84,8 +86,12 @@ export function ShopGridView({
       ) : (
         <View className="flex-row flex-wrap px-4 gap-3 pt-2">
           {shops.map((shop) => (
-            <View key={shop.id} className="w-[48%]">
-              <ShopCard shop={shop} onPress={() => onShopPress(shop)} />
+            <View key={shop.id} className="w-full min-[360px]:w-[48%]">
+              <ShopCard
+                shop={shop}
+                onPress={() => onShopPress(shop)}
+                onReview={() => onReview(shop)}
+              />
             </View>
           ))}
         </View>

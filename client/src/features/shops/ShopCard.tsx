@@ -13,9 +13,10 @@ export const approvalLabels = {
 interface ShopCardProps {
   shop: Shop;
   onPress: () => void;
+  onReview: () => void;
 }
 
-export function ShopCard({ shop, onPress }: ShopCardProps) {
+export function ShopCard({ shop, onPress, onReview }: ShopCardProps) {
   return (
     <View className="bg-surface border border-stone-border rounded-xl p-3 pt-9 mt-8 flex-1 gap-3 items-center">
       <View className="absolute -top-7 w-14 h-14 rounded-full bg-surface-recessed items-center justify-center border-2 border-surface">
@@ -25,7 +26,7 @@ export function ShopCard({ shop, onPress }: ShopCardProps) {
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={`Shop ${shop.name}`}
-        className="w-full gap-1 items-center flex-1"
+        className="min-h-[48px] w-full gap-1 items-center flex-1"
       >
         <Text
           variant="heading-sm"
@@ -53,6 +54,15 @@ export function ShopCard({ shop, onPress }: ShopCardProps) {
       >
         {shop.primaryPhone}
       </Button>
+      {shop.approvalStatus === "pending_approval" && !shop.archivedAt && (
+        <Button
+          className="w-full px-1"
+          accessibilityLabel={`Review ${shop.name}`}
+          onPress={onReview}
+        >
+          Review shop
+        </Button>
+      )}
     </View>
   );
 }

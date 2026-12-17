@@ -10,6 +10,7 @@ import { PageControls } from "../../../src/components/shared/PageControls";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
 import { Card } from "../../../src/components/ui/card";
+import { useDashboardMetrics } from "../../../src/hooks/queries/useDashboardMetrics";
 import { useShops } from "../../../src/hooks/queries/useShops";
 import {
   ShopGridView,
@@ -93,21 +94,35 @@ export default function AllShopsScreen() {
     search,
     approvalStatus,
   });
+  const metrics = useDashboardMetrics();
+  const count = metrics.error ? undefined : metrics.data?.pendingApprovals;
   const [viewMode, setViewMode] = useState<"grid" | "map">("grid");
   const openShop = (shop: Shop) => router.push(`/(admin)/shops/${shop.id}`);
 
   return (
     <View className="flex-1 bg-canvas">
-      <View className="flex-row items-center justify-between px-4 py-2 border-b border-stone-border bg-surface">
+      <View className="sm:flex-row gap-2 sm:items-center justify-between px-4 py-2 border-b border-stone-border bg-surface">
         <Text variant="heading-sm" color="charcoal">
           Outlets{data && ` (${data.pagination.totalCount})`}
         </Text>
-        <Button
-          accessibilityLabel="Register New Shop"
-          onPress={() => router.push("/(admin)/shops/new")}
-        >
-          Register Shop
-        </Button>
+        <View className="flex-row flex-wrap items-center justify-between gap-2">
+          <Button
+            variant="secondary"
+            className="px-2"
+            onPress={() => router.push("/shop-approvals")}
+          >
+            {count === undefined
+              ? "Pending approvals"
+              : `Pending approvals (${count})`}
+          </Button>
+          <Button
+            className="px-2"
+            accessibilityLabel="Register New Shop"
+            onPress={() => router.push("/(admin)/shops/new")}
+          >
+            Register Shop
+          </Button>
+        </View>
       </View>
 
       {error && <ErrorState onRetry={refetch} saved={!!data} />}
@@ -150,7 +165,11 @@ export default function AllShopsScreen() {
               shops={filteredShops}
               isLoading={isLoading}
               isRefetching={isRefetching}
-              onRefresh={refetch}
+              onRefresh={() => {
+                void refetch();
+                void metrics.refetch();
+              }}
+              onReview={(shop) => router.push(`/shop-approvals/${shop.id}`)}
               onShopPress={openShop}
             />
           )
