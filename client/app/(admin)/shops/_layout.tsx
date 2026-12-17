@@ -1,6 +1,6 @@
 import { Stack } from "expo-router/stack";
 import { useReducedMotion } from "react-native-reanimated";
-import { AdminPageHeader } from "../../../src/components/layout/admin-page-header";
+import { PageHeader } from "../../../src/components/layout/page-header";
 
 export const unstable_settings = { anchor: "index" };
 
@@ -18,7 +18,7 @@ export default function ShopsLayout() {
           // A Visit can push the first screen in this stack. Its Back action
           // belongs to the parent navigator, which a native stack arrow misses.
           header: ({ options }) => (
-            <AdminPageHeader title={options.title ?? "Shop Details"} />
+            <PageHeader title={options.title ?? "Shop Details"} />
           ),
         }}
       />

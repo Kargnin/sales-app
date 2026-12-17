@@ -1,19 +1,19 @@
 import { FlatList, View } from "react-native";
 import type { ReactElement } from "react";
-import { isAvailableShop, type Shop } from "@sales-app/shared";
-import { useAdminLayout } from "../../components/layout/use-admin-layout";
+import type { Shop } from "@sales-app/shared";
 import { Text } from "../../components/ui/text";
 import { Card } from "../../components/ui/card";
-import { ShopCard } from "./ShopCard";
+import { ShopCard, type ShopCardAction } from "./ShopCard";
 
 interface ShopGridViewProps {
   shops: Shop[];
+  columns: number;
+  wide: boolean;
   isLoading: boolean;
   isRefetching: boolean;
   onRefresh: () => void;
   onShopPress: (shop: Shop) => void;
-  onReview: (shop: Shop) => void;
-  onOrder: (shop: Shop) => void;
+  actionFor: (shop: Shop) => ShopCardAction;
   footer: ReactElement | null;
 }
 
@@ -23,12 +23,11 @@ export function ShopGridView({
   isRefetching,
   onRefresh,
   onShopPress,
-  onReview,
-  onOrder,
+  actionFor,
+  columns: gridColumns,
+  wide,
   footer,
 }: ShopGridViewProps) {
-  const { columns: gridColumns, contentWidth } = useAdminLayout();
-  const wide = contentWidth >= 768;
   const columns = wide ? 1 : gridColumns;
   return (
     <FlatList
@@ -53,8 +52,7 @@ export function ShopGridView({
             shop={item}
             wide={wide}
             onPress={() => onShopPress(item)}
-            onReview={() => onReview(item)}
-            onOrder={isAvailableShop(item) ? () => onOrder(item) : undefined}
+            action={actionFor(item)}
           />
         </View>
       )}

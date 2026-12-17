@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { render, screen, userEvent } from "@testing-library/react-native";
-import { FilterToolbar } from "../../components/shared/FilterToolbar";
+import {
+  FilterToolbar,
+  type NameSort,
+} from "../../components/shared/FilterToolbar";
 
 function Toolbar() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<string>();
-  const [sort, setSort] = useState("name_asc");
+  const [sort, setSort] = useState<NameSort>("name_asc");
   const [archived, setArchived] = useState(false);
   return (
     <FilterToolbar
@@ -16,10 +19,6 @@ function Toolbar() {
       activeFilter={filter}
       onFilterChange={setFilter}
       filterOptions={[{ key: "fruit", label: "Fruit" }]}
-      sortOptions={[
-        { key: "name_asc", label: "Name (A-Z)" },
-        { key: "name_desc", label: "Name (Z-A)" },
-      ]}
       sort={sort}
       onSortChange={setSort}
       includeArchived={archived}

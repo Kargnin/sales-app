@@ -3,7 +3,7 @@ import { ScrollView, View, useWindowDimensions } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { entityIdSchema } from "@sales-app/shared";
-import { AdminPageHeader } from "../../src/components/layout/admin-page-header";
+import { PageHeader } from "../../src/components/layout/page-header";
 import { LoadError } from "../../src/components/shared/LoadError";
 import { PageControls } from "../../src/components/shared/PageControls";
 import { Button } from "../../src/components/ui/button";
@@ -24,7 +24,7 @@ export default function ShopReviewScreen() {
 function Unavailable() {
   return (
     <View className="flex-1 bg-canvas">
-      <AdminPageHeader title="Review shop" />
+      <PageHeader title="Review shop" />
       <Text className="p-4 self-center" role="alert">
         This shop is unavailable.
       </Text>
@@ -94,7 +94,7 @@ function Review({ id }: { id: string }) {
 
   return (
     <View className="flex-1 bg-canvas">
-      <AdminPageHeader
+      <PageHeader
         title="Review shop"
         refreshing={isFetching}
         onRefresh={refresh}

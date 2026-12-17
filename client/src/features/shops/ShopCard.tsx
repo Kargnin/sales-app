@@ -24,23 +24,21 @@ export function shopStatusLabel(shop: Shop) {
   );
 }
 
+export interface ShopCardAction {
+  label: string;
+  accessibilityLabel: string;
+  highlight?: boolean;
+  onPress: () => void;
+}
+
 interface ShopCardProps {
   shop: Shop;
   wide: boolean;
   onPress: () => void;
-  onReview: () => void;
-  onOrder?: () => void;
+  action: ShopCardAction;
 }
 
-export function ShopCard({
-  shop,
-  wide,
-  onPress,
-  onReview,
-  onOrder,
-}: ShopCardProps) {
-  const pending =
-    shop.approvalStatus === "pending_approval" && !shop.archivedAt;
+export function ShopCard({ shop, wide, onPress, action }: ShopCardProps) {
   const status = shopStatusLabel(shop);
   const badge = (
     <View className={wide ? "w-[28%] items-start" : "items-center"}>
@@ -94,18 +92,12 @@ export function ShopCard({
         {wide && badge}
       </TouchableOpacity>
       <Button
-        variant={wide && !pending ? "secondary" : "primary"}
+        variant={wide && !action.highlight ? "secondary" : "primary"}
         className={wide ? "w-[20%] px-2 py-2" : "w-full px-1"}
-        accessibilityLabel={
-          pending
-            ? `Review ${shop.name}`
-            : onOrder
-              ? `New order for ${shop.name}`
-              : `View details for ${shop.name}`
-        }
-        onPress={pending ? onReview : (onOrder ?? onPress)}
+        accessibilityLabel={action.accessibilityLabel}
+        onPress={action.onPress}
       >
-        {pending ? "Review shop" : onOrder ? "New Order" : "View details"}
+        {action.label}
       </Button>
     </View>
   );

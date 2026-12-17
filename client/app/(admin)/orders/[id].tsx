@@ -8,7 +8,7 @@ import {
   type OrderListItem,
 } from "@sales-app/shared";
 import { useAdminLayout } from "../../../src/components/layout/use-admin-layout";
-import { AdminPageHeader } from "../../../src/components/layout/admin-page-header";
+import { PageHeader } from "../../../src/components/layout/page-header";
 import { TabScreen } from "../../../src/components/layout/TabScreen";
 import { LoadError } from "../../../src/components/shared/LoadError";
 import { Text } from "../../../src/components/ui/text";
@@ -42,7 +42,7 @@ function back() {
 
 function Unavailable() {
   return (
-    <TabScreen header={<AdminPageHeader title="Order details" onBack={back} />}>
+    <TabScreen header={<PageHeader title="Order details" onBack={back} />}>
       <Text role="alert" className="self-center p-4">
         This order is unavailable.
       </Text>
@@ -155,7 +155,7 @@ function Details({ id }: { id: string }) {
             : "detail"
       }
       header={
-        <AdminPageHeader
+        <PageHeader
           title={"Order " + orderReference(id)}
           onBack={back}
           refreshing={isFetching || change.isPending}

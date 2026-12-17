@@ -2,7 +2,7 @@ import { FlatList, View } from "react-native";
 import { router, useIsFocused } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Shop } from "@sales-app/shared";
-import { AdminPageHeader } from "../../src/components/layout/admin-page-header";
+import { PageHeader } from "../../src/components/layout/page-header";
 import { AccessDenied } from "../../src/components/layout/route-guard";
 import { PageControls } from "../../src/components/shared/PageControls";
 import { LoadError } from "../../src/components/shared/LoadError";
@@ -53,7 +53,7 @@ export default function ApprovalQueue() {
   const total = data?.pagination.totalCount;
   return (
     <View className="flex-1 bg-canvas">
-      <AdminPageHeader
+      <PageHeader
         title="Pending approvals"
         refreshing={isFetching}
         onRefresh={refresh}

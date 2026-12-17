@@ -11,6 +11,12 @@ export interface FilterOption<K extends string> {
   label: string;
 }
 
+export type NameSort = "name_asc" | "name_desc";
+const nameOptions: FilterOption<NameSort>[] = [
+  { key: "name_asc", label: "Name (A-Z)" },
+  { key: "name_desc", label: "Name (Z-A)" },
+];
+
 interface SearchProps {
   searchPlaceholder: string;
   search: string;
@@ -19,16 +25,12 @@ interface SearchProps {
   children?: ReactNode;
 }
 
-interface FilterToolbarProps<
-  K extends string,
-  S extends string,
-> extends SearchProps {
+interface FilterToolbarProps<K extends string> extends SearchProps {
   filterOptions?: FilterOption<K>[];
   activeFilter?: K;
   onFilterChange?: (value?: K) => void;
-  sortOptions: FilterOption<S>[];
-  sort: S;
-  onSortChange: (value: S) => void;
+  sort: NameSort;
+  onSortChange: (value: NameSort) => void;
   includeArchived: boolean;
   onIncludeArchivedChange: (include: boolean) => void;
 }
@@ -116,21 +118,20 @@ export function ListToolbar({
   );
 }
 
-export function FilterToolbar<K extends string, S extends string>({
+export function FilterToolbar<K extends string>({
   filterOptions,
   activeFilter,
   onFilterChange,
-  sortOptions,
   sort,
   onSortChange,
   includeArchived,
   onIncludeArchivedChange,
   ...search
-}: FilterToolbarProps<K, S>) {
+}: FilterToolbarProps<K>) {
   return (
     <ListToolbar
       {...search}
-      active={!!activeFilter || sort !== sortOptions[0].key || includeArchived}
+      active={!!activeFilter || sort !== "name_asc" || includeArchived}
       filterLabel="Filter and sort options"
       filters={
         <>
@@ -171,7 +172,7 @@ export function FilterToolbar<K extends string, S extends string>({
             Sort by
           </Text>
           <View className="flex-row flex-wrap gap-2">
-            {sortOptions.map(({ key, label }) => (
+            {nameOptions.map(({ key, label }) => (
               <Button
                 key={key}
                 onPress={() => onSortChange(key)}

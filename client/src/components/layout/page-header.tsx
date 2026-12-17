@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../ui/text";
 
-export function AdminPageHeader({
+export function PageHeader({
   title,
   refreshing,
   onRefresh,
@@ -26,8 +26,8 @@ export function AdminPageHeader({
         <TouchableOpacity
           className="h-[48px] w-[48px] items-center justify-center rounded-full border border-stone-border bg-surface"
           accessibilityRole="button"
-          accessibilityLabel={back ? "Back" : "Dashboard"}
-          onPress={back ?? (() => router.replace("/(admin)/dashboard"))}
+          accessibilityLabel={back ? "Back" : "Go to home"}
+          onPress={back ?? (() => router.replace("/"))}
         >
           <Ionicons name={back ? "arrow-back" : "grid-outline"} size={22} />
         </TouchableOpacity>

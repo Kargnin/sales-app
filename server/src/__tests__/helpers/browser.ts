@@ -71,11 +71,16 @@ afterAll(async () => {
   rmSync(scratch, { recursive: true });
 });
 
-export async function openAdmin(provider: 'google' | 'apple') {
-  const email = randomUUID() + '@example.org';
+export async function openClient(
+  provider: 'google' | 'apple',
+  invitation?: { email: string; inviteUrl: string },
+) {
+  const email = invitation?.email ?? randomUUID() + '@example.org';
   const page = await browser.newPage({
     permissions: ['clipboard-read', 'clipboard-write'],
-    viewport: { width: 1366, height: 900 },
+    viewport: invitation
+      ? { width: 360, height: 740 }
+      : { width: 1366, height: 900 },
   });
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
@@ -133,6 +138,6 @@ export async function openAdmin(provider: 'google' | 'apple') {
       .getByRole('link', { name: 'Navigate to ' + name, exact: true })
       .click();
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
-  await page.goto(web);
+  await page.goto(invitation?.inviteUrl ?? web);
   return { page, button, click, see, nav, fill, clipboard };
 }

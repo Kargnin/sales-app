@@ -1,18 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { adminOrderDetailSchema, userSchema } from '@sales-app/shared';
+import {
+  adminOrderDetailSchema,
+  inviteResponseSchema,
+  userSchema,
+} from '@sales-app/shared';
 import request from 'supertest';
 import { it, expect } from 'vitest';
 import { config } from '../config.js';
 import { db } from '../db/connection.js';
-import { openAdmin } from './helpers/browser.js';
-import { signIn, missingEvidence, shopInput } from './helpers/fixtures.js';
+import { openClient } from './helpers/browser.js';
+import {
+  registerAdmin,
+  signIn,
+  missingEvidence,
+  shopInput,
+} from './helpers/fixtures.js';
 import { app } from './helpers/http.js';
 
 const web = config.PUBLIC_APP_ORIGIN;
 const api = config.BETTER_AUTH_URL;
 
 async function registerAndRecover(provider: 'google' | 'apple') {
-  const admin = await openAdmin(provider);
+  const admin = await openClient(provider);
   const { page, button, click, see, nav, fill } = admin;
   const providerName = provider === 'google' ? 'Google' : 'Apple';
   const login = 'Continue with ' + providerName;
@@ -184,7 +193,7 @@ it('Apple sign-in through invitation, Shop and Visit review, deactivation and ex
   expect(invitation.origin).toBe(web);
   await click('Done');
 
-  // Salesman UI follows the Admin gate. Act through real authenticated API commands.
+  // This journey stays in the Admin browser. The Salesman acts through the API.
   const cookie = await signIn(email);
   const post = (path: string, body: object) =>
     request(app)
@@ -260,4 +269,120 @@ it('Apple sign-in through invitation, Shop and Visit review, deactivation and ex
     .update({ expiresAt: new Date(Date.now() - 1000) });
   await page.reload();
   await button('Continue with Apple').waitFor();
+});
+
+it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', async () => {
+  const admin = await registerAdmin();
+  const email = randomUUID() + '@example.org';
+  const { body } = await request(app)
+    .post('/api/users/generate-invite')
+    .set('Cookie', admin.cookie)
+    .send({ submissionId: randomUUID(), email })
+    .expect(200);
+  const invitation = inviteResponseSchema.parse(body);
+  expect(new URL(invitation.inviteUrl).origin).toBe(web);
+  const { page, see, click, fill, button } = await openClient(
+    'google',
+    invitation,
+  );
+  const adminRequests: string[] = [];
+  page.on('request', (request) => {
+    const { origin, pathname, searchParams } = new URL(request.url());
+    if (origin !== api || pathname === '/api/users/me') return;
+    if (
+      /^\/api\/(dashboard|users|tenant|visits)(\/|$)/.test(pathname) ||
+      searchParams.get('approvalStatus') === 'pending_approval'
+    )
+      adminRequests.push(pathname);
+  });
+
+  await see('Join your team');
+  await click('Continue with Google');
+  await see('Join Sales');
+  const username = 'seller_' + randomUUID().slice(0, 8);
+  await fill('Username', username);
+  await click('Accept invitation');
+  const activity = page.getByLabel(/^Activity, tab/);
+  await activity.waitFor();
+  const user = userSchema.parse(
+    await (await page.request.get(api + '/api/users/me')).json(),
+  );
+  expect(user).toMatchObject({
+    role: 'salesman',
+    tenantId: admin.tenantId,
+    email,
+    username,
+  });
+  expect(await page.getByText('Dashboard', { exact: true }).count()).toBe(0);
+
+  for (const path of ['/dashboard', '/team', '/shop-approvals', '/visits']) {
+    await page.goto(web + path);
+    await see('Access denied');
+    await click('Go to home');
+    await activity.waitFor();
+  }
+
+  // One failed identity read must hide protected screens and preserve the session.
+  await page.route(
+    api + '/api/users/me',
+    (route) => route.abort('internetdisconnected'),
+    { times: 1 },
+  );
+  await page.reload();
+  await see('Can’t verify your session');
+  expect(await activity.count()).toBe(0);
+  expect(await button('Continue with Google').count()).toBe(0);
+  await click('Try again');
+  await activity.click();
+  await button('Notifications, 0 unread').waitFor();
+  await page.context().setOffline(true);
+  await see('You’re offline. Reconnect to refresh your activity.');
+  expect(await button('Refresh activity').isDisabled()).toBe(true);
+  await page.context().setOffline(false);
+  await button('Notifications, 0 unread').waitFor();
+
+  // A real review creates an unread notification for this Salesman.
+  const response = await page.request.post(api + '/api/shops', {
+    data: { submissionId: randomUUID(), ...shopInput },
+  });
+  expect(response.status()).toBe(201);
+  const shop = await response.json();
+  await request(app)
+    .post('/api/shops/' + shop.id + '/approve')
+    .set('Cookie', admin.cookie)
+    .send({ submissionId: randomUUID(), expectedVersion: shop.version })
+    .expect(200);
+  await page.reload();
+  await click('Notifications, 1 unread');
+  await see('1 unread');
+  expect(await button(/Review shop|View shop/).count()).toBe(0);
+  await page.route('**/api/notifications/*/read', (route) => route.abort(), {
+    times: 1,
+  });
+  await click('Mark as read');
+  await see('Couldn’t confirm the read status. Try again.');
+  await see('1 unread');
+  await click('Retry');
+  await see('0 unread');
+
+  await click('Back');
+  await click('Open my account');
+  await see('Salesman · Active');
+  await click('Sign out');
+  await click('Confirm sign-out');
+  await button('Continue with Google').waitFor();
+  expect((await page.request.get(api + '/api/users/me')).status()).toBe(401);
+  await click('Continue with Google');
+  await activity.click();
+  await button('Notifications, 0 unread').waitFor();
+  await request(app)
+    .patch('/api/users/' + user.id)
+    .set('Cookie', admin.cookie)
+    .send({ submissionId: randomUUID(), status: 'inactive' })
+    .expect(200);
+  await click('Notifications, 0 unread');
+  await see('Your session is no longer active. Please sign in again.');
+  await button('Continue with Google').waitFor();
+  expect(await activity.count()).toBe(0);
+  expect(adminRequests).toEqual([]);
 });

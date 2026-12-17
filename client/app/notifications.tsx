@@ -1,7 +1,12 @@
 import { FlatList, View } from "react-native";
-import { AdminPageHeader } from "../src/components/layout/admin-page-header";
+import { PageHeader } from "../src/components/layout/page-header";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { hasPermission } from "@sales-app/shared";
+import {
+  hasPermission,
+  type UserRole,
+  type Notification,
+} from "@sales-app/shared";
+import { router, type Href } from "expo-router";
 import { AccessDenied, RouteGuard } from "../src/components/layout/route-guard";
 import { PageControls } from "../src/components/shared/PageControls";
 import { LoadError } from "../src/components/shared/LoadError";
@@ -12,21 +17,41 @@ import { NotificationRow } from "../src/features/notifications/notification-row"
 import { useCursorPages } from "../src/hooks/useCursorPages";
 import { useNotifications } from "../src/hooks/queries/useNotifications";
 
+function destinationFor(role: UserRole, item: Notification): Href | null {
+  // Only the Admin detail and review screens are available at this stage.
+  if (!hasPermission(role, "admin:access")) return null;
+  switch (item.destination) {
+    case "shop_review":
+      return {
+        pathname: "/shop-approvals/[id]",
+        params: { id: item.relatedEntityId },
+      };
+    case "shop_detail":
+      return {
+        pathname: "/(admin)/shops/[id]",
+        params: { id: item.relatedEntityId },
+      };
+    case "order_detail":
+      return {
+        pathname: "/(admin)/orders/[id]",
+        params: { id: item.relatedEntityId },
+      };
+    case "visit_review":
+      return { pathname: "/visits/[id]", params: { id: item.relatedEntityId } };
+    case "visit_detail":
+      return null;
+  }
+}
+
 export default function NotificationsScreen() {
   return (
-    <RouteGuard permission="admin:access">
-      {(user) =>
-        hasPermission(user.role, "notifications:read") ? (
-          <Inbox />
-        ) : (
-          <AccessDenied />
-        )
-      }
+    <RouteGuard permission="notifications:read">
+      {({ role }) => <Inbox role={role} />}
     </RouteGuard>
   );
 }
 
-function Inbox() {
+function Inbox({ role }: { role: UserRole }) {
   const insets = useSafeAreaInsets();
   const pages = useCursorPages();
   const { list, mark, denied, online, readThrough } = useNotifications(pages);
@@ -38,7 +63,7 @@ function Inbox() {
   const retry = mark.isError && mark.variables;
   return (
     <View className="flex-1 bg-canvas">
-      <AdminPageHeader
+      <PageHeader
         title="Notifications"
         refreshing={isFetching}
         onRefresh={refresh}
@@ -115,20 +140,26 @@ function Inbox() {
               </Card>
             ) : null
           }
-          renderItem={({ item, index }) => (
-            <NotificationRow
-              item={item}
-              first={index === 0}
-              last={index === rows.length - 1}
-              disabled={disabled}
-              pending={
-                mark.isPending &&
-                "id" in mark.variables &&
-                mark.variables.id === item.id
-              }
-              onMarkRead={() => mark.mutate({ id: item.id })}
-            />
-          )}
+          renderItem={({ item, index }) => {
+            const destination = destinationFor(role, item);
+            return (
+              <NotificationRow
+                item={item}
+                first={index === 0}
+                last={index === rows.length - 1}
+                disabled={disabled}
+                pending={
+                  mark.isPending &&
+                  "id" in mark.variables &&
+                  mark.variables.id === item.id
+                }
+                onOpen={
+                  destination ? () => router.push(destination) : undefined
+                }
+                onMarkRead={() => mark.mutate({ id: item.id })}
+              />
+            );
+          }}
           ListFooterComponent={
             (data || error) && (
               <View className="pt-4">

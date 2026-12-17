@@ -67,11 +67,17 @@ const emptyTeam = {
     limit: 10,
   },
 };
+const emptyInbox = {
+  notifications: [],
+  unreadCount: 0,
+  readThrough: "a".repeat(64),
+  pagination: emptyTeam.pagination,
+};
 const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
 
 beforeEach(() => {
-  // The Admin header independently requests its badge alongside each screen.
+  // The Admin header and field account independently request the badge.
   globalThis.fetch = (url, init) =>
     String(url).endsWith("/api/notifications/unread-count")
       ? Promise.resolve(response({ unreadCount: 0 }))
@@ -181,7 +187,18 @@ it("keeps a private invitation through provider sign-in, rejects the wrong recip
         role: "salesman",
       }),
     )
-    .mockResolvedValueOnce(response({ ...account, role: "salesman" }, 201));
+    .mockResolvedValueOnce(
+      response(
+        {
+          ...account,
+          role: "salesman",
+          username: "newname",
+          tenantName: "Soap Co",
+        },
+        201,
+      ),
+    )
+    .mockResolvedValueOnce(response(emptyInbox));
   await renderRouter("./app", { initialUrl: "/invite#" + invitationToken });
   expect(await screen.findByText("Join your team")).toBeOnTheScreen();
   expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -201,11 +218,13 @@ it("keeps a private invitation through provider sign-in, rejects the wrong recip
   expect(await screen.findByText("Join Soap Co")).toBeOnTheScreen();
   await user.type(screen.getByLabelText("Username"), "newname");
   await user.press(screen.getByRole("button", { name: "Accept invitation" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "You’re signed in as a Salesman. This version is for Admins only.",
-  );
-  expect(screen.getAllByRole("button")).toHaveLength(1);
-  expect(fetchMock).toHaveBeenCalledTimes(6);
+  expect(await screen.findByText("No updates yet")).toBeVisible();
+  expect(screen.getByRole("heading", { name: /newname/ })).toBeVisible();
+  expect(screen.getByText("Soap Co")).toBeVisible();
+  expect(screen.getByLabelText("Activity, tab, 1 of 2")).toBeSelected();
+  expect(screen.getByLabelText("Me, tab, 2 of 2")).toBeVisible();
+  expect(screen.queryByLabelText("Open side menu")).not.toBeOnTheScreen();
+  expect(fetchMock).toHaveBeenCalledTimes(7);
   expect(
     fetchMock.mock.calls.every(([url]) => !url.includes(invitationToken)),
   ).toBe(true);
@@ -218,11 +237,19 @@ it("keeps a private invitation through provider sign-in, rejects the wrong recip
   expect(useInvitation.getState().token).toBeNull();
   // Switching away from the wrong recipient already signed out once.
   expect(signOutProvider).toHaveBeenCalledTimes(1);
+  await user.press(screen.getByRole("button", { name: "Open my account" }));
+  expect(await screen.findByText("Salesman · Active")).toBeVisible();
+  expect(screen.getByText(owner.email)).toBeVisible();
   await user.press(screen.getByRole("button", { name: "Sign out" }));
+  await user.press(
+    await screen.findByRole("button", { name: "Confirm sign-out" }),
+  );
   expect(
     await screen.findByRole("button", { name: "Continue with Google" }),
   ).toBeOnTheScreen();
   expect(signOutProvider).toHaveBeenCalledTimes(2);
+  expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+  expect(screen.queryByText(owner.email)).not.toBeOnTheScreen();
 });
 
 it("shows a safe retry for a failed provider callback without displaying the provider payload", async () => {
@@ -290,9 +317,13 @@ it("blocks an Admin deep link through hydration and denies a Salesman without qu
     screen.queryByRole("button", { name: "Open side menu" }),
   ).not.toBeOnTheScreen();
   expect(getMenuItems("salesman")).toEqual([]);
-  expect(screen.getAllByRole("button")).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
   expect(fetchMock).toHaveBeenCalledTimes(1);
+  fetchMock.mockResolvedValueOnce(response(emptyInbox));
+  await userEvent
+    .setup()
+    .press(screen.getByRole("button", { name: "Go to home" }));
+  expect(await screen.findByText("No updates yet")).toBeVisible();
 });
 
 it("allows only the signed-in Admin menu, then sign out removes Team state and routes to login", async () => {
@@ -360,7 +391,7 @@ it("removes the Admin navigator when a service request rejects the session", asy
 it("rejects an Admin in the Salesman group and offers a working route home", async () => {
   const user = userEvent.setup();
   fetchMock.mockResolvedValueOnce(response(account));
-  await renderRouter("./app", { initialUrl: "/(salesman)" });
+  await renderRouter("./app", { initialUrl: "/field" });
   expect(
     await screen.findByRole("heading", { name: "Access denied" }),
   ).toBeOnTheScreen();
@@ -392,12 +423,15 @@ it("doesn’t treat an invalid or unavailable invitation as a registration", asy
 
 it("lets a signed-in Salesman dismiss an invitation without opening Admin screens", async () => {
   const user = userEvent.setup();
-  fetchMock.mockResolvedValueOnce(response({ ...account, role: "salesman" }));
+  fetchMock
+    .mockResolvedValueOnce(response({ ...account, role: "salesman" }))
+    .mockResolvedValueOnce(response(emptyInbox));
   await renderRouter("./app", { initialUrl: "/invite#" + invitationToken });
   expect(await screen.findByText("Already on a team")).toBeOnTheScreen();
   await user.press(screen.getByRole("button", { name: "Dismiss invitation" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(/Admins only/);
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText("No updates yet")).toBeVisible();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(screen.queryByLabelText("Open side menu")).not.toBeOnTheScreen();
   expect(useInvitation.getState().token).toBeNull();
 });
 

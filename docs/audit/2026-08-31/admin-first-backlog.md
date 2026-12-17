@@ -629,7 +629,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `FND-01`, `FND-04`, `ADM-06`, completed `ADM-14` Admin gate
 
-**Status.** Independent engineering review and [local checks](./implementation-status.md#sal-01--salesman-access-and-provenance) passed. CI is pending.
+**Status.** Independent engineering review and [local checks](./implementation-status.md#sal-01--salesman-access-and-provenance) passed. Client, Server and Shared passed [CI at `3bbbec3`](https://github.com/Kargnin/sales-app/actions/runs/49992431085).
 
 - [x] Expose every approved, non-archived Shop in the Tenant as an Available Shop to every active Salesman.
 - [x] Preserve the registering User as provenance only and expose that Salesman's pending/rejected registrations separately as My Submissions.
@@ -649,11 +649,15 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `FND-03`–`FND-05`, `SAL-01`
 
-- [ ] Add `client/app/(salesman)/_layout.tsx`, role-correct tabs/drawer, and the existing redirect target.
-- [ ] Reuse permission-aware headless guards; block rendering until identity resolves.
-- [ ] Rehome shared Shop/Product presentation outside Admin route modules.
-- [ ] Add notification badge, loading, unauthorized, expired-session, and connectivity-required states.
-- [ ] Keep valid credentials on temporary network failure while preventing protected actions from claiming success without server acknowledgement.
+**Status.** Independent review and 855 tests across 83 suites passed locally. CI is pending. The first Android emulator walkthrough for the Salesman shell is planned with SAL-03.
+
+- [x] Route active Salesmen to [the field tabs](../../../client/app/%28salesman%29/_layout.tsx) at `/field`.
+- [x] Reuse permission-aware guards and block rendering until identity resolves.
+- [x] Keep shared Shop and Product presentation outside Admin route modules.
+- [x] Add notification badge, loading, unauthorized, expired-session, and connectivity-required states.
+- [x] Keep valid credentials on temporary network failure while preventing protected actions from claiming success without server acknowledgement.
+
+**Demo.** Follow the [field sign-in journey](./implementation-status.md#sal-02--guarded-salesman-shell) with a local invitation. Check **Activity**, **Me**, a denied Admin link and a failed notification update before signing out.
 
 **Acceptance:** an invited Salesman logs in online and lands in a guarded shell, cannot enter Admin UI, and sees a recoverable connectivity-required state rather than being logged out during a temporary network failure.
 
@@ -945,4 +949,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-12` after local acceptance and push of `ADM-11`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for sequencing and [current status](./implementation-status.md) for the latest checks and next task. The [Admin gate](./admin-acceptance.md) passed. Connectors and every `FUT-*` item remain deferred.

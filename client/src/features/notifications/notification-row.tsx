@@ -1,33 +1,9 @@
 import { View } from "react-native";
-import { router, type Href } from "expo-router";
 import type { Notification } from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
 import { Text } from "../../components/ui/text";
+import { formatTimestamp } from "../../lib/format";
 import { cn } from "../../lib/utils";
-
-function destinationFor(item: Notification): Href | null {
-  switch (item.destination) {
-    case "shop_review":
-      return {
-        pathname: "/shop-approvals/[id]",
-        params: { id: item.relatedEntityId },
-      };
-    case "shop_detail":
-      return {
-        pathname: "/(admin)/shops/[id]",
-        params: { id: item.relatedEntityId },
-      };
-    case "order_detail":
-      return {
-        pathname: "/(admin)/orders/[id]",
-        params: { id: item.relatedEntityId },
-      };
-    case "visit_review":
-      return { pathname: "/visits/[id]", params: { id: item.relatedEntityId } };
-    case "visit_detail":
-      return null;
-  }
-}
 
 export function NotificationRow({
   item,
@@ -36,15 +12,16 @@ export function NotificationRow({
   disabled,
   pending,
   onMarkRead,
+  onOpen,
 }: {
   item: Notification;
   first: boolean;
   last: boolean;
-  disabled: boolean;
-  pending: boolean;
-  onMarkRead: () => void;
+  disabled?: boolean;
+  pending?: boolean;
+  onMarkRead?: () => void;
+  onOpen?: () => void;
 }) {
-  const destination = destinationFor(item);
   return (
     <View
       className={cn(
@@ -69,15 +46,11 @@ export function NotificationRow({
         </Text>
       </View>
       <Text>{item.message}</Text>
-      <Text variant="caption">{new Date(item.createdAt).toLocaleString()}</Text>
-      {(destination || !item.isRead) && (
+      <Text variant="caption">{formatTimestamp(item.createdAt)}</Text>
+      {(onOpen || (onMarkRead && !item.isRead)) && (
         <View className="flex-row flex-wrap items-center gap-2 pt-2">
-          {destination && (
-            <Button
-              variant="secondary"
-              className="px-4"
-              onPress={() => router.push(destination)}
-            >
+          {onOpen && (
+            <Button variant="secondary" className="px-4" onPress={onOpen}>
               {item.destination === "shop_review"
                 ? "Review shop"
                 : item.destination === "visit_review"
@@ -87,7 +60,7 @@ export function NotificationRow({
                     : "View shop"}
             </Button>
           )}
-          {!item.isRead && (
+          {onMarkRead && !item.isRead && (
             <Button
               variant="secondary"
               className="bg-surface px-3"

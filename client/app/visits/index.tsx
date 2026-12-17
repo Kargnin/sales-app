@@ -2,7 +2,7 @@ import { useState } from "react";
 import { FlatList, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AdminPageHeader } from "../../src/components/layout/admin-page-header";
+import { PageHeader } from "../../src/components/layout/page-header";
 import { AccessDenied } from "../../src/components/layout/route-guard";
 import { ListToolbar } from "../../src/components/shared/FilterToolbar";
 import { LoadError } from "../../src/components/shared/LoadError";
@@ -52,7 +52,7 @@ export default function VisitHistory() {
   const refresh = () => (pages.cursor ? pages.reset() : void refetch());
   return (
     <View className="flex-1 bg-canvas">
-      <AdminPageHeader
+      <PageHeader
         title="Visit history"
         refreshing={isFetching}
         onRefresh={refresh}

@@ -10,11 +10,12 @@ if (
   throw new Error('Run npm run test:admin --workspace=server.');
 }
 
-const adminCoverage: Reporter = {
+const browserCoverage: Reporter = {
   onTestRunEnd(modules) {
     const missing = new Set([
       'Google sign-in through Shop and Product setup to a refunded phone Order',
       'Apple sign-in through invitation, Shop and Visit review, deactivation and expiry',
+      'Invited Salesman sign-in, Admin denial, connection recovery and sign-out',
     ]);
     for (const file of modules) {
       for (const test of file.children.allTests()) {
@@ -23,7 +24,7 @@ const adminCoverage: Reporter = {
       }
     }
     if (missing.size) {
-      console.error('Required Admin journeys did not pass:', [...missing]);
+      console.error('Required browser journeys did not pass:', [...missing]);
       process.exitCode = 1;
     }
   },
@@ -31,7 +32,7 @@ const adminCoverage: Reporter = {
 
 export default defineConfig({
   test: {
-    reporters: ['default', adminCoverage],
+    reporters: ['default', browserCoverage],
     include: ['src/__tests__/admin.browser.ts'],
     env: {
       ...testEnvironment,

@@ -592,6 +592,8 @@ Use the Firebase SDK for authorized, bounded reads and Admin SDK transactions on
 
 The server may issue a Firebase custom token only to a live Better Auth session with active membership. Check that session's current validity, User, Tenant and access state for reads, including after logout, expiry, deactivation and closure. A Firebase token never confers independent membership or command authority. Test both paths under FND-04 and FND-05.
 
+**SAL-02.** After identity verification, route the invited Salesman to `/field`. The field and Admin navigators each require their own permission before mounting. A denied link offers the signed-in User a route home. Both roles can read their own inbox, with links only to available, permitted screens. A connection failure during identity verification hides private screens and allows retry with the same credentials. An expired or revoked session clears private data and requires sign-in again.
+
 ### DEC-040 — PostHog provides analytics and crash reports
 
 **Accepted 17 December 2026.** Track a small allowlist of product events, outcomes and sanitized crash diagnostics. Exclude PII, commercial records, free text, credentials, raw URLs, tokens, photos, GPS and signed documents. Keep session replay off. Test actual outbound payloads and identity reset. A reporting failure cannot block a business action. Define the contract at FND-03, integrate during ADM-13, check the Salesman flow at SAL-09 and verify controlled hosted events and crash symbolication at REL-01.

@@ -2,10 +2,19 @@
 
 ## Current status — 17 December 2026
 
-**SAL-01 passed local checks and awaits CI.** The next task is [SAL-02, the guarded Salesman shell](./admin-first-backlog.md#sal-02--build-the-guarded-online-salesman-shell).
+**SAL-02 passed local checks and awaits CI.** The next task after acceptance is [SAL-03](./admin-first-backlog.md#sal-03--build-available-shops-and-my-submissions).
+
+### SAL-02 — Guarded Salesman shell
+
+- **Demo.** Run the [local Chromium journeys](../../../server/README.md#admin-browser-acceptance) with fresh emulators. The invited Salesman joins through a controlled Google exchange and lands on [Activity](../../../client/app/%28salesman%29/field/index.tsx) at `/field`. Open the bell to see a Shop approval. Interrupt **Mark as read**, check that the count stays at one, then retry. Open [Me](../../../client/app/%28salesman%29/field/me.tsx) from the avatar and confirm sign-out.
+- **Access.** The [router tests](../../../client/src/__tests__/features/SessionFlow.test.tsx) cover both directions of cross-role denial. The [browser test](../../../server/src/__tests__/admin.browser.ts) verifies blocked Admin links, failed identity verification, recovery without a new sign-in and session loss after deactivation. The [inbox tests](../../../client/src/__tests__/features/Notifications.test.tsx) distinguish unavailable counts, denied data, empty activity and expired sessions.
+- **Navigation.** Activity shares the first scoped inbox page and its unread count. It previews the three newest updates. Salesmen can acknowledge notices without receiving Admin links. The shared [Shop grid](../../../client/src/features/shops/ShopGridView.tsx) receives layout and actions from the caller. Shops and Products share [name sorting](../../../client/src/components/shared/FilterToolbar.tsx). SAL-03 introduces Shops as the first field tab. Visit and Order tabs wait for functional screens. SAL-08 covers typed field links, metrics and full account settings.
+- **Verification.** Independent review and all 855 tests in 83 suites passed locally, including 445 Server, 112 Shared, 295 Client and three Chromium tests. Workspace typecheck, server build, compiled startup and shutdown, Docker storage and Android export passed. A parallel client run logged a nonblocking React `act` warning in SigningCard.
+- **Browser and device checks.** All three Chromium journeys passed twice. Activity and Me fit at 360 × 740. The invited Salesman could not open Dashboard, Team, Shop approvals or Visit history. The browser used controlled provider exchanges and local emulators. The Android emulator walkthrough follows with SAL-03. Physical Android daylight and TalkBack checks remain at SAL-09. Real provider redirects and hosted sessions remain at REL-01.
 
 ### SAL-01 — Salesman access and provenance
 
+- Client, Server and Shared passed [CI at `3bbbec3`](https://github.com/Kargnin/sales-app/actions/runs/49992431085).
 - **Shops.** Follow the [API demo](../../../server/README.md#salesman-access-demo) for Available Shops and My Submissions. Only the registrant sees the current rejection reason through My Submissions. Admin review keeps the historical reasons.
 - **Visits and Orders.** A colleague can visit an approved Shop and place an Order. In-person field Orders complete that Salesman's matching Visit. Phone Orders and manually entered Admin Orders stand alone. Registrant, visitor and Creator remain separate after deactivation.
 - **Refunds.** The Due, Partially Refunded and Refunded filters find paid Cancelled Orders across Creators in the same Tenant, including after Shop archival. Ordinary Salesman Order history remains personal. Refund access grants no signing, sharing or Admin controls.
@@ -18,7 +27,7 @@
 - **Verification.** Independent engineering review and all 847 local tests in 82 suites passed without skips. The [acceptance matrix](./admin-acceptance.md) records 442 Server tests, 111 Shared tests, 292 Client tests and two Chromium journeys. Both journeys passed again with an isolated home directory and the CI install procedure.
 - **Browser coverage.** The [browser runner](../../../server/README.md#admin-browser-acceptance) exercises the exported Expo app against Express, Better Auth and Firebase emulators. The Google journey covered a phone Order through correction and refund. The Apple journey covered invitation, approvals, Visit review, deactivation and expiry. Both used controlled provider exchanges and disposable records.
 - **Visit evidence.** On a release build running on an Android emulator, process memory growth over 36 previews fell from 240.92 MiB to 16.23 MiB. The [separate privacy retest](./admin-responsive-verification.md#visit-photo-access-and-cleanup) used fresh random image keys, verified cancellation and HTTP 401 and 403 handling, and measured 1.96 MiB growth over 12 opens.
-- **Release boundaries.** The Salesman route explains the current Admin restriction and provides sign-out. Order Status link copy and share are available only in the demo emulator setup until RET-02. Physical devices, real providers, production storage and hosted operations still need verification. Rate limits apply per API process. See [remaining checks](./admin-acceptance.md#remaining-checks).
+- **Release boundaries.** At ADM-14, the Salesman route explained the Admin restriction and provided sign-out. SAL-02 added the guarded field shell. Order Status link copy and share are available only in the demo emulator setup until RET-02. Physical devices, real providers, production storage and hosted operations still need verification. Rate limits apply per API process. See [remaining checks](./admin-acceptance.md#remaining-checks).
 
 ### ADM-13 — Admin layout, performance and diagnostics
 
@@ -204,7 +213,7 @@
 - **Independent local checks.** 370 distinct tests passed across 38 suites with zero skips. These include 214 server tests with Firebase emulators, 61 Shared tests and 95 Client tests. Workspace typecheck, server build, compiled health checks and shutdown on both SIGINT and SIGTERM, and Expo exports for Android and web passed.
 - **Read projections.** The eight [Product snapshot tests](../../../client/src/__tests__/lib/productSnapshot.test.ts) passed in isolation and in the full Client suite. The client decoder checks active sign-in, document ID, Tenant and schema using fixtures. No direct read grant was issued.
 - **HTTP smoke.** The client session store and API client ran against the compiled server and isolated emulators with simulated web platform and storage. The check covered synthetic registration, edit readback and stale-version 409, a restart without credential loss, refresh rejection, private notifications, cross-Tenant denial, ignored late responses after an account change and one-time cleanup for revoked sessions.
-- Client, Server and Shared passed [CI at `28ae3d3`](https://github.com/Kargnin/sales-app/actions/runs/49906474967). FND-03 tested the earlier server-token flow. FND-05 replaces it with provider sessions. ADM-14 restricts the Salesman destination to an access notice and sign-out until SAL-02.
+- Client, Server and Shared passed [CI at `28ae3d3`](https://github.com/Kargnin/sales-app/actions/runs/49906474967). FND-03 tested the earlier server-token flow. FND-05 replaces it with provider sessions. SAL-02 replaced the temporary ADM-14 access notice with the guarded field tabs.
 
 ### FND-02 — Firestore foundation
 

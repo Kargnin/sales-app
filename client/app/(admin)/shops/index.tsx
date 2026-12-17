@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { router, useIsFocused } from "expo-router";
-import type { Shop, ShopStatus } from "@sales-app/shared";
+import { isAvailableShop, type Shop, type ShopStatus } from "@sales-app/shared";
 import {
   useCursorPages,
   useListSearch,
@@ -11,6 +11,7 @@ import { AccessDenied } from "../../../src/components/layout/route-guard";
 import { LoadError } from "../../../src/components/shared/LoadError";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
+import { useAdminLayout } from "../../../src/components/layout/use-admin-layout";
 import { useDashboardMetrics } from "../../../src/hooks/queries/useDashboardMetrics";
 import { useShops } from "../../../src/hooks/queries/useShops";
 import {
@@ -21,16 +22,11 @@ import {
 import {
   FilterToolbar,
   type FilterOption,
+  type NameSort,
 } from "../../../src/components/shared/FilterToolbar";
 import { approvalLabels } from "../../../src/features/shops/ShopCard";
 import { ApiError } from "../../../src/lib/apiClient";
 import { openNewOrder } from "../../../src/features/orders/new-order-button";
-
-type Sort = "name_asc" | "name_desc";
-const sortOptions: FilterOption<Sort>[] = [
-  { key: "name_asc", label: "Name (A-Z)" },
-  { key: "name_desc", label: "Name (Z-A)" },
-];
 
 const filterOptions: FilterOption<ShopStatus>[] = [
   { key: "approved", label: "Approved" },
@@ -40,11 +36,12 @@ const filterOptions: FilterOption<ShopStatus>[] = [
 
 export default function AllShopsScreen() {
   const focused = useIsFocused();
+  const { columns, contentWidth } = useAdminLayout();
   const { shopMaps, mapsError } = getShopMaps();
   const pages = useCursorPages();
   const { input, setInput, search } = useListSearch(pages.reset);
   const [approvalStatus, setApprovalStatus] = useState<ShopStatus>();
-  const [sort, setSort] = useState<Sort>("name_asc");
+  const [sort, setSort] = useState<NameSort>("name_asc");
   const [includeArchived, setIncludeArchived] = useState(false);
   const [viewMode, setViewMode] = useState<"grid" | "map">("grid");
   const { data, isPending, error, refetch, isRefetching } = useShops(
@@ -102,7 +99,6 @@ export default function AllShopsScreen() {
             setApprovalStatus(status);
           }}
           filterOptions={filterOptions}
-          sortOptions={sortOptions}
           sort={sort}
           onSortChange={(value) => {
             pages.reset();
@@ -174,12 +170,35 @@ export default function AllShopsScreen() {
           <View className="flex-1 w-full max-w-5xl self-center">
             <ShopGridView
               key={pages.cursor}
+              columns={columns}
+              wide={contentWidth >= 768}
               shops={data?.shops ?? []}
               isLoading={isPending}
               isRefetching={isRefetching}
               onRefresh={refresh}
-              onReview={(shop) => router.push(`/shop-approvals/${shop.id}`)}
-              onOrder={(shop) => openNewOrder(shop.id)}
+              actionFor={(shop) => {
+                if (
+                  !shop.archivedAt &&
+                  shop.approvalStatus === "pending_approval"
+                )
+                  return {
+                    label: "Review shop",
+                    accessibilityLabel: `Review ${shop.name}`,
+                    highlight: true,
+                    onPress: () => router.push(`/shop-approvals/${shop.id}`),
+                  };
+                if (isAvailableShop(shop))
+                  return {
+                    label: "New Order",
+                    accessibilityLabel: `New order for ${shop.name}`,
+                    onPress: () => openNewOrder(shop.id),
+                  };
+                return {
+                  label: "View details",
+                  accessibilityLabel: `View details for ${shop.name}`,
+                  onPress: () => openShop(shop),
+                };
+              }}
               onShopPress={openShop}
               footer={pageControls}
             />

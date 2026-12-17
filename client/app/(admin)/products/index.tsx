@@ -15,23 +15,17 @@ import { useProducts } from "../../../src/hooks/queries/useProducts";
 import { ProductCard } from "../../../src/features/products/ProductCard";
 import {
   FilterToolbar,
-  type FilterOption,
+  type NameSort,
 } from "../../../src/components/shared/FilterToolbar";
 import { AccessDenied } from "../../../src/components/layout/route-guard";
 import { ApiError } from "../../../src/lib/apiClient";
-
-type Sort = "name_asc" | "name_desc";
-const sortOptions: FilterOption<Sort>[] = [
-  { key: "name_asc", label: "Name (A-Z)" },
-  { key: "name_desc", label: "Name (Z-A)" },
-];
 
 export default function ProductCatalogScreen() {
   const { columns, contentWidth } = useAdminLayout();
   const prefetch = usePrefetchProduct();
   const pages = useCursorPages();
   const { input, setInput, search } = useListSearch(pages.reset);
-  const [sort, setSort] = useState<Sort>("name_asc");
+  const [sort, setSort] = useState<NameSort>("name_asc");
   const [includeArchived, setIncludeArchived] = useState(false);
   const { data, isPending, error, refetch, isRefetching } = useProducts({
     ...pages.position,
@@ -50,7 +44,6 @@ export default function ProductCatalogScreen() {
           searchMaxLength={120}
           search={input}
           onSearchChange={setInput}
-          sortOptions={sortOptions}
           sort={sort}
           onSortChange={(value) => {
             pages.reset();

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { KeyboardAvoidingView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { AdminPageHeader } from "../../../src/components/layout/admin-page-header";
+import { PageHeader } from "../../../src/components/layout/page-header";
 import { TabScreen } from "../../../src/components/layout/TabScreen";
 import { Button } from "../../../src/components/ui/button";
 import { Text } from "../../../src/components/ui/text";
@@ -29,7 +29,7 @@ function Details({ id }: { id: string }) {
     >
       <TabScreen
         header={
-          <AdminPageHeader
+          <PageHeader
             title="Salesman profile"
             onBack={back}
             onRefresh={online && data ? () => void refetch() : undefined}

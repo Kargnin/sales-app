@@ -3,7 +3,7 @@ import { ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { entityIdSchema } from "@sales-app/shared";
-import { AdminPageHeader } from "../../src/components/layout/admin-page-header";
+import { PageHeader } from "../../src/components/layout/page-header";
 import { LoadError } from "../../src/components/shared/LoadError";
 import { Button } from "../../src/components/ui/button";
 import { Text } from "../../src/components/ui/text";
@@ -23,7 +23,7 @@ import { useOnline } from "../../src/hooks/useOnline";
 function Unavailable() {
   return (
     <View className="flex-1 bg-canvas">
-      <AdminPageHeader title="Visit details" />
+      <PageHeader title="Visit details" />
       <Text className="self-center p-4" role="alert">
         This visit is unavailable.
       </Text>
@@ -76,7 +76,7 @@ function Review({ id }: { id: string }) {
 
   return (
     <View className="flex-1 bg-canvas">
-      <AdminPageHeader
+      <PageHeader
         title="Visit details"
         refreshing={isFetching}
         onRefresh={() => void refetch()}
