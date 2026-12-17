@@ -32,6 +32,7 @@ import { runCommand, submitOnce } from '../db/commands.js';
 import { CommandError } from '../db/errors.js';
 import { checkActor, entityId, tenantRef, type Tenant } from '../db/schema.js';
 import { notificationRecipients, notifyUser } from './notification.service.js';
+import { memberNames } from './membership.service.js';
 import { updateVisitRetention } from './visit-photo.service.js';
 import {
   allowedOrderActions,
@@ -257,6 +258,37 @@ export async function activeLink(tx: Transaction, token: string) {
     : null;
 }
 
+async function visitForReview(tx: Transaction, order: StoredOrder) {
+  if (!order.visitId) return null;
+  const visit = (
+    await tx.get(
+      tenantRef(order.tenantId).collection('visits').doc(order.visitId),
+    )
+  ).data();
+  if (
+    visit?.tenantId !== order.tenantId ||
+    visit.id !== order.visitId ||
+    visit.orderId !== order.id ||
+    visit.shopId !== order.shopId ||
+    visit.salesmanId !== order.createdByUserId
+  )
+    throw new CommandError(404, 'Linked Visit not found');
+  const {
+    startedAt,
+    reviewStatus,
+    failureReasons,
+    hadLivePhoto,
+    missingPhotoReason,
+  } = visit;
+  return {
+    startedAt,
+    reviewStatus,
+    failureReasons,
+    hadLivePhoto,
+    missingPhotoReason,
+  };
+}
+
 export function orderDetail(actor: AuthPayload, orderId: string) {
   return db.runTransaction(
     async (tx) => {
@@ -316,8 +348,17 @@ export function orderDetail(actor: AuthPayload, orderId: string) {
         ),
       };
       if (hasPermission(actor.role, 'payments:read-corrections')) {
+        const [names, visit] = await Promise.all([
+          memberNames(tx, actor.tenantId, new Set([order.createdByUserId])),
+          visitForReview(tx, order),
+        ]);
         return adminOrderDetailSchema.parse({
           ...detail,
+          creatorName: names.get(order.createdByUserId),
+          // Only the Tenant's sole Admin can read this projection.
+          creatorRole:
+            order.createdByUserId === actor.sub ? 'admin' : 'salesman',
+          visit,
           payments,
           corrections,
           history,

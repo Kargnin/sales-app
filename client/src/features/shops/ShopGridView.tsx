@@ -1,7 +1,7 @@
 import { FlatList, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ReactElement } from "react";
-import type { Shop } from "@sales-app/shared";
+import { isAvailableShop, type Shop } from "@sales-app/shared";
 import { Text } from "../../components/ui/text";
 import { Card } from "../../components/ui/card";
 import { ShopCard } from "./ShopCard";
@@ -13,6 +13,7 @@ interface ShopGridViewProps {
   onRefresh: () => void;
   onShopPress: (shop: Shop) => void;
   onReview: (shop: Shop) => void;
+  onOrder: (shop: Shop) => void;
   footer: ReactElement | null;
 }
 
@@ -23,6 +24,7 @@ export function ShopGridView({
   onRefresh,
   onShopPress,
   onReview,
+  onOrder,
   footer,
 }: ShopGridViewProps) {
   const insets = useSafeAreaInsets();
@@ -54,6 +56,7 @@ export function ShopGridView({
             shop={item}
             onPress={() => onShopPress(item)}
             onReview={() => onReview(item)}
+            onOrder={isAvailableShop(item) ? () => onOrder(item) : undefined}
           />
         </View>
       )}

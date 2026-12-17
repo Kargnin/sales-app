@@ -28,9 +28,10 @@ interface ShopCardProps {
   shop: Shop;
   onPress: () => void;
   onReview: () => void;
+  onOrder?: () => void;
 }
 
-export function ShopCard({ shop, onPress, onReview }: ShopCardProps) {
+export function ShopCard({ shop, onPress, onReview, onOrder }: ShopCardProps) {
   const pending =
     shop.approvalStatus === "pending_approval" && !shop.archivedAt;
   const status = shopStatusLabel(shop);
@@ -72,11 +73,15 @@ export function ShopCard({ shop, onPress, onReview }: ShopCardProps) {
       <Button
         className="w-full px-1"
         accessibilityLabel={
-          pending ? `Review ${shop.name}` : `View details for ${shop.name}`
+          pending
+            ? `Review ${shop.name}`
+            : onOrder
+              ? `New order for ${shop.name}`
+              : `View details for ${shop.name}`
         }
-        onPress={pending ? onReview : onPress}
+        onPress={pending ? onReview : (onOrder ?? onPress)}
       >
-        {pending ? "Review shop" : "View details"}
+        {pending ? "Review shop" : onOrder ? "New Order" : "View details"}
       </Button>
     </View>
   );

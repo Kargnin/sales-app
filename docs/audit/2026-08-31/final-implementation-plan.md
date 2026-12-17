@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. ADM-05 passed [CI at `c6a9ba8`](https://github.com/Kargnin/sales-app/actions/runs/49962419381). Start ADM-07 after local acceptance and push of [ADM-06](./admin-first-backlog.md#adm-06--deepen-and-secure-the-order-lifecycle-backend). Client, Server and Shared CI must pass before merge.
+Updated 17 December 2026. ADM-06 passed [CI at `aba15c6`](https://github.com/Kargnin/sales-app/actions/runs/49966469831). Start ADM-08 after local acceptance and push of [ADM-07](./admin-first-backlog.md#adm-07--build-the-complete-admin-order-workflow). Client, Server and Shared CI must pass before merge.
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 

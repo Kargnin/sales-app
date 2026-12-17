@@ -262,6 +262,7 @@ describe('Permanent Salesman offboarding', () => {
     const before = (await detail().expect(200)).body;
     expect(before).toMatchObject({
       createdByUserId: seller.id,
+      creatorName: seller.email.split('@')[0],
       payments: [{ recordedByUserId: seller.id }],
       refunds: [{ recordedByUserId: seller.id }],
     });
@@ -273,7 +274,10 @@ describe('Permanent Salesman offboarding', () => {
     const newCookie = await signIn(seller.email);
     await profile(newCookie).expect(200);
     await changeStatus(admin, seller.id, 'inactive').expect(200);
+    await detail().expect(200, before);
     await offboard(admin, seller.id).expect(200);
+    const pseudonymized = { ...before, creatorName: 'Former Salesman' };
+    await detail().expect(200, pseudonymized);
     await changeStatus(admin, seller.id, 'active').expect(404);
     await eraseMember(
       admin.tenantId,
@@ -281,7 +285,7 @@ describe('Permanent Salesman offboarding', () => {
       new Date().toISOString(),
       false,
     );
-    await detail().expect(200, before);
+    await detail().expect(200, pseudonymized);
     await profile(newCookie).expect(401);
   });
 

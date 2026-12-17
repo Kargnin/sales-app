@@ -18,7 +18,6 @@ import {
 import { runCommand } from '../db/commands.js';
 import { CommandError } from '../db/errors.js';
 import {
-  membershipRef,
   shops,
   tenantRef,
   type StoredShop,
@@ -43,35 +42,6 @@ export function visibleShop(shop: StoredShop | undefined, actor: AuthPayload) {
   if (!shop || !canReadShop(actor, shop))
     throw new CommandError(404, 'Shop not found');
   return shopSchema.parse(shopData(shop));
-}
-
-// Only the sole Admin and original registrant can change a Shop. Resolve
-// their current names once, without copying personal details into audit logs.
-export async function shopReviewNames(
-  tx: Transaction,
-  actor: AuthPayload,
-  shop: Shop,
-) {
-  const ids = new Set([actor.sub, shop.registeredByUserId]);
-  const members = await tx.getAll(...Array.from(ids, membershipRef));
-  const names = new Map<string, string>();
-  for (const doc of members) {
-    const member = doc.data();
-    if (member?.id === doc.id && member.tenantId === shop.tenantId) {
-      names.set(
-        doc.id,
-        member.status === 'offboarding' ? 'Former Salesman' : member.username,
-      );
-      continue;
-    }
-    const former = await tx.get(
-      tenantRef(shop.tenantId).collection('formerMembers').doc(doc.id),
-    );
-    if (former.get('id') !== doc.id || former.get('role') !== 'salesman')
-      throw new CommandError(404, 'Shop registrant not found');
-    names.set(doc.id, 'Former Salesman');
-  }
-  return names;
 }
 
 // A receipt must not duplicate a phone number or location, or let a

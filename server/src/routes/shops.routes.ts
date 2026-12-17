@@ -1,3 +1,4 @@
+import { memberNames } from '../services/membership.service.js';
 import { Router } from 'express';
 import { Filter } from 'firebase-admin/firestore';
 import {
@@ -22,7 +23,6 @@ import {
   changeShop,
   createShop,
   shopData,
-  shopReviewNames,
   visibleShop,
 } from '../services/shop.service.js';
 import { readList, searchPrefix } from './paging.js';
@@ -105,7 +105,11 @@ router.get('/:id/review', authorize('shops:read-all'), async (req, res) => {
         tx.get(latestRejection),
       ]);
       const shop = visibleShop(doc.data(), actor);
-      names = await shopReviewNames(tx, actor, shop);
+      names = await memberNames(
+        tx,
+        shop.tenantId,
+        new Set([actor.sub, shop.registeredByUserId]),
+      );
       return {
         shop,
         registeredByName: names.get(shop.registeredByUserId),

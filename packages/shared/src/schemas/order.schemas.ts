@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { memberSchema } from './auth.schemas';
+import { visitSchema } from './visit.schemas';
 import {
   entityIdSchema,
   isoDateSchema,
@@ -131,6 +133,21 @@ export const orderItemSchema = summaryItem.extend({
 });
 export type OrderItem = z.infer<typeof orderItemSchema>;
 
+// A price check has no receipt or Order identity. Versions bind a later
+// explicit submission to the Product snapshots the user reviewed.
+export const orderPreviewSchema = orderDraftSchema.extend({
+  shopName: z.string().min(1),
+  totalAmount: moneySchema,
+  items: orderLines(
+    orderItemSchema.extend({ expectedProductVersion: versionSchema }),
+  ),
+});
+export type OrderPreview = z.infer<typeof orderPreviewSchema>;
+export const orderSubmissionStatusSchema = submissionSchema.extend({
+  orderId: entityIdSchema.nullable(),
+});
+export type OrderSubmissionStatus = z.infer<typeof orderSubmissionStatusSchema>;
+
 const tracking = balanceSchema.extend({
   shopName: z.string().min(1),
   createdAt: isoDateSchema,
@@ -239,6 +256,17 @@ const detail = orderSchema.extend({
   shareUrl: shareUrl.nullable(), // No active link, or actor cannot share.
 });
 export const adminOrderDetailSchema = detail.extend({
+  creatorName: memberSchema.shape.username,
+  creatorRole: memberSchema.shape.role,
+  visit: visitSchema
+    .pick({
+      startedAt: true,
+      reviewStatus: true,
+      failureReasons: true,
+      hadLivePhoto: true,
+      missingPhotoReason: true,
+    })
+    .nullable(),
   refunds: z.array(refundSchema),
   history: z.array(orderHistoryEntrySchema),
   allowedActions: z.array(orderTransitionActionSchema),
@@ -246,6 +274,7 @@ export const adminOrderDetailSchema = detail.extend({
   corrections: z.array(paymentCorrectionSchema),
   canCorrectPayments: z.boolean(),
 });
+export type AdminOrderDetail = z.infer<typeof adminOrderDetailSchema>;
 export const salesmanOrderDetailSchema = detail.extend({
   refunds: z.array(refundSchema.omit({ notes: true, reference: true })),
   history: z.array(fieldHistoryEntry),

@@ -37,6 +37,34 @@ export const usernameRef = (name: string) =>
 export const emailRef = (email: string) =>
   db.collection('emails').doc(identityKey(email));
 
+// Resolve current display names on authorized detail reads. Historic events
+// keep only opaque actor IDs so erasure needs no audit or Order rewrites.
+export async function memberNames(
+  tx: Transaction,
+  tenantId: string,
+  ids: Set<string>,
+) {
+  const members = await tx.getAll(...Array.from(ids, membershipRef));
+  const names = new Map<string, string>();
+  for (const doc of members) {
+    const member = doc.data();
+    if (member?.id === doc.id && member.tenantId === tenantId) {
+      names.set(
+        doc.id,
+        member.status === 'offboarding' ? 'Former Salesman' : member.username,
+      );
+      continue;
+    }
+    const former = await tx.get(
+      tenantRef(tenantId).collection('formerMembers').doc(doc.id),
+    );
+    if (former.get('id') !== doc.id || former.get('role') !== 'salesman')
+      throw new CommandError(404, 'Member not found');
+    names.set(doc.id, 'Former Salesman');
+  }
+  return names;
+}
+
 export function profile({
   tokenVersion,
   pendingActivation,

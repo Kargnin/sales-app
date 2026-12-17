@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-05 passed CI. ADM-06 covers the Order lifecycle backend. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-06 passed CI. ADM-07 covers the Admin Order workflow. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -390,7 +390,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`–`FND-04`, `FND-07`, `ADM-00`, `ADM-01`, `ADM-05`
 
-**Status:** Independent engineering review and 696 local tests passed. Client, Server and Shared CI pending. Hosted Documenso checks remain at REL-01.
+**Status:** Independent engineering review, 696 local tests and [CI at `aba15c6`](https://github.com/Kargnin/sales-app/actions/runs/49966469831) passed. Hosted Documenso checks remain at REL-01.
 
 - [x] Deepen the Order Lifecycle Module started in `ADM-00` and keep HTTP handlers thin.
 - [x] Accept Product/quantity intent and intake method; derive prices, immutable Creator, Tenant, line subtotals, and the commercial Order total on the server without accepting, calculating, storing, or returning tax fields.
@@ -419,7 +419,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Test unauthorized requests, duplicate requests, declined or expired signatures, failed provider calls and repeated status updates. Verify signing never changes the Order, Holds, money or cancellation clock.
 - [x] Add state-machine, submitted-content immutability, no-partial-cancellation, double-payment, post-cancellation Payment rejection, pre-Refund Payment Correction/history/recalculation, Correction-versus-first-Refund race, post-Refund correction rejection, partial/double/over-limit Refund, Payment/Refund race, retry, cross-tenant, public Refund redaction, provenance, cancellation, hold-composition, 23:59 request/late-review, dispatch-race, Visit-rejection handoff, Order release/cancel, rejection-resume, inventory-independence, and no-tax-contract tests.
 - [x] Complete independent engineering review and testing of the integrated backend.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared [CI at `aba15c6`](https://github.com/Kargnin/sales-app/actions/runs/49966469831).
 
 **Demo.** Follow [submission and ledger](../../../server/README.md#order-submission-and-ledger) and [lifecycle commands](../../../server/README.md#order-lifecycle) in the emulators. Submit two packs at ₹125.50 by phone, confirm the ₹251.00 total and record ₹100.00 collected. Cancel with a reason before dispatch. Verify zero outstanding collection and ₹100.00 due back until an explicit Refund. No signature is required. The [optional signing demo](../../../server/README.md#optional-order-signing) uses synthetic data and intercepted Documenso responses.
 
@@ -431,20 +431,25 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `ADM-05`, `ADM-06`
 
-- [ ] Replace Orders placeholder with bounded list, filters, search, fulfilment/payment/refund indicators, empty/error/loading states, and detail navigation; provide Paid, Partially Paid, Unpaid, Pending Collection, Refund Due, Partially Refunded, and Refunded filters on this same list without separate Collection or Refund screens.
-- [ ] Build Shop selection, searchable product selection, quantity controls, a deliberate final review that explains post-submission immutability, server-priced totals, validation, and submission.
-- [ ] Derive and display the signed-in Admin as Creator, require the actual intake method, leave Visit/Salesman empty for a direct Admin phone Order, and prevent client-selected creator attribution.
-- [ ] Complete Order detail with line items, creator/intake/Visit provenance, status timeline, separate Payment and Refund timelines, allowed next actions, and event feedback.
-- [ ] Never show submitted-content edit or partial-cancellation controls; when policy permits correction, guide Admin through whole-Order cancellation and a separately reviewed new submission without mutating the original.
-- [ ] Add a reason-required Admin Cancel action for every pre-dispatch Order, including those outside the Retailer window or with Payments; show an explicit dispatch boundary, resulting refund follow-up, confirmation, conflict, and audit feedback.
-- [ ] Show each independent hold and its reason without presenting Visit review as Retailer or general Order approval.
-- [ ] Present the five-stage fulfilment timeline and only the currently permitted Admin action; label Dispatched as physical warehouse departure/pickup.
-- [ ] Add a separate high-friction correction action with current/target stage, downstream-effect warning, mandatory reason, confirmation, and success/conflict feedback; do not present ordinary backward actions.
-- [ ] Add the Order Review Hold queue with linked Visit rejection evidence and explicit reason-required release/cancel actions.
-- [ ] Add a bounded Cancellation Request queue/detail action with prior fulfilment state, hold visibility, reason-required approve/reject actions, audit history, notification, and conflict feedback.
-- [ ] Replace all `/orders/new` dead links with the real flow and preserve draft/navigation intent.
-- [ ] Restore only Product IDs and quantities for the same authorized User and Tenant from app-private mobile storage. Label the draft as unsent. Recheck Shop, Products and prices before explicit submission. Clear on discard, acknowledgement, account change or logout. Test restart and interrupted requests.
-- [ ] Handle price changes and duplicate submission without losing the draft; do not show stock conflicts or availability promises.
+**Status:** Independent review and 727 local tests passed. The final navigation fix passed 15 router tests with three additional cases. CI pending.
+
+- [x] Replace Orders placeholder with bounded list, filters, search, fulfilment/payment/refund indicators, empty/error/loading states, and detail navigation; provide Paid, Partially Paid, Unpaid, Pending Collection, Refund Due, Partially Refunded, and Refunded filters on this same list without separate Collection or Refund screens.
+- [x] Build Shop selection, searchable product selection, quantity controls, a deliberate final review that explains post-submission immutability, server-priced totals, validation, and submission.
+- [x] Derive and display the signed-in Admin as Creator, require the actual intake method, leave Visit/Salesman empty for a direct Admin phone Order, and prevent client-selected creator attribution.
+- [x] Complete Order detail with line items, creator/intake/Visit provenance, status timeline, separate Payment and Refund timelines, allowed next actions, and event feedback.
+- [x] Never show submitted-content edit or partial-cancellation controls; when policy permits correction, guide Admin through whole-Order cancellation and a separately reviewed new submission without mutating the original.
+- [x] Add a reason-required Admin Cancel action for every pre-dispatch Order, including those outside the Retailer window or with Payments; show an explicit dispatch boundary, resulting refund follow-up, confirmation, conflict, and audit feedback.
+- [x] Show each independent hold and its reason without presenting Visit review as Retailer or general Order approval.
+- [x] Present the five-stage fulfilment timeline and only the currently permitted Admin action; label Dispatched as physical warehouse departure/pickup.
+- [x] Add a separate high-friction correction action with current/target stage, downstream-effect warning, mandatory reason, confirmation, and success/conflict feedback; do not present ordinary backward actions.
+- [x] Add the Order Review Hold queue with linked Visit rejection evidence and explicit reason-required release/cancel actions.
+- [x] Add a bounded Cancellation Request queue/detail action with prior fulfilment state, hold visibility, reason-required approve/reject actions, audit history, notification, and conflict feedback.
+- [x] Replace all `/orders/new` dead links with the real flow and preserve draft/navigation intent.
+- [x] Restore only Product IDs and quantities for the same authorized User and Tenant from app-private mobile storage. Label the draft as unsent. Recheck Shop, Products and prices before explicit submission. Clear on discard, acknowledgement, account change or logout. Test restart and interrupted requests.
+- [x] Handle price changes and duplicate submission without losing the draft; do not show stock conflicts or availability promises.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** From an approved Shop, start **New Order**. Choose **Phone** and two units of a ₹125.50 Product. Review the server total of ₹251.00 before placing the Order. Find it under Orders, advance to Preparing and check the history. For a separate synthetic attempt, follow the [lost-response walkthrough](../../../server/README.md#review-and-recover-an-order) and choose **Check submission** before any retry. Use [the detail tests](../../../client/src/__tests__/features/OrderDetail.test.tsx) to exercise cancellation requests, corrections and independent Holds. ADM-08 adds money entry and sharing controls.
 
 **Acceptance:** Admin can create, find, view, and validly advance an Order end to end; every CTA is permission/state-correct; stale-price and retry cases have deliberate UX.
 
@@ -537,6 +542,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Design explicit phone, tablet, and desktop layouts for Admin-dense screens.
 - [ ] Use virtualized lists and render only active expensive views.
 - [ ] Audit keyboard/focus, screen-reader labels, touch targets, contrast, reduced motion, text scaling, validation announcement, and bright-light readability.
+- [ ] Keep **Review order** visible during Android Product search. On the ADM-07 emulator, Back dismisses the keyboard to reveal it.
 - [ ] Keep **Continue** visible while entering a Shop phone number on Android. In the ADM-04 emulator check, pressing Back to dismiss the numeric keyboard revealed the button. After a failed Shops refresh, verify Retry also restores the pending count without another pull.
 - [ ] Integrate PostHog analytics and crash reports using the DEC-040 allowlist. Check outbound analytics and crash payloads for sensitive data, prevent session replay, reset on sign-out and verify reporting outages do not delay or break the app.
 - [ ] Measure cold and warm navigation, prefetch behavior and private-data cleanup under slow connections and User changes.
@@ -886,4 +892,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-07` after local acceptance and push of `ADM-06`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-08` after local acceptance and push of `ADM-07`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.

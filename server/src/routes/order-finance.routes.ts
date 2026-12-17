@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   createOrderSchema,
+  orderDraftSchema,
   createPaymentBodySchema,
   markAsPaidSchema,
   correctPaymentBodySchema,
@@ -11,12 +12,35 @@ import { authorize, validate } from '../middleware/index.js';
 import {
   correctPayment,
   placeOrder,
+  previewOrder,
+  orderSubmissionStatus,
   recordPayment,
   recordRefund,
 } from '../services/order-finance.service.js';
 
 // Mounted after Order authentication and rate limiting.
 const router = Router();
+
+router.post(
+  '/preview',
+  authorize('orders:submit'),
+  validate(orderDraftSchema),
+  async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(await previewOrder(req.user!, req.body));
+  },
+);
+
+router.get(
+  '/submissions/:submissionId',
+  authorize('orders:submit'),
+  async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(
+      await orderSubmissionStatus(req.user!, entityId(req.params.submissionId)),
+    );
+  },
+);
 
 router.post(
   '/',

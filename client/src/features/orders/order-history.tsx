@@ -1,0 +1,230 @@
+import { View } from "react-native";
+import type { AdminOrderDetail, OrderHistoryEntry } from "@sales-app/shared";
+import { Button } from "../../components/ui/button";
+import { Card } from "../../components/ui/card";
+import { Text } from "../../components/ui/text";
+import { formatCurrency } from "../../lib/format";
+import { useAuthStore } from "../../stores/authStore";
+import {
+  holdLabels,
+  orderDate,
+  orderReference,
+  paymentLabels,
+  refundLabels,
+  stageLabels,
+} from "./order-labels";
+
+const eventLabels = {
+  submitted: "Order submitted",
+  fulfilment_advanced: "Fulfilment advanced",
+  fulfilment_corrected: "Fulfilment corrected",
+  admin_cancelled: "Order cancelled by Admin",
+  retailer_cancelled: "Order cancelled by retailer",
+  shop_rejected: "Order cancelled after shop rejection",
+  cancellation_requested: "Cancellation requested",
+  cancellation_approved: "Cancellation approved",
+  cancellation_rejected: "Cancellation rejected",
+  visit_accepted: "Visit accepted",
+  visit_rejected: "Visit rejected",
+  order_released: "Order released for fulfilment",
+} satisfies Record<OrderHistoryEntry["eventType"], string>;
+
+const methods = { cash: "Cash", upi: "UPI", bank_transfer: "Bank transfer" };
+
+function useActorName(order: AdminOrderDetail) {
+  const admin = useAuthStore((state) => state.user);
+  return (id: string | null) => {
+    if (id === null) return "Retailer";
+    if (id === order.createdByUserId) return order.creatorName;
+    if (admin?.id === id) return admin.username;
+    return "Member " + orderReference(id);
+  };
+}
+
+export function OrderHistory({ order }: { order: AdminOrderDetail }) {
+  const actorName = useActorName(order);
+  return (
+    <Card className="gap-3">
+      <Text variant="heading-sm" color="charcoal" role="heading">
+        Order history
+      </Text>
+      {order.cancellationRequest === "superseded" && (
+        <Text>
+          The cancellation request closed when the order was cancelled
+          separately.
+        </Text>
+      )}
+      {order.history.map((event) => (
+        <View
+          key={event.version}
+          className="gap-1 border-t border-stone-border pt-3"
+        >
+          <Text variant="label-medium" color="charcoal">
+            {eventLabels[event.eventType]} ·{" "}
+            {stageLabels[event.fulfilmentStage]}
+          </Text>
+          <Text variant="caption">
+            {orderDate(event.createdAt)} · {actorName(event.actorUserId)} · v
+            {event.version}
+          </Text>
+          {event.supersedesVersion !== null && (
+            <Text>
+              Corrects the stage recorded in v{event.supersedesVersion}
+            </Text>
+          )}
+          {event.reason && <Text>{event.reason}</Text>}
+          {event.activeHolds.length > 0 && (
+            <Text variant="caption">
+              Holds ·{" "}
+              {event.activeHolds.map((hold) => holdLabels[hold]).join(", ")}
+            </Text>
+          )}
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+export function OrderItems({
+  order,
+  onNew,
+}: {
+  order: AdminOrderDetail;
+  onNew: () => void;
+}) {
+  return (
+    <Card className="gap-3">
+      <Text variant="heading-sm" color="charcoal" role="heading">
+        Order items
+      </Text>
+      {order.items.map((line) => (
+        <View
+          key={line.productId}
+          className="border-t border-stone-border pt-3 gap-1"
+        >
+          <Text variant="label-medium">{line.productNameSnapshot}</Text>
+          <View className="flex-row flex-wrap justify-between gap-2">
+            <Text>
+              {line.quantity} × {formatCurrency(line.unitSellingPrice)}
+            </Text>
+            <Text variant="label-medium">{formatCurrency(line.subtotal)}</Text>
+          </View>
+        </View>
+      ))}
+      <View className="border-t border-stone-border pt-3 flex-row flex-wrap justify-between gap-2">
+        <Text variant="heading-sm" color="midnight">
+          Total
+        </Text>
+        <Text variant="heading-sm" color="midnight">
+          {formatCurrency(order.totalAmount)}
+        </Text>
+      </View>
+      {order.cancelledAt ? (
+        <>
+          <Text>
+            For a replacement, review current products and prices in a separate
+            order.
+          </Text>
+          <Button variant="secondary" onPress={onNew}>
+            Start a new order
+          </Button>
+        </>
+      ) : order.allowedActions.includes("cancel") ? (
+        <Text variant="caption">
+          To change these items, cancel the whole order before dispatch and
+          review a new order.
+        </Text>
+      ) : null}
+    </Card>
+  );
+}
+
+export function OrderLedger({ order }: { order: AdminOrderDetail }) {
+  const actorName = useActorName(order);
+  return (
+    <>
+      <Card className="gap-3">
+        <Text variant="heading-sm" color="charcoal" role="heading">
+          Payments
+        </Text>
+        <View className="gap-1">
+          <View className="flex-row items-center gap-2">
+            {order.paymentStatus === "partially_paid" && (
+              <View className="size-2 rounded-full bg-warning" />
+            )}
+            <Text variant="label-medium" color="midnight">
+              {paymentLabels[order.paymentStatus]}
+            </Text>
+          </View>
+          <Text>Collected · {formatCurrency(order.paidAmount)}</Text>
+          <Text>Outstanding · {formatCurrency(order.outstandingAmount)}</Text>
+        </View>
+        {order.payments.length === 0 && <Text>No payments recorded.</Text>}
+        {order.payments.map((payment) => (
+          <View
+            key={payment.id}
+            className="border-t border-stone-border pt-3 gap-1"
+          >
+            <Text variant="label-medium">
+              {formatCurrency(payment.amountPaid)} ·{" "}
+              {methods[payment.paymentMethod]}
+            </Text>
+            <Text variant="caption">
+              {orderDate(payment.paymentDate)} ·{" "}
+              {actorName(payment.recordedByUserId)}
+            </Text>
+            {payment.reference && <Text>Ref. {payment.reference}</Text>}
+            {payment.notes && <Text>{payment.notes}</Text>}
+            {order.corrections
+              .filter((entry) => entry.paymentId === payment.id)
+              .map((entry) => (
+                <View
+                  key={entry.id}
+                  className="border-l-2 border-stone-border pl-3 gap-1"
+                >
+                  <Text variant="label-medium">
+                    Corrected to {formatCurrency(entry.effectiveAmount)}
+                  </Text>
+                  <Text variant="caption">
+                    {orderDate(entry.createdAt)} ·{" "}
+                    {actorName(entry.correctedByUserId)}
+                  </Text>
+                  <Text>{entry.reason}</Text>
+                </View>
+              ))}
+          </View>
+        ))}
+      </Card>
+      {order.refundStatus && (
+        <Card className="gap-3">
+          <Text variant="heading-sm" color="charcoal" role="heading">
+            Refunds
+          </Text>
+          <View className="gap-1">
+            <Text variant="label-medium" color="midnight">
+              {refundLabels[order.refundStatus]}
+            </Text>
+            <Text>Refunded · {formatCurrency(order.refundedAmount)}</Text>
+            <Text>Due back · {formatCurrency(order.refundDue)}</Text>
+          </View>
+          {order.refunds.map((entry) => (
+            <View
+              key={entry.id}
+              className="gap-1 border-t border-stone-border pt-3"
+            >
+              <Text variant="label-medium">
+                {formatCurrency(entry.amount)} · {methods[entry.refundMethod]}
+              </Text>
+              <Text variant="caption">
+                {orderDate(entry.createdAt)} ·{" "}
+                {actorName(entry.recordedByUserId)}
+              </Text>
+              {entry.reference && <Text>Ref. {entry.reference}</Text>}
+              {entry.notes && <Text>{entry.notes}</Text>}
+            </View>
+          ))}
+        </Card>
+      )}
+    </>
+  );
+}

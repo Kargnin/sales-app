@@ -11,6 +11,8 @@ import {
   MAX_ORDER_LINES,
   orderDraftSchema,
   orderItemSchema,
+  orderPreviewSchema,
+  orderSubmissionStatusSchema,
   orderReceiptSchema,
   orderSignatureStatusSchema,
   orderSigningLinkSchema,
@@ -59,6 +61,28 @@ const summary = {
 };
 
 describe('Order wire boundaries', () => {
+  it('separates a priced review from submission input and from an acknowledgement', () => {
+    const preview = {
+      ...draft,
+      shopName: summary.shopName,
+      totalAmount: summary.totalAmount,
+      items: [{ ...submitted.items[0], ...summary.items[0] }],
+    };
+    expect(orderPreviewSchema.parse(preview)).toEqual(preview);
+    expect(orderPreviewSchema.safeParse(draft).success).toBe(false);
+    expect(orderDraftSchema.safeParse(preview).success).toBe(false);
+    expect(
+      createOrderSchema.safeParse({ ...preview, submissionId: randomUUID() })
+        .success,
+    ).toBe(false);
+    expect(orderReceiptSchema.safeParse(preview).success).toBe(false);
+    const pending = { submissionId: submitted.submissionId, orderId: null };
+    expect(orderSubmissionStatusSchema.parse(pending)).toEqual(pending);
+    expect(
+      orderSubmissionStatusSchema.safeParse({ ...pending, shareUrl: 'private' })
+        .success,
+    ).toBe(false);
+  });
   it('requires a submission UUID on each mutation, including quick pay and public cancellation', () => {
     for (const [schema, input] of [
       [createOrderSchema, { ...draft, items: submitted.items }],

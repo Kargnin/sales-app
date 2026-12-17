@@ -7,6 +7,7 @@ import type { Notification, NotificationList } from "@sales-app/shared";
 import { queryClient } from "../../lib/queryClient";
 import { useAuthStore } from "../../stores/authStore";
 import { shopAdmin, store, pendingReview } from "../../test/shop-fixtures";
+import { orderDetail } from "../../test/order-detail";
 
 jest.mock("expo-network", () => ({
   addNetworkStateListener: () => ({ remove: jest.fn() }),
@@ -65,6 +66,7 @@ beforeEach(() => {
       if (path === "/api/notifications/unread-count")
         return reply({ unreadCount: count() });
       if (path === "/api/notifications") return list(url.searchParams);
+      if (path === "/api/orders/" + orderDetail.id) return reply(orderDetail);
       if (init?.method === "PATCH") return patch(path, init.body);
       if (path === "/api/shops/" + store.id + "/review")
         return reply(pendingReview);
@@ -121,6 +123,35 @@ it("denies a Salesman inbox deep link before any notification reads", async () =
     await screen.findByRole("heading", { name: "Access denied" }),
   ).toBeVisible();
   expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+});
+
+it("opens the linked Order from the inbox and returns without marking it read", async () => {
+  const user = userEvent.setup();
+  list.mockImplementation(() =>
+    reply({
+      ...first,
+      notifications: [
+        {
+          ...notice,
+          type: "order_status",
+          destination: "order_detail",
+          relatedEntityId: orderDetail.id,
+          title: "Retailer requested cancellation",
+          message: "Review the retailer’s request.",
+        },
+      ],
+    }),
+  );
+  await renderRouter("./app", { initialUrl: "/notifications" });
+  await user.press(await button("View order"));
+  expect(
+    await screen.findByText(orderDetail.items[0].productNameSnapshot),
+  ).toBeVisible();
+  await user.press(await button("Back"));
+  expect(
+    await screen.findByText("Review the retailer’s request."),
+  ).toBeVisible();
+  expect(patch).not.toHaveBeenCalled();
 });
 
 it("keeps an unread row pending until the server acknowledges and never replays an offline write", async () => {
@@ -210,7 +241,7 @@ it("continues a bounded mark-all with its original cutoff, including after a los
   expect(screen.getByText("1 unread")).toBeVisible();
 });
 
-it("uses cursors, shows no broken Order link, retains saved data on network failure and hides it on denial", async () => {
+it("uses cursors, links Orders, retains saved data on network failure and hides it on denial", async () => {
   const user = userEvent.setup();
   const nextCursor = "c".repeat(64);
   const pagination = { ...first.pagination, totalCount: 11, totalPages: 2 };
@@ -239,7 +270,7 @@ it("uses cursors, shows no broken Order link, retains saved data on network fail
   await user.press(await button("Next"));
   expect(await screen.findByText("Order submitted.")).toBeVisible();
   expect(list.mock.calls[1][0].get("cursor")).toBe(nextCursor);
-  expect(screen.queryByRole("button", { name: /View / })).not.toBeOnTheScreen();
+  expect(await button("View order")).toBeEnabled();
   await act(() => focusManager.setFocused(false));
   await act(() => focusManager.setFocused(true));
   expect(await screen.findByRole("alert")).toHaveTextContent(

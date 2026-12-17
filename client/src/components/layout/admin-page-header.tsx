@@ -8,13 +8,15 @@ export function AdminPageHeader({
   title,
   refreshing,
   onRefresh,
+  onBack,
 }: {
   title: string;
   refreshing?: boolean;
   onRefresh?: () => void;
+  onBack?: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const back = router.canGoBack();
+  const back = onBack || (router.canGoBack() ? () => router.back() : null);
   return (
     <View
       className="border-b border-stone-border bg-canvas"
@@ -25,9 +27,7 @@ export function AdminPageHeader({
           className="h-[48px] w-[48px] items-center justify-center rounded-full border border-stone-border bg-surface"
           accessibilityRole="button"
           accessibilityLabel={back ? "Back" : "Dashboard"}
-          onPress={() =>
-            back ? router.back() : router.replace("/(admin)/dashboard")
-          }
+          onPress={back ?? (() => router.replace("/(admin)/dashboard"))}
         >
           <Ionicons name={back ? "arrow-back" : "grid-outline"} size={22} />
         </TouchableOpacity>

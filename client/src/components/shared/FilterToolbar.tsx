@@ -10,11 +10,18 @@ export interface FilterOption<K extends string> {
   label: string;
 }
 
-interface FilterToolbarProps<K extends string, S extends string> {
+interface SearchProps {
   searchPlaceholder: string;
   search: string;
   onSearchChange: (value: string) => void;
   searchMaxLength: number;
+  children?: ReactNode;
+}
+
+interface FilterToolbarProps<
+  K extends string,
+  S extends string,
+> extends SearchProps {
   filterOptions?: FilterOption<K>[];
   activeFilter?: K;
   onFilterChange?: (value?: K) => void;
@@ -23,28 +30,22 @@ interface FilterToolbarProps<K extends string, S extends string> {
   onSortChange: (value: S) => void;
   includeArchived: boolean;
   onIncludeArchivedChange: (include: boolean) => void;
-  children?: ReactNode;
 }
 
-export function FilterToolbar<K extends string, S extends string>({
+// The list owns its filter controls. Search, clear and the accessible filter
+// dialog work the same way across the catalog, shops and orders.
+export function ListToolbar({
   searchPlaceholder,
   search,
   onSearchChange,
   searchMaxLength,
-  filterOptions,
-  activeFilter,
-  onFilterChange,
-  sortOptions,
-  sort,
-  onSortChange,
-  includeArchived,
-  onIncludeArchivedChange,
+  filters,
+  filterLabel,
+  active,
   children,
-}: FilterToolbarProps<K, S>) {
+}: SearchProps & { filters: ReactNode; filterLabel: string; active: boolean }) {
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
-  const active =
-    !!activeFilter || sort !== sortOptions[0].key || includeArchived;
   const close = () => setOpen(false);
 
   return (
@@ -77,7 +78,7 @@ export function FilterToolbar<K extends string, S extends string>({
             setOpen(true);
           }}
           className="w-[48px] px-0 bg-surface"
-          accessibilityLabel="Filter and sort options"
+          accessibilityLabel={filterLabel}
           accessibilityState={{ expanded: open, selected: active }}
         >
           <Ionicons name={active ? "funnel" : "funnel-outline"} size={20} />
@@ -102,56 +103,7 @@ export function FilterToolbar<K extends string, S extends string>({
           }}
         >
           <View className="gap-3 bg-canvas rounded-10 w-full max-w-md self-center p-5">
-            {filterOptions && onFilterChange && (
-              <>
-                <Text role="heading" variant="heading-sm">
-                  Filter by approval
-                </Text>
-                <View className="flex-row flex-wrap gap-2">
-                  {[{ key: undefined, label: "All" }, ...filterOptions].map(
-                    ({ key, label }) => (
-                      <Button
-                        key={key ?? "all"}
-                        variant={activeFilter === key ? "primary" : "secondary"}
-                        accessibilityLabel={`Filter ${label}`}
-                        accessibilityState={{ selected: activeFilter === key }}
-                        onPress={() =>
-                          onFilterChange(activeFilter === key ? undefined : key)
-                        }
-                        className="px-4"
-                      >
-                        {label}
-                      </Button>
-                    ),
-                  )}
-                </View>
-              </>
-            )}
-            <Button
-              variant={includeArchived ? "primary" : "secondary"}
-              accessibilityState={{ selected: includeArchived }}
-              onPress={() => onIncludeArchivedChange(!includeArchived)}
-              className="self-start px-4"
-            >
-              Include archived
-            </Button>
-            <Text role="heading" variant="heading-sm">
-              Sort by
-            </Text>
-            <View className="flex-row flex-wrap gap-2">
-              {sortOptions.map(({ key, label }) => (
-                <Button
-                  key={key}
-                  onPress={() => onSortChange(key)}
-                  variant={sort === key ? "primary" : "secondary"}
-                  accessibilityLabel={`Sort by ${label}`}
-                  accessibilityState={{ selected: sort === key }}
-                  className="px-4"
-                >
-                  {label}
-                </Button>
-              ))}
-            </View>
+            {filters}
             <Button onPress={close} accessibilityLabel="Apply filters">
               Done
             </Button>
@@ -159,5 +111,79 @@ export function FilterToolbar<K extends string, S extends string>({
         </ScrollView>
       </Modal>
     </View>
+  );
+}
+
+export function FilterToolbar<K extends string, S extends string>({
+  filterOptions,
+  activeFilter,
+  onFilterChange,
+  sortOptions,
+  sort,
+  onSortChange,
+  includeArchived,
+  onIncludeArchivedChange,
+  ...search
+}: FilterToolbarProps<K, S>) {
+  return (
+    <ListToolbar
+      {...search}
+      active={!!activeFilter || sort !== sortOptions[0].key || includeArchived}
+      filterLabel="Filter and sort options"
+      filters={
+        <>
+          {filterOptions && onFilterChange && (
+            <>
+              <Text role="heading" variant="heading-sm">
+                Filter by approval
+              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                {[{ key: undefined, label: "All" }, ...filterOptions].map(
+                  ({ key, label }) => (
+                    <Button
+                      key={key ?? "all"}
+                      variant={activeFilter === key ? "primary" : "secondary"}
+                      accessibilityLabel={`Filter ${label}`}
+                      accessibilityState={{ selected: activeFilter === key }}
+                      onPress={() =>
+                        onFilterChange(activeFilter === key ? undefined : key)
+                      }
+                      className="px-4"
+                    >
+                      {label}
+                    </Button>
+                  ),
+                )}
+              </View>
+            </>
+          )}
+          <Button
+            variant={includeArchived ? "primary" : "secondary"}
+            accessibilityState={{ selected: includeArchived }}
+            onPress={() => onIncludeArchivedChange(!includeArchived)}
+            className="self-start px-4"
+          >
+            Include archived
+          </Button>
+          <Text role="heading" variant="heading-sm">
+            Sort by
+          </Text>
+          <View className="flex-row flex-wrap gap-2">
+            {sortOptions.map(({ key, label }) => (
+              <Button
+                key={key}
+                onPress={() => onSortChange(key)}
+                variant={sort === key ? "primary" : "secondary"}
+                accessibilityLabel={`Sort by ${label}`}
+                accessibilityState={{ selected: sort === key }}
+                className="px-4"
+              >
+                {label}
+              </Button>
+            ))}
+          </View>
+        </>
+      }
+    />
   );
 }

@@ -18,6 +18,7 @@ import {
 import { closeFirebaseReads } from "../lib/firebaseReads";
 import { queryClient } from "../lib/queryClient";
 import { clearVisitPhotoCache } from "../lib/visitPhotoCache";
+import { openOrderDraft } from "./orderDraft";
 import { useUIStore } from "./uiStore";
 
 interface AuthStore {
@@ -219,6 +220,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   logout: async () => {
     const attempt = ++generation;
     logoutPending ??= { userId: expectedUser(get()) };
+    openOrderDraft(null);
     set({ status: "loading", user: null, identityId: null, authError: null });
     try {
       await Promise.all([
@@ -246,6 +248,14 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     await loadIdentity(attempt, false);
   },
 }));
+
+// Loading and temporary outages say nothing about who owns a saved draft.
+useAuthStore.subscribe(({ status, user }, previous) => {
+  if (status === previous.status && user === previous.user) return;
+  if (status === "signedIn") openOrderDraft(user);
+  if (status === "signedOut" || status === "membershipRequired")
+    openOrderDraft(null);
+});
 
 // Browser cookies are shared by tabs. Recheck on focus without discarding
 // unsaved forms during a temporary outage or a normal return to the same user.

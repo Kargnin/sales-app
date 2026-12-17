@@ -10,11 +10,14 @@ import {
   canShareOrder,
   isAvailableShop,
   orderReceiptSchema,
+  orderPreviewSchema,
+  orderSubmissionStatusSchema,
   paymentReceiptSchema,
   refundReceiptSchema,
   paymentCorrectionReceiptSchema,
   type AuthPayload,
   type CreateOrderInput,
+  type OrderDraft,
   type CreatePaymentBodyInput,
   type MarkAsPaidInput,
   type CorrectPaymentInput,
@@ -26,7 +29,13 @@ import {
 import { db } from '../db/connection.js';
 import { runCommand, submitOnce } from '../db/commands.js';
 import { CommandError } from '../db/errors.js';
-import { entityId, products, shops, tenantRef } from '../db/schema.js';
+import {
+  checkActor,
+  entityId,
+  products,
+  shops,
+  tenantRef,
+} from '../db/schema.js';
 import { notificationRecipients, notifyUser } from './notification.service.js';
 import { visibleProduct } from './product.service.js';
 import {
@@ -131,11 +140,15 @@ function acknowledgement(order: StoredOrder, token: string | null) {
   });
 }
 
-export async function placeOrder(actor: AuthPayload, input: CreateOrderInput) {
-  const { shopId, intakeMethod, items, submissionId } = input;
-  const { tenantId, sub } = actor;
-  const id = randomUUID();
-  const publicToken = linkToken(tenantId, id);
+// Review and submission read the same bounded catalog, Shop and exact prices.
+// Only submission checks the reviewed versions and persists snapshots.
+async function priceOrder(
+  tx: Transaction,
+  actor: AuthPayload,
+  input: OrderDraft | CreateOrderInput,
+) {
+  const { shopId, intakeMethod, items } = input;
+  const { tenantId } = actor;
   if (!items.length || items.length > MAX_ORDER_LINES)
     throw new CommandError(400, 'Invalid number of products');
   const catalog = products(tenantId);
@@ -145,46 +158,108 @@ export async function placeOrder(actor: AuthPayload, input: CreateOrderInput) {
   if (new Set(requested.map((ref) => ref.id)).size !== items.length)
     throw new CommandError(400, 'Select each product once');
 
+  const shop = (await tx.get(shops(tenantId).doc(entityId(shopId)))).data();
+  if (shop?.tenantId !== tenantId || shop.id !== shopId)
+    throw new CommandError(404, 'Shop not found');
+  if (!isAvailableShop(shop))
+    throw new CommandError(409, 'This shop is unavailable for orders');
+
+  const snapshots = await tx.getAll(...requested);
+  let total = 0n;
+  const lines = snapshots.map((snapshot, index) => {
+    const product = snapshot.data();
+    if (
+      product?.tenantId !== tenantId ||
+      product.id !== snapshot.id ||
+      product.archivedAt
+    )
+      throw new CommandError(400, 'Product unavailable', {
+        productId: items[index].productId,
+      });
+    const { quantity } = items[index];
+    if (
+      'submissionId' in input &&
+      product.version !== input.items[index].expectedProductVersion
+    )
+      throw new CommandError(
+        409,
+        'Product changed. Review the current price before submitting.',
+        visibleProduct(actor, snapshot.id, product),
+      );
+    const subtotal = paise(product.sellingPrice) * BigInt(quantity);
+    total += subtotal;
+    return {
+      productId: snapshot.id,
+      expectedProductVersion: product.version,
+      quantity,
+      unitSellingPrice: product.sellingPrice,
+      productNameSnapshot: product.name,
+      subtotal: rupees(subtotal),
+    };
+  });
+
+  return {
+    shopId,
+    shopName: shop.name,
+    intakeMethod,
+    items: lines,
+    totalAmount: rupees(total),
+  };
+}
+
+export function previewOrder(actor: AuthPayload, draft: OrderDraft) {
+  return db.runTransaction(
+    async (tx) => {
+      await checkActor(tx, actor, 'orders:submit');
+      return orderPreviewSchema.parse(await priceOrder(tx, actor, draft));
+    },
+    { readOnly: true },
+  );
+}
+
+// A missing receipt does not rule out an in-flight commit. The client keeps
+// the same submission ID on explicit retry. Never return links or other actors' receipts.
+export function orderSubmissionStatus(
+  actor: AuthPayload,
+  submissionId: string,
+) {
+  return db.runTransaction(
+    async (tx) => {
+      const tenant = await checkActor(tx, actor, 'orders:submit');
+      const receipt = (
+        await tx.get(
+          tenantRef(tenant.id)
+            .collection('commandReceipts')
+            .doc(submissionId.toLowerCase()),
+        )
+      ).data();
+      const ownSubmission =
+        receipt?.actorId === actor.sub && receipt.command === 'orders:submit';
+      return orderSubmissionStatusSchema.parse({
+        submissionId,
+        orderId: ownSubmission ? receipt.result.id : null,
+      });
+    },
+    { readOnly: true },
+  );
+}
+
+export async function placeOrder(actor: AuthPayload, input: CreateOrderInput) {
+  const { shopId, intakeMethod, submissionId } = input;
+  const { tenantId, sub } = actor;
+  const id = randomUUID();
+  const publicToken = linkToken(tenantId, id);
   return runCommand(
     actor,
     'orders:submit',
     'orders:submit',
     input,
     async (tx, tenant) => {
-      const shop = (await tx.get(shops(tenantId).doc(entityId(shopId)))).data();
-      if (shop?.tenantId !== tenantId || shop.id !== shopId)
-        throw new CommandError(404, 'Shop not found');
-      if (!isAvailableShop(shop))
-        throw new CommandError(409, 'This shop is unavailable for orders');
-
-      const snapshots = await tx.getAll(...requested);
-      let total = 0n;
-      const lines = snapshots.map((snapshot, index) => {
-        const product = snapshot.data();
-        if (
-          product?.tenantId !== tenantId ||
-          product.id !== snapshot.id ||
-          product.archivedAt
-        )
-          throw new CommandError(400, 'Product unavailable');
-        const { quantity, expectedProductVersion } = items[index];
-        if (product.version !== expectedProductVersion)
-          throw new CommandError(
-            409,
-            'Product changed. Review the current price before submitting.',
-            visibleProduct(actor, snapshot.id, product),
-          );
-        const subtotal = paise(product.sellingPrice) * BigInt(quantity);
-        total += subtotal;
-        return {
-          productId: snapshot.id,
-          quantity,
-          unitSellingPrice: product.sellingPrice,
-          productNameSnapshot: product.name,
-          subtotal: rupees(subtotal),
-        };
-      });
-
+      const { shopName, items, totalAmount } = await priceOrder(
+        tx,
+        actor,
+        input,
+      );
       const now = Date.now();
       const createdAt = new Date(now).toISOString();
       const visit = await visitForOrder(tx, actor, input, createdAt);
@@ -194,13 +269,13 @@ export async function placeOrder(actor: AuthPayload, input: CreateOrderInput) {
         tenantId,
         businessName: tenant.name,
         shopId,
-        shopName: shop.name,
+        shopName,
         createdByUserId: sub,
         intakeMethod,
         visitId: input.visitId ?? null,
         activeHolds: visit?.needsReview ? ['visit_review'] : [],
-        items: lines,
-        totalAmount: rupees(total),
+        items: items.map(({ expectedProductVersion, ...snapshot }) => snapshot),
+        totalAmount,
         ...submittedState,
         createdAt,
         updatedAt: createdAt,
@@ -228,7 +303,7 @@ export async function placeOrder(actor: AuthPayload, input: CreateOrderInput) {
         title: 'New order received',
         relatedEntityId: id,
         message:
-          'Order for ₹' + order.totalAmount + ' placed for ' + shop.name + '.',
+          'Order for ₹' + order.totalAmount + ' placed for ' + shopName + '.',
       });
       return acknowledgement(order, publicToken);
     },

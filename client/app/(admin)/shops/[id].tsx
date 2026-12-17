@@ -8,7 +8,12 @@ import {
 } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { entityIdSchema, hasPermission, type Shop } from "@sales-app/shared";
+import {
+  entityIdSchema,
+  hasPermission,
+  isAvailableShop,
+  type Shop,
+} from "@sales-app/shared";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
 import { Card } from "../../../src/components/ui/card";
@@ -16,6 +21,7 @@ import { LoadError } from "../../../src/components/shared/LoadError";
 import { useShop, type ShopAction } from "../../../src/hooks/queries/useShops";
 import { useOnline } from "../../../src/hooks/useOnline";
 import { getShopMaps } from "../../../src/features/shops";
+import { openNewOrder } from "../../../src/features/orders/new-order-button";
 import { EditShopForm } from "../../../src/features/shops/edit-shop-form";
 import { ApprovalStatus } from "../../../src/features/shops/review-details";
 import { ShopConfirmation } from "../../../src/features/shops/shop-confirmation";
@@ -130,6 +136,15 @@ function Details({ id }: { id: string }) {
             </View>
             <View className={wide ? "flex-row gap-4" : "gap-4"}>
               <View className={wide ? "flex-1 gap-4" : "gap-4"}>
+                {isAvailableShop(shop) &&
+                  hasPermission(role, "orders:submit") && (
+                    <Button
+                      disabled={disabled}
+                      onPress={() => openNewOrder(shop.id)}
+                    >
+                      New Order
+                    </Button>
+                  )}
                 <Card className="gap-3">
                   <Text role="heading" variant="heading-sm" color="charcoal">
                     Business information
@@ -188,6 +203,7 @@ function Details({ id }: { id: string }) {
                 </Button>
                 {!shop.archivedAt && hasPermission(role, "shops:edit") && (
                   <Button
+                    variant="secondary"
                     disabled={disabled}
                     onPress={() => {
                       change.reset();

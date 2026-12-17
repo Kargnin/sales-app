@@ -67,6 +67,31 @@ describe('Order persistence, Retailer access and payments', () => {
   });
 
   describe('Submission reconciliation', () => {
+    it('resolves only a committed Order for the same user and Tenant without returning the private receipt', async () => {
+      const input = orderBody(shopId, productId);
+      const { submissionId } = input;
+      const url = path('submissions/' + submissionId);
+      const lookup = (actor: Actor) =>
+        request(app).get(url).set('Cookie', actor.cookie);
+      const unknown = { submissionId, orderId: null };
+      await request(app).get(url).expect(401);
+      await lookup(salesman).expect(200, unknown);
+      const { body } = await submit(input).expect(201);
+      await lookup(salesman)
+        .expect('Cache-Control', 'no-store')
+        .expect(200, { submissionId, orderId: body.id });
+      for (const other of [admin, colleague, outsider])
+        await lookup(other).expect(200, unknown);
+      const payment = await pay(body.id, '1', salesman).expect(201);
+      await request(app)
+        .get(path('submissions/' + payment.body.submissionId))
+        .set('Cookie', salesman.cookie)
+        .expect(200, {
+          submissionId: payment.body.submissionId,
+          orderId: null,
+        });
+    });
+
     it('returns one Order, link, audit and notification for concurrent or delayed attempts', async () => {
       const input = orderBody(shopId, productId);
       const tenant = tenantRef(admin.tenantId);
@@ -159,6 +184,127 @@ describe('Order persistence, Retailer access and payments', () => {
   });
 
   describe('Submission', () => {
+    it('reviews exact current prices without writing and requires a new review if the Product changes', async () => {
+      const extra = await createProduct(admin, 'Sample pack', '0.07');
+      const draft = {
+        shopId,
+        intakeMethod: 'phone',
+        items: [
+          { productId: extra.id, quantity: 3 },
+          { productId, quantity: 2 },
+        ],
+      };
+      const review = () =>
+        request(app)
+          .post(path('preview'))
+          .set('Cookie', admin.cookie)
+          .send(draft)
+          .expect('Cache-Control', 'no-store')
+          .expect(200);
+      const before = (await orders(admin.tenantId).count().get()).data().count;
+      const { body: first } = await review();
+      expect(first).toEqual({
+        ...draft,
+        shopName: 'Corner Store',
+        totalAmount: '51.21',
+        items: [
+          {
+            ...draft.items[0],
+            productNameSnapshot: 'Sample pack',
+            expectedProductVersion: 1,
+            unitSellingPrice: '0.07',
+            subtotal: '0.21',
+          },
+          {
+            ...draft.items[1],
+            productNameSnapshot: 'Soap',
+            expectedProductVersion: 1,
+            unitSellingPrice: '25.50',
+            subtotal: '51.00',
+          },
+        ],
+      });
+      expect((await orders(admin.tenantId).count().get()).data().count).toBe(
+        before,
+      );
+      await request(app)
+        .patch('/api/products/' + extra.id)
+        .set('Cookie', admin.cookie)
+        .send({
+          submissionId: randomUUID(),
+          expectedVersion: 1,
+          name: 'New pack',
+          sellingPrice: '1.05',
+        })
+        .expect(200);
+      const place = (version: number) =>
+        request(app)
+          .post(base)
+          .set('Cookie', admin.cookie)
+          .send({
+            ...draft,
+            submissionId: randomUUID(),
+            items: draft.items.map((line, i) => ({
+              ...line,
+              expectedProductVersion: i ? 1 : version,
+            })),
+          });
+      await place(first.items[0].expectedProductVersion).expect(409);
+      const { body: refreshed } = await review();
+      expect(refreshed.items[0]).toMatchObject({
+        expectedProductVersion: 2,
+        productNameSnapshot: 'New pack',
+        subtotal: '3.15',
+      });
+      const { body: placed } = await place(
+        refreshed.items[0].expectedProductVersion,
+      ).expect(201);
+      expect(placed.totalAmount).toBe('54.15');
+      expect(placed.totalAmount).toBe(refreshed.totalAmount);
+      expect(placed.items[0]).not.toHaveProperty('expectedProductVersion');
+      const detail = await request(app)
+        .get(path(placed.id))
+        .set('Cookie', admin.cookie)
+        .expect(200);
+      expect(detail.body).toMatchObject({
+        creatorRole: 'admin',
+        creatorName: admin.email.split('@')[0],
+        visit: null,
+      });
+    });
+
+    it('checks authorization, Shop eligibility and availability on a restored draft', async () => {
+      const draft = {
+        shopId,
+        intakeMethod: 'phone',
+        items: [{ productId, quantity: 1 }],
+      };
+      const review = (input: object, actor = admin) =>
+        request(app)
+          .post(path('preview'))
+          .set('Cookie', actor.cookie)
+          .send(input);
+      await request(app).post(path('preview')).send(draft).expect(401);
+      await review(draft, outsider).expect(404);
+      await review({ ...draft, totalAmount: '0.01' }).expect(400);
+      await review({
+        ...draft,
+        shopId: (await createShop(salesman, 'Unapproved')).id,
+      }).expect(409);
+      const product = await createProduct(admin, 'Old pack');
+      await request(app)
+        .post('/api/products/' + product.id + '/archive')
+        .set('Cookie', admin.cookie)
+        .send({ submissionId: randomUUID(), expectedVersion: 1 })
+        .expect(200);
+      await review({
+        ...draft,
+        items: [{ productId: product.id, quantity: 1 }],
+      }).expect(400, {
+        error: 'Product unavailable',
+        current: { productId: product.id },
+      });
+    });
     it('requires authentication', async () => {
       await request(app)
         .post(base)

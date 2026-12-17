@@ -18,6 +18,10 @@ function destinationFor(item: Notification): Href | null {
         params: { id: item.relatedEntityId },
       };
     case "order_detail":
+      return {
+        pathname: "/(admin)/orders/[id]",
+        params: { id: item.relatedEntityId },
+      };
     case "visit_review":
       return null;
   }
@@ -72,7 +76,11 @@ export function NotificationRow({
               className="px-4"
               onPress={() => router.push(destination)}
             >
-              {item.destination === "shop_review" ? "Review shop" : "View shop"}
+              {item.destination === "shop_review"
+                ? "Review shop"
+                : item.destination === "order_detail"
+                  ? "View order"
+                  : "View shop"}
             </Button>
           )}
           {!item.isRead && (

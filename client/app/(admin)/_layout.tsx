@@ -65,7 +65,12 @@ function GlobalHeader() {
   const segments = useSegments();
   const activeTab = segments.at(1);
   const openDrawer = useUIStore((s) => s.openDrawer);
-  if ((activeTab === "shops" || activeTab === "products") && segments.at(2))
+  if (
+    (activeTab === "shops" ||
+      activeTab === "products" ||
+      activeTab === "orders") &&
+    segments.at(2)
+  )
     return null;
   const title =
     activeTab === "dashboard"
@@ -146,7 +151,9 @@ function AdminTabs({ user }: { user: User }) {
                 options={{
                   title: item.tabLabel,
                   tabBarHideOnKeyboard:
-                    item.name === "shops" || item.name === "products",
+                    item.name === "shops" ||
+                    item.name === "products" ||
+                    item.name === "orders",
                   tabBarIcon: ({ color, focused }) => (
                     <Ionicons
                       name={focused ? item.activeIcon : item.icon}

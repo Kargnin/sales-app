@@ -24,6 +24,7 @@ import {
 } from "../../../src/components/shared/FilterToolbar";
 import { approvalLabels } from "../../../src/features/shops/ShopCard";
 import { ApiError } from "../../../src/lib/apiClient";
+import { openNewOrder } from "../../../src/features/orders/new-order-button";
 
 type Sort = "name_asc" | "name_desc";
 const sortOptions: FilterOption<Sort>[] = [
@@ -178,6 +179,7 @@ export default function AllShopsScreen() {
                 void metrics.refetch();
               }}
               onReview={(shop) => router.push(`/shop-approvals/${shop.id}`)}
+              onOrder={(shop) => openNewOrder(shop.id)}
               onShopPress={openShop}
               footer={viewMode === "grid" ? pageControls : null}
             />

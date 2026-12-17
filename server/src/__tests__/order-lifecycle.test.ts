@@ -559,6 +559,25 @@ describe('Order lifecycle commands', () => {
     await prepare(id, 2).expect(409);
     const queue = await read('?status=order_review');
     expect(queue.orders).toContainEqual(expect.objectContaining({ id }));
+    const detail = await read(id);
+    expect(detail).toMatchObject({
+      creatorName: seller.email.split('@')[0],
+      creatorRole: 'salesman',
+      visitId,
+    });
+    expect(detail.visit).toEqual({
+      startedAt: expect.any(String),
+      reviewStatus: 'admin_rejected',
+      failureReasons: ['missing_readings', 'missing_photo'],
+      hadLivePhoto: false,
+      missingPhotoReason: 'permission_denied',
+    });
+    expect(detail.history[0]).toMatchObject({
+      eventType: 'visit_rejected',
+      reason,
+      createdAt: result.body.resolvedAt,
+    });
+    expect(await read(id, seller)).not.toHaveProperty('visit');
     await change(id, 'release-for-fulfilment', mutation(2)).expect(400);
     const release = decision(2);
     const released = await change(id, 'release-for-fulfilment', release).expect(

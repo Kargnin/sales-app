@@ -187,6 +187,14 @@ Deploy the [composite indexes](../firestore.indexes.json) before hosted checks. 
 
 The [Product service](src/services/product.service.ts) commits each archive or restore with its private `auditLogs` event, command receipt, active name reservation change and Firebase projection change in one transaction. The [catalog](src/__tests__/products.test.ts), [Order](src/__tests__/orders-payments.test.ts) and [Security Rules](src/__tests__/firestore-rules.test.ts) tests cover these steps. Verify the [Product sort indexes](../firestore.indexes.json) and repeat the read checks on a device against protected hosted services before release.
 
+### Review and recover an Order
+
+Use an authenticated Admin in the local emulators with an approved Shop and an active Product priced at ₹125.50. The [Order API tests](src/__tests__/orders-payments.test.ts) run these checks with synthetic records.
+
+1. Send `POST /api/orders/preview` with `shopId`, `intakeMethod: "phone"` and `items: [{ productId, quantity: 2 }]`. This read-only transaction checks the Shop and up to 100 distinct Products. Verify the Shop name, Product snapshot, `expectedProductVersion` and `totalAmount: "251.00"`. It creates no Order, submission receipt, notification or link.
+2. For `POST /api/orders`, use a fresh `submissionId` and send only the selected Shop, intake method and each reviewed `productId`, `quantity` and `expectedProductVersion`. To test a conflict, change the Product price before submitting. Expect HTTP 409 and repeat the preview before deciding whether to submit at the new price. An unavailable Product returns HTTP 400 with the requested `current.productId` so the User can remove the line.
+3. Simulate losing a successful response. Read `GET /api/orders/submissions/{submissionId}` in the same account. The response contains only `submissionId` and `orderId`. Open that Order if present. An unknown ID, another actor’s receipt or a different command returns `orderId: null`. A prior request could still be in flight. Reuse the submission ID on explicit retry and never replay on reconnect.
+
 ### Order submission and ledger
 
 Run the [API examples](src/__tests__/orders-payments.test.ts) and [concurrency checks](src/__tests__/order-concurrency.test.ts) on the local emulators. Use a new UUID `submissionId` for each command, keeping it unchanged only when retrying the same operation.
@@ -208,7 +216,9 @@ Use synthetic data in the local Firestore and Auth emulators. The [Order lifecyc
 5. Complete an in-person Salesman Order with a Visit that needs review. Find it with `status=visit_review`. As Admin, post `submissionId`, `decision` (`accept` or `reject`) and `reason` to `/api/visits/{visitId}/review`. Acceptance releases only the Visit Review Hold. Rejection sends the open Order to `status=order_review` in the same transaction. Use `release-for-fulfilment` with a reason or cancel the Order. The rejected Visit keeps its decision and evidence deadline.
 6. Use `cancel` with a reason on a pre-dispatch Order even after 24 hours. If a Retailer request is pending, a separate Admin cancellation marks it `superseded`. A factual correction of a mistaken dispatch can establish that goods have yet to leave and allow this Admin decision. The earlier dispatch record still blocks Retailer cancellation and automatic cancellation on Shop rejection. A real dispatch cannot be undone as a return. Check `cancelledAt`, the preserved items and payment history, and the amount due back. Cancellation never initiates a Refund.
 
-Before hosted use, verify the existing [indexes](../firestore.indexes.json) on `orders.statusKeys` and the audit history query by entity type, ID, event type and descending version. ADM-07 and ADM-08 own the Admin screens and sharing controls. RET-01 and RET-02 own the Retailer client and page.
+Admin detail resolves the Creator’s display name at read time. Permanent offboarding replaces it with “Former Salesman” while preserving the actor ID and ledger. For a linked Visit, check the review status, start time, evidence failure reasons and whether a live photo was captured. The corresponding `visit_rejected` event gives the decision time, reviewer and reason. The Order response never includes photo locations or GPS readings.
+
+Before hosted use, verify the existing [indexes](../firestore.indexes.json) on `orders.statusKeys` and the audit history query by entity type, ID, event type and descending version. ADM-08 owns the Admin sharing controls. RET-01 and RET-02 own the Retailer client and page.
 
 ### Optional Order signing
 
