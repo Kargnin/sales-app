@@ -24,7 +24,8 @@ await checkRetentionReady().catch(async () => {
 // ─── Start Server ────────────────────────────────────
 // NOTE: the HTTP listener lives ONLY in this entry file, never in app.ts.
 // Importing app.ts (e.g. from tests) must not bind a port.
-const server = app.listen(config.PORT, (error?: Error) => {
+const listener = { port: config.PORT, host: config.HOST };
+const server = app.listen(listener, (error?: Error) => {
   if (error) {
     console.error('Unable to start HTTP listener:', error.message);
     process.exitCode = 1;

@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Button } from "../../components/ui/button";
 import { Text } from "../../components/ui/text";
+import { GOOGLE_LOCAL } from "../../lib/constants";
 import { useAuthStore } from "../../stores/authStore";
 import { AuthScreen } from "./auth-screen";
 import {
@@ -11,10 +12,12 @@ import {
   prepareRedirect,
 } from "./invitation";
 
-const providers = [
-  { id: "google", name: "Google", variant: "secondary" },
-  { id: "apple", name: "Apple", variant: "primary" },
-] as const;
+const providers = (
+  [
+    { id: "google", name: "Google", variant: "secondary" },
+    { id: "apple", name: "Apple", variant: "primary" },
+  ] as const
+).filter(({ id }) => !GOOGLE_LOCAL || id === "google");
 
 type Provider = (typeof providers)[number]["id"];
 

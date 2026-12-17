@@ -24,11 +24,21 @@ npm exec -- firebase emulators:exec --project demo-sales-app --only firestore,au
 
 ## Run locally
 
-Use [the environment example](.env.example) for `server/.env`. Set separate random values of at least 32 characters for `BETTER_AUTH_SECRET` and `ORDER_LINK_SECRET`. Configure both providers below. These secrets belong only on the server. The automated checks supply their own isolated configuration and intercept the providers’ code exchanges in tests.
+For the standard server, use [the environment example](.env.example) for `server/.env`. Set separate random values of at least 32 characters for `BETTER_AUTH_SECRET` and `ORDER_LINK_SECRET`. Configure both providers below. These secrets belong only on the server. The automated checks supply their own isolated configuration and intercept the providers’ code exchanges in tests.
 
 1. Start the local photo store below and run `npm run emulators --workspace=server` from the repository root.
 2. In another terminal run `npm run dev:server`. The health endpoint is `GET /api/health` on port 3001 by default.
 3. Stop the development emulators before running the automated checks. Both use the loopback ports configured in [firebase.json](../firebase.json), including 18180 for Firestore and 19089 for Auth.
+
+### Google on a local Android device
+
+Use this profile for an interactive test with the Sales App Dev Google web client. Its registered return URL must be exactly `http://localhost:3001/api/auth/callback/google`. Keep `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the ignored `server/.env.google-dev.local` file. Keep this file on the server.
+
+1. Start the local photo store below and run `npm run emulators --workspace=server`.
+2. In a separate terminal at the repository root, run `npm run dev:google-local --workspace=server`. Check `http://localhost:3001/api/health`.
+3. Follow the [Android USB steps](../client/README.md#google-only-usb-test). Use a designated test account. Google verification is real, so its identity data reaches the local emulators. Use synthetic business records.
+
+The [launcher](src/google-local.ts) selects `AUTH_PROFILE=google-local`, binds the API to loopback, and supplies the local Firebase and S3Mock settings. It skips `server/.env`. Each launch generates fresh signing secrets. After restarting, sign in again and use new test Orders for link-sharing checks. The profile requires development mode, both local emulators for `demo-sales-app`, API origin `http://localhost:3001` and web origin `http://localhost:8081`. It omits Apple and its callback. Normal startup still requires both providers, including in production.
 
 ## Private Visit photos
 

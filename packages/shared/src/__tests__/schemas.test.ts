@@ -23,7 +23,35 @@ import {
   requestClosureSchema,
   cancelClosureSchema,
   apiErrorSchema,
+  isGoogleLocalProfile,
 } from '../schemas/index';
+
+describe('Google-only local development', () => {
+  const local = {
+    profile: 'google-local',
+    development: true,
+    apiUrl: 'http://localhost:3001',
+    projectId: 'demo-sales-app',
+    authHost: '127.0.0.1:19089',
+    dbHost: '127.0.0.1:18180',
+  };
+  it('requires an explicit profile even with both local emulators', () => {
+    expect(isGoogleLocalProfile({ ...local, profile: undefined })).toBe(false);
+    expect(isGoogleLocalProfile(local)).toBe(true);
+  });
+  it.each([
+    { development: false },
+    { profile: 'unknown' },
+    { projectId: 'sales-live' },
+    { authHost: undefined },
+    { dbHost: 'example.org:8080' },
+    { apiUrl: 'http://127.0.0.1:3001' },
+  ])('rejects an unsafe or unknown profile setting %o', (change) => {
+    expect(() => isGoogleLocalProfile({ ...local, ...change })).toThrow(
+      /google-local/,
+    );
+  });
+});
 
 describe('Retention requests', () => {
   const submissionId = '1f7cdf12-62ab-460b-bc82-c6fcda07af36';

@@ -25,18 +25,9 @@ export const auth = betterAuth<BetterAuthOptions>({
   trustedOrigins: [
     config.PUBLIC_APP_ORIGIN,
     'bmstudiosales://',
-    'https://appleid.apple.com',
+    ...(config.AUTH_PROVIDERS.apple ? ['https://appleid.apple.com'] : []),
   ],
-  socialProviders: {
-    google: {
-      clientId: config.GOOGLE_CLIENT_ID,
-      clientSecret: config.GOOGLE_CLIENT_SECRET,
-    },
-    apple: {
-      clientId: config.APPLE_CLIENT_ID,
-      clientSecret: config.APPLE_CLIENT_SECRET,
-    },
-  },
+  socialProviders: config.AUTH_PROVIDERS,
   account: {
     accountLinking: { enabled: false },
     updateAccountOnSignIn: false,

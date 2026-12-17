@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { isGoogleLocalProfile } from '@sales-app/shared';
 
 function requireEnv(key: string): string {
   const value = process.env[key]?.trim();
@@ -70,23 +71,45 @@ export function visitS3Endpoint(value: string, project: string) {
 
 const production = process.env.NODE_ENV === 'production';
 const project = firebaseProject(process.env);
+const port = parseInt(process.env.PORT || '3001', 10);
+const webOrigin = publicAppOrigin(requireEnv('PUBLIC_APP_ORIGIN'), production);
+const apiUrl = publicAppOrigin(
+  requireEnv('BETTER_AUTH_URL'),
+  production,
+  'BETTER_AUTH_URL',
+);
+const googleLocal = isGoogleLocalProfile({
+  profile: process.env.AUTH_PROFILE,
+  development: process.env.NODE_ENV === 'development',
+  apiUrl,
+  projectId: project,
+  authHost: process.env.FIREBASE_AUTH_EMULATOR_HOST,
+  dbHost: process.env.FIRESTORE_EMULATOR_HOST,
+});
+if (googleLocal && (port !== 3001 || webOrigin !== 'http://localhost:8081'))
+  throw new Error(
+    'The google-local profile requires port 3001 and web origin http://localhost:8081.',
+  );
+
 export const config = {
-  PUBLIC_APP_ORIGIN: publicAppOrigin(
-    requireEnv('PUBLIC_APP_ORIGIN'),
-    production,
-  ),
-  BETTER_AUTH_URL: publicAppOrigin(
-    requireEnv('BETTER_AUTH_URL'),
-    production,
-    'BETTER_AUTH_URL',
-  ),
+  PUBLIC_APP_ORIGIN: webOrigin,
+  BETTER_AUTH_URL: apiUrl,
   BETTER_AUTH_SECRET: secret('BETTER_AUTH_SECRET'),
-  GOOGLE_CLIENT_ID: requireEnv('GOOGLE_CLIENT_ID'),
-  GOOGLE_CLIENT_SECRET: requireEnv('GOOGLE_CLIENT_SECRET'),
-  APPLE_CLIENT_ID: requireEnv('APPLE_CLIENT_ID'),
-  APPLE_CLIENT_SECRET: requireEnv('APPLE_CLIENT_SECRET'),
+  AUTH_PROVIDERS: {
+    google: {
+      clientId: requireEnv('GOOGLE_CLIENT_ID'),
+      clientSecret: requireEnv('GOOGLE_CLIENT_SECRET'),
+    },
+    ...(!googleLocal && {
+      apple: {
+        clientId: requireEnv('APPLE_CLIENT_ID'),
+        clientSecret: requireEnv('APPLE_CLIENT_SECRET'),
+      },
+    }),
+  },
+  HOST: googleLocal ? '127.0.0.1' : undefined,
   ORDER_LINK_SECRET: secret('ORDER_LINK_SECRET'),
-  PORT: parseInt(process.env.PORT || '3001', 10),
+  PORT: port,
   GCLOUD_PROJECT: project,
   VISIT_S3: {
     endpoint: visitS3Endpoint(requireEnv('VISIT_S3_ENDPOINT'), project),

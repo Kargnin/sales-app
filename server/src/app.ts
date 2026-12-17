@@ -41,8 +41,9 @@ app.use((_req, res, next) => {
 const handleAuth = toNodeHandler(auth);
 for (const path of [
   '/api/auth/sign-in/social',
-  '/api/auth/callback/google',
-  '/api/auth/callback/apple',
+  ...Object.keys(config.AUTH_PROVIDERS).map(
+    (provider) => `/api/auth/callback/${provider}`,
+  ),
   '/api/auth/expo-authorization-proxy',
 ])
   app.all(path, handleAuth);

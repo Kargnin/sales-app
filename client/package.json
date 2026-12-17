@@ -65,6 +65,7 @@
   },
   "scripts": {
     "start": "expo start",
+    "start:google-local": "sh scripts/google-local.sh",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",

@@ -11,6 +11,24 @@ Use Node.js 24.12 or newer. Run `npm ci` in the repository root. Start the [API 
 - Configure Google and Apple to return to the server at `/api/auth/callback/google` and `/api/auth/callback/apple` respectively. Better Auth then returns to `bmstudiosales://auth/callback` on native or `/auth/callback` on the configured web origin. The [Better Auth Expo plugin](https://better-auth.com/docs/integrations/expo) manages native cookies with SecureStore. The web browser manages its own HttpOnly cookie. The Firebase emulators do not emulate these external sign-in providers.
 - For hosted builds use the Firebase **Web** app's public project ID, app ID and API key in the corresponding `EXPO_PUBLIC_FIREBASE_*` variables. Remove both emulator host variables. Keep service credentials, provider secrets and signing keys exclusively on the server.
 
+### Google-only USB test
+
+Use the [local Google server](../server/README.md#google-on-a-local-android-device) and a debug build with package `com.bmstudio.salesapp` and scheme `bmstudiosales`. If the native project still has the previous identifiers, regenerate it in a fresh checkout before building. Expo Go cannot handle this custom return scheme.
+
+1. Keep the build's ignored `client/.env.local` in place. For [Android maps](#android-shop-maps), use the same restricted Maps key during prebuild and Metro startup. The [launcher](scripts/google-local.sh) loads just that file through Node, pins the local API and emulator values, and disables [Expo's automatic merging of other environment files](https://docs.expo.dev/guides/environment-variables/#disabling-environment-variables). The native key check still applies.
+2. Stop any previous Metro server. With the USB device connected, run the following from the repository root.
+
+   ```sh
+   adb reverse tcp:3001 tcp:3001
+   adb reverse tcp:19089 tcp:19089
+   adb reverse tcp:18180 tcp:18180
+   adb reverse tcp:8081 tcp:8081
+   npm run start:google-local --workspace=client
+   ```
+
+3. Open the installed debug app or run `npm run android --workspace=client -- --no-bundler` in another terminal to build and install it. Choose **Continue with Google**. The browser returns to `http://localhost:3001/api/auth/callback/google`, then the app opens at `bmstudiosales://auth/callback`.
+4. Sign out after testing. Stop Metro and the API before switching back to the standard commands. Leave `EXPO_PUBLIC_AUTH_PROFILE` and `AUTH_PROFILE` unset for standard builds. Only the explicit `google-local` development profile hides Apple.
+
 ## Check a session
 
 Run `npm run typecheck` and `npm test -- --runInBand` in this directory. Tests use controlled provider responses. When providers are configured, sign in with a verified account. Create a business or accept the matching invitation. Opening a Product exchanges the live Better Auth session for an in-memory Firebase grant and reads its authorized Firestore projection from the server.

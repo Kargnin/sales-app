@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { firebaseProject } from '../config.js';
 import { db } from '../db/connection.js';
 import { requestError } from '../db/errors.js';
@@ -32,6 +32,38 @@ describe('Firebase project boundaries', () => {
   ])('rejects an unsafe or incomplete project selection (%#)', (env) => {
     expect(() => firebaseProject(env)).toThrow();
   });
+});
+
+describe('Provider configuration', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    'APPLE_CLIENT_ID',
+    'APPLE_CLIENT_SECRET',
+    'GOOGLE_CLIENT_ID',
+    'GOOGLE_CLIENT_SECRET',
+  ])(
+    'requires %s for ordinary sign-in even with local emulators',
+    async (missing) => {
+      vi.stubEnv(missing, '');
+      vi.resetModules();
+      await expect(import('../config.js')).rejects.toThrow(missing);
+    },
+  );
+
+  it.each([
+    ['PORT', '4444'],
+    ['PUBLIC_APP_ORIGIN', 'https://app.example.org'],
+  ])(
+    'rejects a conflicting %s for local Google testing',
+    async (key, value) => {
+      vi.stubEnv('NODE_ENV', 'development');
+      vi.stubEnv('AUTH_PROFILE', 'google-local');
+      vi.stubEnv(key, value);
+      vi.resetModules();
+      await expect(import('../config.js')).rejects.toThrow(/google-local/);
+    },
+  );
 });
 
 describe('Firestore transaction lifecycle', () => {

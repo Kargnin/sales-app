@@ -155,6 +155,34 @@ export const userSchema = memberSchema.extend({
 export type User = z.infer<typeof userSchema>;
 
 export const authProviderSchema = z.enum(['google', 'apple']);
+// The only optional profile is a local development run with real Google OAuth.
+// Neither missing Apple credentials nor a demo project selects it implicitly.
+export function isGoogleLocalProfile(settings: {
+  profile: string | undefined;
+  development: boolean;
+  apiUrl: string | undefined;
+  projectId: string | undefined;
+  authHost: string | undefined;
+  dbHost: string | undefined;
+}) {
+  if (settings.profile === undefined) return false;
+  const loopback = /^127\.0\.0\.1:\d+$/;
+  if (
+    settings.profile !== 'google-local' ||
+    !settings.development ||
+    settings.apiUrl !== 'http://localhost:3001' ||
+    settings.projectId !== 'demo-sales-app' ||
+    !settings.authHost ||
+    !loopback.test(settings.authHost) ||
+    !settings.dbHost ||
+    !loopback.test(settings.dbHost)
+  )
+    throw new Error(
+      'The google-local auth profile requires development mode, http://localhost:3001 and both demo-sales-app emulators on loopback.',
+    );
+  return true;
+}
+
 export const firebaseTokenSchema = z
   .object({ token: z.string().min(1) })
   .strict();
