@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 through FND-07 have passed. FND-08 awaits CI. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 starts the Admin milestone. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -249,7 +249,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Add clock-controlled tests for the one-year and 30-day boundaries, review/hold/purge races, duplicate worker runs, partial object-store failure, cross-Tenant/role bypass, temporary reactivation versus terminal offboarding, closure cancellation, legal-seal expiry, and restore replay.
 - [x] Cover replay of identities predating membership, expired obligations with active holds and hourly rechecks for blocked work using synthetic fixtures.
 - [x] Confirm the independent compiled walkthrough and startup lock for incomplete restore data.
-- [ ] Verify Client, Server and Shared CI before ADM-00.
+- [x] Verify [Client, Server and Shared CI at `8a470df`](https://github.com/Kargnin/sales-app/actions/runs/49940854676) before ADM-00.
 
 **Demo.** Run `npm run test:emulator --workspace=server` to exercise [identity replay](../../../server/src/__tests__/identity-erasure.test.ts), [Tenant cleanup and seals](../../../server/src/__tests__/tenant-erasure.test.ts) and [worker scheduling and recovery](../../../server/src/__tests__/retention-worker.test.ts). Run `npm run build --workspace=server` and `npm run test:compiled --workspace=server` for the synthetic restore lock and replay check. See [implementation status](./implementation-status.md#fnd-08--retention-offboarding-and-tenant-closure) for evidence and limits.
 
@@ -265,10 +265,13 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** completed `FND-01`–`FND-08`
 
-- [ ] Create the first narrow Interface of the Order Lifecycle Module around allowed transitions and cancellation of open Orders when a Shop is rejected.
-- [ ] Move the existing Shop-rejection Order mutation behind that Interface and make it transactional, tenant-safe, idempotent, and concurrency-tested.
-- [ ] Return a typed result that the Shop Lifecycle Module can use without knowing Order storage details.
-- [ ] Keep the Module extensible internally for placement, payment, and public behavior in `ADM-06`; do not create a second temporary service or speculative inventory seam.
+- [x] Create the first narrow Interface of the Order Lifecycle Module around allowed transitions and cancellation of open Orders when a Shop is rejected.
+- [x] Delegate Shop-rejection Order changes to that Interface in one Tenant-scoped, idempotent transaction. Test concurrent commands.
+- [x] Return a typed cancellation count that the Shop Lifecycle Module can use without knowing Order storage details.
+- [x] Reuse the Order lifecycle and its cancellation logic for `ADM-06`. Keep inventory outside this workflow.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** Run `npm run test:emulator --workspace=server`. The [Shop rejection suite](../../../server/src/__tests__/shop-rejection.test.ts) exercises the normal zero-Order case, then uses synthetic Orders to verify pre-dispatch cancellation, payment history, refunds, revenue and competing commands. See the [implementation notes](./implementation-status.md#adm-00--order-cancellation-on-shop-rejection).
 
 **Acceptance:** Shop code no longer queries or mutates Orders directly; rejected-Shop Order effects have one tested transition path that `ADM-06` deepens rather than replaces.
 
@@ -850,4 +853,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-07` are complete. Verify all three CI jobs for `FND-08` before starting `ADM-00`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-01` after local acceptance and push of `ADM-00`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.

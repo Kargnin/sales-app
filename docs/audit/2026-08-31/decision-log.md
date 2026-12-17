@@ -30,7 +30,9 @@ This is the durable record of decisions made while reviewing the implementation 
 
 **Consequence:** Generic Shop editing cannot change approval status. Rejection reason and transition history must be retained, only permitted fields may be changed while rejected, and resubmission must be an explicit authorized lifecycle command.
 
-**Recorded in:** `CONTEXT.md`, `FND-01`, `ADM-01`, and `ADM-03`.
+**Order safety.** Only an approved, unarchived Shop can receive an Order. A pending Shop normally has zero Orders. If an open Order exists for it, rejection cancels that Order in the same transaction under `DEC-026` and `DEC-027`. The Admin's reason, actor and time explain each cancellation. Orders already cancelled or dispatched, including deliveries, retain their history.
+
+**Recorded in:** `CONTEXT.md`, `FND-01`, `ADM-00`, `ADM-01`, and `ADM-03`.
 
 ### DEC-003 — Shops are archived and restored, not hard-deleted
 

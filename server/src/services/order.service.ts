@@ -45,6 +45,7 @@ import {
   products,
   shops,
   tenantRef,
+  type Tenant,
 } from '../db/schema.js';
 import { notifyUser } from './notification.service.js';
 
@@ -91,27 +92,32 @@ export function paise(decimal: string) {
 const rupees = (amount: bigint) =>
   String(amount / 100n) + '.' + String(amount % 100n).padStart(2, '0');
 
-export function revenueRef(tenantId: string, creatorId?: string) {
-  return tenantRef(tenantId)
-    .collection('revenue')
-    .doc(creatorId ?? 'tenant');
+const tenantRevenue = 'tenant';
+
+export function revenueRef(tenantId: string, creatorId = tenantRevenue) {
+  return tenantRef(tenantId).collection('revenue').doc(creatorId);
 }
 
-// Firestore numeric sums lose precision for supported Order totals. Commit the
-// exact active total for the Tenant and Creator alongside submission/cancellation.
+// Group exact paise by Tenant and Creator before the first write. Several
+// Orders in the same cancellation may contribute to the same balance.
 async function adjustRevenue(
   tx: Transaction,
-  order: StoredOrder,
+  tenantId: string,
+  batch: StoredOrder[],
   action: 'add' | 'remove',
 ) {
-  const { tenantId, createdByUserId, totalAmount } = order;
-  const delta = paise(totalAmount) * (action === 'add' ? 1n : -1n);
+  const deltas = new Map<string, bigint>();
+  for (const { createdByUserId, totalAmount } of batch) {
+    const delta = paise(totalAmount) * (action === 'add' ? 1n : -1n);
+    for (const id of [tenantRevenue, createdByUserId])
+      deltas.set(id, (deltas.get(id) ?? 0n) + delta);
+  }
   const totals = await tx.getAll(
-    revenueRef(tenantId),
-    revenueRef(tenantId, createdByUserId),
+    ...Array.from(deltas.keys(), (id) => revenueRef(tenantId, id)),
   );
   for (const doc of totals) {
-    const next = (doc.exists ? paise(doc.get('total')) : 0n) + delta;
+    const next =
+      (doc.exists ? paise(doc.get('total')) : 0n) + deltas.get(doc.id)!;
     if (next < 0n) throw new Error('Invalid revenue balance');
     tx.set(doc.ref, { total: rupees(next) });
   }
@@ -178,6 +184,7 @@ function audit(
   order: StoredOrder,
   eventType: string,
   actorUserId: string | null,
+  reason: string | null = null,
 ) {
   const id = randomUUID();
   tx.create(tenantRef(order.tenantId).collection('auditLogs').doc(id), {
@@ -187,7 +194,8 @@ function audit(
     entityType: 'order',
     entityId: order.id,
     eventType,
-    createdAt: new Date().toISOString(),
+    reason,
+    createdAt: order.updatedAt,
   });
 }
 
@@ -279,7 +287,7 @@ export async function placeOrder(actor: AuthPayload, input: CreateOrderInput) {
       };
       if (!canShareOrder(actor, order, 'orders:share'))
         throw new CommandError(403, 'Forbidden: Insufficient permissions');
-      await adjustRevenue(tx, order, 'add');
+      await adjustRevenue(tx, tenantId, [order], 'add');
       tx.create(orders(tenantId).doc(id), { ...order, ...orderIndex(order) });
       tx.create(linkRef(publicToken), {
         tenantId,
@@ -627,7 +635,7 @@ async function resolveLink(tx: Transaction, token: string) {
     order.id !== link.orderId
   )
     throw new CommandError(404, 'Order not found');
-  return { tenant, ref, order };
+  return { tenant, order };
 }
 
 export function publicOrder(token: string) {
@@ -656,9 +664,95 @@ export function publicOrder(token: string) {
   );
 }
 
+// Each caller selects eligible Orders in this transaction. Both paths retain
+// fulfilment history and the ledger, and update the same refund projection.
+async function cancelOrders(
+  tx: Transaction,
+  tenant: Tenant,
+  batch: StoredOrder[],
+  cancelledAt: string,
+  cause:
+    | { eventType: 'retailer_cancelled' }
+    | { eventType: 'shop_rejected'; reason: string },
+) {
+  if (!batch.length) return;
+  await adjustRevenue(tx, tenant.id, batch, 'remove');
+  const byAdmin = cause.eventType === 'shop_rejected';
+  for (const order of batch) {
+    const change = {
+      cancelledAt,
+      updatedAt: cancelledAt,
+      version: order.version + 1,
+    };
+    const next = { ...order, ...change };
+    tx.update(orders(tenant.id).doc(order.id), {
+      ...change,
+      ...orderIndex(next),
+    });
+    audit(
+      tx,
+      next,
+      cause.eventType,
+      byAdmin ? tenant.adminId : null,
+      byAdmin ? cause.reason : null,
+    );
+    const notice = {
+      type: 'order_status' as const,
+      relatedEntityId: order.id,
+      title: 'Order cancelled',
+      message: byAdmin
+        ? 'The shop was rejected and this order was cancelled.'
+        : 'The retailer cancelled this order.',
+    };
+    notifyUser(tx, tenant.id, tenant.adminId, notice);
+    if (tenant.adminId !== order.createdByUserId)
+      notifyUser(tx, tenant.id, order.createdByUserId, notice);
+  }
+}
+
+// Pending Shops normally have no Orders. Bound this single commit to 50
+// Orders (up to five writes each) and reject the whole command on overflow.
+const rejectionBatchSize = 50;
+
+export async function cancelOrdersForShopRejection(
+  tx: Transaction,
+  actor: AuthPayload,
+  shopId: string,
+  reason: string,
+  cancelledAt: string,
+): Promise<{ cancelledOrderCount: number }> {
+  const tenant = await checkActor(tx, actor, 'orders:cancel');
+  if (!reason.trim()) throw new CommandError(400, 'A reason is required');
+  const open = await tx.get(
+    orders(tenant.id)
+      .where('shopId', '==', shopId)
+      .where('cancelledAt', '==', null)
+      .where('dispatchedAt', '==', null)
+      .where('fulfilmentStage', 'in', [
+        'not_started',
+        'preparing',
+        'ready_for_dispatch',
+      ])
+      .limit(rejectionBatchSize + 1),
+  );
+  if (open.size > rejectionBatchSize)
+    throw new CommandError(409, 'Too many open orders to reject this shop');
+  const batch = open.docs.map((doc) => {
+    const order = doc.data();
+    if (order.tenantId !== tenant.id || order.id !== doc.id)
+      throw new CommandError(409, 'Inconsistent shop orders');
+    return order;
+  });
+  await cancelOrders(tx, tenant, batch, cancelledAt, {
+    eventType: 'shop_rejected',
+    reason: reason.trim(),
+  });
+  return { cancelledOrderCount: batch.length };
+}
+
 export function cancelPublicOrder(input: CancelOrderInput) {
   return db.runTransaction(async (tx) => {
-    const { tenant, ref, order } = await resolveLink(tx, input.token);
+    const { tenant, order } = await resolveLink(tx, input.token);
     return submitOnce(
       tx,
       tenant.id,
@@ -676,23 +770,9 @@ export function cancelPublicOrder(input: CancelOrderInput) {
         const cancelledAt = new Date().toISOString();
         if (order.cancellationWindowExpiresAt <= cancelledAt)
           throw new CommandError(409, 'Cancellation window has expired');
-        await adjustRevenue(tx, order, 'remove');
-        tx.update(ref, {
-          cancelledAt,
-          updatedAt: cancelledAt,
-          version: order.version + 1,
-          ...orderIndex({ ...order, cancelledAt }),
+        await cancelOrders(tx, tenant, [order], cancelledAt, {
+          eventType: 'retailer_cancelled',
         });
-        audit(tx, order, 'retailer_cancelled', null);
-        const notice = {
-          type: 'order_status' as const,
-          relatedEntityId: order.id,
-          title: 'Order cancelled',
-          message: 'The retailer cancelled this order.',
-        };
-        notifyUser(tx, order.tenantId, tenant.adminId, notice);
-        if (tenant.adminId !== order.createdByUserId)
-          notifyUser(tx, order.tenantId, order.createdByUserId, notice);
         return { success: true };
       },
     );

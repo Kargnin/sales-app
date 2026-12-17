@@ -33,6 +33,7 @@ import {
   validate,
 } from '../middleware/index.js';
 import { notifyUser } from '../services/notification.service.js';
+import { cancelOrdersForShopRejection } from '../services/order.service.js';
 import { readList, searchPrefix } from './paging.js';
 
 const router = Router();
@@ -117,7 +118,7 @@ function recordEvent(
   tx: Transaction,
   shop: Shop,
   eventType: string,
-  reason?: string,
+  rejection?: { reason: string; cancelledOrderCount: number },
 ) {
   const id = randomUUID();
   tx.create(tenantRef(shop.tenantId).collection('auditLogs').doc(id), {
@@ -127,7 +128,7 @@ function recordEvent(
     entityType: 'shop',
     entityId: shop.id,
     eventType,
-    reason: reason ?? null,
+    ...(rejection ?? { reason: null }),
     createdAt: shop.updatedAt,
   });
 }
@@ -262,8 +263,21 @@ for (const action of ['approve', 'reject'] as const) {
             updatedByUserId: sub,
             updatedAt: new Date().toISOString(),
           };
+          const rejection =
+            action === 'reject'
+              ? {
+                  reason,
+                  ...(await cancelOrdersForShopRejection(
+                    tx,
+                    actor,
+                    id,
+                    reason,
+                    updated.updatedAt,
+                  )),
+                }
+              : undefined;
           tx.set(shops(tenantId).doc(id), storedShop(updated));
-          recordEvent(tx, updated, approvalStatus, reason);
+          recordEvent(tx, updated, approvalStatus, rejection);
           notifyUser(tx, tenantId, current.registeredByUserId, {
             type: 'shop_approval',
             relatedEntityId: id,

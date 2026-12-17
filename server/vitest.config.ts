@@ -33,6 +33,7 @@ const databaseCoverage: Reporter = {
       'identity-erasure.test.ts',
       'tenant-erasure.test.ts',
       'order-concurrency.test.ts',
+      'shop-rejection.test.ts',
     ]);
     for (const file of modules) {
       const name = basename(file.moduleId);
