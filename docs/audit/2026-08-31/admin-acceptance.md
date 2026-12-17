@@ -2,7 +2,7 @@
 
 17 December 2026 · [Acceptance criteria](./admin-first-backlog.md#adm-14--admin-milestone-acceptance-and-release-gate) · [Run results](./implementation-status.md)
 
-**Local acceptance passed. CI pending.** Begin [SAL-01](./admin-first-backlog.md#sal-01--enforce-tenant-wide-shop-access-and-visitorder-provenance) only after Client, Server and Shared CI pass for ADM-14. The Admin gate is separate from release approval.
+**Admin acceptance passed.** Client, Server and Shared passed [CI at `80b060c`](https://github.com/Kargnin/sales-app/actions/runs/49990594125), including both required Chromium journeys. This clears the gate for [SAL-01](./admin-first-backlog.md#sal-01--enforce-tenant-wide-shop-access-and-visitorder-provenance). Release approval still requires the [remaining checks](#remaining-checks).
 
 ## Final local results
 

@@ -29,6 +29,7 @@ const grants = {
   'products:restore': admin,
   'shops:read': both,
   'shops:read-all': admin,
+  'shops:read-submissions': salesman,
   'shops:register': both,
   'shops:edit': admin,
   'shops:correct': salesman,

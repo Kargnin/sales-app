@@ -2,10 +2,19 @@
 
 ## Current status — 17 December 2026
 
-**ADM-14 passed local checks. The Admin gate awaits CI.** Begin [SAL-01](./admin-first-backlog.md#sal-01--enforce-tenant-wide-shop-access-and-visitorder-provenance) only after Client, Server and Shared CI pass for ADM-14.
+**SAL-01 passed local checks and awaits CI.** The next task is [SAL-02, the guarded Salesman shell](./admin-first-backlog.md#sal-02--build-the-guarded-online-salesman-shell).
+
+### SAL-01 — Salesman access and provenance
+
+- **Shops.** Follow the [API demo](../../../server/README.md#salesman-access-demo) for Available Shops and My Submissions. Only the registrant sees the current rejection reason through My Submissions. Admin review keeps the historical reasons.
+- **Visits and Orders.** A colleague can visit an approved Shop and place an Order. In-person field Orders complete that Salesman's matching Visit. Phone Orders and manually entered Admin Orders stand alone. Registrant, visitor and Creator remain separate after deactivation.
+- **Refunds.** The Due, Partially Refunded and Refunded filters find paid Cancelled Orders across Creators in the same Tenant, including after Shop archival. Ordinary Salesman Order history remains personal. Refund access grants no signing, sharing or Admin controls.
+- **Verification.** Independent engineering review, workspace typecheck, server build and compiled startup and shutdown passed. All 851 tests in 83 suites passed locally, including 445 Server, 112 Shared and 292 Client tests and both [Chromium journeys](./admin-acceptance.md#final-local-results). The required [emulator tests](../../../server/src/__tests__/salesman-access.test.ts) verify cross-Tenant denial, Refund access across Creators and the effects of deactivation and archival.
+- **Remaining checks.** SAL-01 changes the API and shared contracts only. Salesman device checks remain at SAL-09. The queries reuse the [existing indexes](../../../firestore.indexes.json). Verify hosted rules, indexes and provider sessions at REL-01.
 
 ### ADM-14 — Admin acceptance
 
+- Client, Server and Shared passed [CI at `80b060c`](https://github.com/Kargnin/sales-app/actions/runs/49990594125), including both required Chromium journeys.
 - **Verification.** Independent engineering review and all 847 local tests in 82 suites passed without skips. The [acceptance matrix](./admin-acceptance.md) records 442 Server tests, 111 Shared tests, 292 Client tests and two Chromium journeys. Both journeys passed again with an isolated home directory and the CI install procedure.
 - **Browser coverage.** The [browser runner](../../../server/README.md#admin-browser-acceptance) exercises the exported Expo app against Express, Better Auth and Firebase emulators. The Google journey covered a phone Order through correction and refund. The Apple journey covered invitation, approvals, Visit review, deactivation and expiry. Both used controlled provider exchanges and disposable records.
 - **Visit evidence.** On a release build running on an Android emulator, process memory growth over 36 previews fell from 240.92 MiB to 16.23 MiB. The [separate privacy retest](./admin-responsive-verification.md#visit-photo-access-and-cleanup) used fresh random image keys, verified cancellation and HTTP 401 and 403 handling, and measured 1.96 MiB growth over 12 opens.

@@ -29,7 +29,11 @@ it('rolls the audit event and queued notice back with a failed Shop mutation', a
       eventType: 'approved',
     });
     const ref = shops(admin.tenantId).doc(shop.id);
-    tx.create(ref, { ...shop, nameKey: shop.name.toLowerCase() });
+    tx.create(ref, {
+      ...shop,
+      nameKey: shop.name.toLowerCase(),
+      rejectionReason: null,
+    });
   });
   await expect(failed).rejects.toMatchObject({
     code: GrpcStatus.ALREADY_EXISTS,

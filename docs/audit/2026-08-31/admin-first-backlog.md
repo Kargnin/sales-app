@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-13 passed CI. ADM-14 passed local checks and awaits CI. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-14 passed CI. The [Admin gate](./admin-acceptance.md) cleared the way for the Salesman milestone. Checked items describe evidence for that task only.
 
 ## Working rules
 
@@ -599,7 +599,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `FND-02`–`FND-08`; `ADM-00`–`ADM-13`
 
-**Status:** Independent review and all 847 tests in 82 suites passed locally. The [Admin acceptance matrix](./admin-acceptance.md) records the Chromium journeys and remaining release checks. The Admin gate awaits Client, Server and Shared CI.
+**Status:** Independent review and all 847 tests in 82 suites passed locally. The [Admin acceptance matrix](./admin-acceptance.md) records the Chromium journeys and remaining release checks. Client, Server and Shared passed [CI at `80b060c`](https://github.com/Kargnin/sales-app/actions/runs/49990594125).
 
 - [x] Run the full shared, server and client suites with a fresh Firestore emulator. Require the integration and rules tests to run.
 - [x] Add end-to-end paths for Google and Apple sign-in, signup and provider recovery, Shop create/edit/approve/reject/archive, Product CRUD, Order create/transition/payment/refund/pre-Refund correction, Salesman invite/deactivate, Visit review, Notifications, and logout/session expiry.
@@ -613,7 +613,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 - [x] Confirm there is a single Firestore data path and no prototype import, secondary database or compatibility dependency.
 - [x] Remove or feature-flag every incomplete production entry point.
 - [x] Update the current status and identify the dated audit snapshots as historical. Keep the active backlog for the remaining milestones.
-- [ ] Verify all three CI jobs, including both required Chromium journeys, before starting SAL-01.
+- [x] Verify all three CI jobs, including both required Chromium journeys, before starting SAL-01.
 
 **Demo.** Follow the [browser instructions](../../../server/README.md#admin-browser-acceptance). Review the Google Order and Refund journey, then the Apple invitation, Shop and Visit review journey. Check the [native photo retest](./admin-responsive-verification.md#visit-photo-memory) separately. Live providers, real devices and production services remain release checks.
 
@@ -629,13 +629,17 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `FND-01`, `FND-04`, `ADM-06`, completed `ADM-14` Admin gate
 
-- [ ] Expose every approved, non-archived Shop in the Tenant as an Available Shop to every active Salesman.
-- [ ] Preserve the registering User as provenance only and expose that Salesman's pending/rejected registrations separately as My Submissions.
-- [ ] Preserve factual Order Creator independently from Shop registration, intake method, and optional Visit; never treat an Admin Creator as a Salesman.
-- [ ] Enforce tenant plus Shop approval/archive policy—not creator ownership—in Visit and Order data access.
-- [ ] Permit any active Salesman to find the same-Tenant Cancelled Order needed for an in-person Refund without treating Order Creator, Payment recorder, Shop registrant, or prior visitor as ownership; keep all cross-Tenant access denied.
-- [ ] Link Orders to Visits where required and define standalone Order exceptions.
-- [ ] Add cross-tenant, pending/rejected/archived, creator-versus-visitor, and historical-actor tests.
+**Status.** Independent engineering review and [local checks](./implementation-status.md#sal-01--salesman-access-and-provenance) passed. CI is pending.
+
+- [x] Expose every approved, non-archived Shop in the Tenant as an Available Shop to every active Salesman.
+- [x] Preserve the registering User as provenance only and expose that Salesman's pending/rejected registrations separately as My Submissions.
+- [x] Preserve factual Order Creator independently from Shop registration, intake method, and optional Visit; never treat an Admin Creator as a Salesman.
+- [x] Enforce tenant plus Shop approval/archive policy—not creator ownership—in Visit and Order data access.
+- [x] Permit any active Salesman to find the same-Tenant Cancelled Order needed for an in-person Refund without treating Order Creator, Payment recorder, Shop registrant, or prior visitor as ownership; keep all cross-Tenant access denied.
+- [x] Link Orders to Visits where required and define standalone Order exceptions.
+- [x] Add cross-tenant, pending/rejected/archived, creator-versus-visitor, and historical-actor tests.
+
+**Demo.** Run the [Salesman access demo](../../../server/README.md#salesman-access-demo) with disposable accounts in the local emulators. Check separate Shop lists, a colleague completing their own Visit with an Order, direct phone Orders and a Refund recorded by a third Salesman.
 
 **Acceptance:** all active Salesmen can service the same Available Shops without gaining cross-Tenant or non-approved access; Shop Registration provenance never becomes an authorization rule; Visits and Orders retain their actual actor.
 

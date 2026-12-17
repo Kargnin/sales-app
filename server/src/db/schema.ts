@@ -48,7 +48,10 @@ export interface Membership {
 }
 
 export type Product = ProductData & { nameKey: string };
-export type StoredShop = Shop & { nameKey: string };
+export type StoredShop = Shop & {
+  nameKey: string;
+  rejectionReason: string | null;
+};
 export type {
   Shop,
   ShopReferenceLocationRevision as Revision,

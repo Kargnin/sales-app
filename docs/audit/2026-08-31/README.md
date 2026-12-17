@@ -1,6 +1,6 @@
 # Sales App implementation audit
 
-Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). ADM-13 passed CI. The [Admin acceptance matrix](./admin-acceptance.md) records the ADM-14 local results, browser journeys and remaining checks. See [Android and browser measurements](./admin-responsive-verification.md) for the Visit photo retest. The September validation results below are historical. They do not establish readiness for the current stack.
+Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). The [Admin gate](./admin-acceptance.md) passed [CI at `80b060c`](https://github.com/Kargnin/sales-app/actions/runs/49990594125). The [Salesman access demo](../../../server/README.md#salesman-access-demo) covers Shop visibility, Visit and Order provenance and Refund access. See [Android and browser measurements](./admin-responsive-verification.md) for the Visit photo retest. The September validation results below are historical. They do not establish readiness for the current stack.
 
 ## Reports
 

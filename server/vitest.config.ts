@@ -21,6 +21,7 @@ const databaseCoverage: Reporter = {
     const missing = new Set([
       'auth.test.ts',
       'authorization.test.ts',
+      'salesman-access.test.ts',
       'bounded-lists.test.ts',
       'dashboard.test.ts',
       'firebase-exchange.test.ts',

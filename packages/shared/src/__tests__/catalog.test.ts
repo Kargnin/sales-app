@@ -4,7 +4,9 @@ import {
   productTransitionSchemas,
   referenceLocationSchema,
   shopHistoryEntrySchema,
+  shopSchema,
   shopReferenceLocationRevisionSchema,
+  shopSubmissionSchema,
   shopTransitionSchemas,
   updateProductCommandSchema,
   updateShopCommandSchema,
@@ -139,6 +141,55 @@ describe('Catalog wire contracts', () => {
       expect(
         updateShopCommandSchema.safeParse({ ...input, ...fields }).success,
       ).toBe(false);
+  });
+
+  it('exposes a current reason only on a rejected submission and keeps the audit history separate', () => {
+    const rejected = {
+      id,
+      tenantId: id,
+      version: 2,
+      createdAt: capturedAt,
+      updatedAt: capturedAt,
+      updatedByUserId: id,
+      registeredByUserId: id,
+      archivedAt: null,
+      archivedByUserId: null,
+      name: 'Market',
+      primaryPhone: '+919876543210',
+      addressLine: null,
+      approvalStatus: 'rejected',
+      rejectionReason: 'Correct the phone number',
+      currentReferenceLocationRevisionId: id,
+      referenceLocation: {
+        id,
+        tenantId: id,
+        shopId: id,
+        proposedByUserId: id,
+        revisionNumber: 1,
+        source: 'manual',
+        latitude: 19,
+        longitude: 73,
+        serverReceivedAt: capturedAt,
+        confirmationStatus: 'pending',
+        confirmedAt: null,
+        confirmedByUserId: null,
+        trustStatus: 'untrusted',
+        trustPolicyVersion: 1,
+      },
+    };
+    expect(shopSubmissionSchema.parse(rejected)).toEqual(rejected);
+    expect(shopSchema.safeParse(rejected).success).toBe(false);
+    for (const fields of [
+      { rejectionReason: null },
+      { approvalStatus: 'pending_approval' },
+      { approvalStatus: 'approved' },
+      { archivedAt: capturedAt, archivedByUserId: id },
+      { history: [] },
+    ]) {
+      expect(
+        shopSubmissionSchema.safeParse({ ...rejected, ...fields }).success,
+      ).toBe(false);
+    }
   });
 
   it('reserves reasons and cancellation counts for rejection history', () => {

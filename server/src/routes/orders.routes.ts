@@ -3,6 +3,7 @@ import { CommandError } from '../db/errors.js';
 import { entityId, shops } from '../db/schema.js';
 import {
   hasPermission,
+  canReadOrder,
   canReadShop,
   orderTransitionSchemas,
   orderTransitionActionSchema,
@@ -80,7 +81,13 @@ async function listOrders(req: Request, res: Response) {
   const { tenantId, role, sub } = req.user!;
   const filters = parseQuery(orderQuerySchema, req);
   let query = inDateRange(orders(tenantId), 'createdAt', filters);
-  if (!hasPermission(role, 'orders:read-all'))
+  // Only these server-derived status keys identify Cancelled Orders with
+  // money collected. Ordinary history stays scoped to the Creator.
+  const refundFilter =
+    filters.status === 'due' ||
+    filters.status === 'partially_refunded' ||
+    filters.status === 'refunded';
+  if (!hasPermission(role, 'orders:read-all') && !refundFilter)
     query = query.where('createdByUserId', '==', sub);
   if (req.params.shopId !== undefined) {
     if (filters.shopId && filters.shopId !== req.params.shopId)
@@ -90,7 +97,14 @@ async function listOrders(req: Request, res: Response) {
   if (filters.shopId) {
     const id = filters.shopId;
     const resource = (await shops(tenantId).doc(id).get()).data();
-    if (!resource || !canReadShop(req.user!, resource))
+    // An archived outlet still has Order history and may need a Refund.
+    // Filtering those snapshots grants no access to the Shop itself.
+    if (
+      resource?.tenantId !== tenantId ||
+      resource.id !== id ||
+      (!canReadShop(req.user!, resource) &&
+        resource.approvalStatus !== 'approved')
+    )
       throw new CommandError(404, 'Shop not found');
     query = query.where('shopId', '==', id);
   }
@@ -110,7 +124,11 @@ async function listOrders(req: Request, res: Response) {
               ['createdAt', 'desc'],
             ]
           : [['createdAt', 'desc']],
-        orderListItem,
+        (order) => {
+          if (!canReadOrder(req.user!, order))
+            throw new CommandError(403, 'Cannot read this Order');
+          return orderListItem(order);
+        },
       ),
     ),
   );

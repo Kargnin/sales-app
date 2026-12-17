@@ -53,13 +53,20 @@ describe('Shop registration, review and Visit Sessions', () => {
     });
     for (const actor of [admin, salesman]) {
       const list = await request(app)
-        .get('/api/shops')
+        .get(actor === admin ? '/api/shops' : '/api/shops/submissions')
         .set('Cookie', actor.cookie)
         .expect(200);
       expect(list.body.shops).toContainEqual(
         expect.objectContaining({ id: created.id }),
       );
     }
+    const available = await request(app)
+      .get('/api/shops')
+      .set('Cookie', salesman.cookie)
+      .expect(200);
+    expect(available.body.shops).not.toContainEqual(
+      expect.objectContaining({ id: created.id }),
+    );
     await request(app)
       .get('/api/shops/' + created.id)
       .set('Cookie', teammate.cookie)

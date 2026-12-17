@@ -107,8 +107,15 @@ describe('Scoped list boundaries', () => {
       approvalStatus: 'pending_approval',
       includeArchived: 'true',
     };
+    await read(salesman, 'shops', filter).expect(403);
     const list = async (actor: Actor) =>
-      (await read(actor, 'shops', filter).expect(200)).body.shops;
+      (
+        await read(
+          actor,
+          actor === admin ? 'shops' : 'shops/submissions',
+          filter,
+        ).expect(200)
+      ).body.shops;
     expect(ids(await list(salesman))).toEqual([shop.id]);
     await shops(admin.tenantId).doc(shop.id).update({
       archivedAt: new Date().toISOString(),

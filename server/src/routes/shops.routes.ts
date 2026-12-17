@@ -1,6 +1,5 @@
 import { memberNames } from '../services/membership.service.js';
-import { Router } from 'express';
-import { Filter } from 'firebase-admin/firestore';
+import { Router, type Request, type Response } from 'express';
 import {
   createShopCommandSchema,
   hasPermission,
@@ -8,10 +7,13 @@ import {
   shopQuerySchema,
   shopListSchema,
   shopReviewSchema,
+  shopSubmissionListSchema,
+  shopSubmissionSchema,
   shopTransitionSchemas,
   updateShopCommandSchema,
   type ShopTransitionAction,
 } from '@sales-app/shared';
+import { CommandError } from '../db/errors.js';
 import { entityId, shops, tenantRef } from '../db/schema.js';
 import {
   authenticate,
@@ -22,7 +24,7 @@ import {
 import {
   changeShop,
   createShop,
-  shopData,
+  ownSubmission,
   visibleShop,
 } from '../services/shop.service.js';
 import { readList, searchPrefix } from './paging.js';
@@ -30,38 +32,54 @@ import { readList, searchPrefix } from './paging.js';
 const router = Router();
 router.use(authenticate);
 
-router.get('/', authorize('shops:read'), async (req, res) => {
-  const { role, sub, tenantId } = req.user!;
-  const filters = parseQuery(shopQuerySchema, req);
+async function listShops(req: Request, res: Response, submissions: boolean) {
+  const actor = req.user!;
+  const { role, sub, tenantId } = actor;
+  // Bind the cursor to the endpoint as well as the User and query.
+  const filters = { ...parseQuery(shopQuerySchema, req), submissions };
   let query = searchPrefix(shops(tenantId), 'nameKey', filters.search);
   const readAll = hasPermission(role, 'shops:read-all');
   if (!readAll || filters.includeArchived !== 'true')
     query = query.where('archivedAt', '==', null);
-  if (filters.approvalStatus) {
-    query = query.where('approvalStatus', '==', filters.approvalStatus);
-    if (!readAll && filters.approvalStatus !== 'approved')
-      query = query.where('registeredByUserId', '==', sub);
+  if (submissions) {
+    query = query.where('registeredByUserId', '==', sub);
   } else if (!readAll) {
-    query = query.where(
-      Filter.or(
-        Filter.where('approvalStatus', '==', 'approved'),
-        Filter.where('registeredByUserId', '==', sub),
-      ),
-    );
+    if (filters.approvalStatus && filters.approvalStatus !== 'approved')
+      throw new CommandError(403, 'Use My Submissions for unapproved Shops');
+    filters.approvalStatus = 'approved';
   }
-  res.json(
-    shopListSchema.parse(
-      await readList(
-        query,
-        filters,
-        req.user!,
-        'shops',
-        [['nameKey', filters.sort === 'name_desc' ? 'desc' : 'asc']],
-        shopData,
-      ),
-    ),
+  if (filters.approvalStatus)
+    query = query.where('approvalStatus', '==', filters.approvalStatus);
+  const page = await readList(
+    query,
+    filters,
+    actor,
+    'shops',
+    [['nameKey', filters.sort === 'name_desc' ? 'desc' : 'asc']],
+    (shop) =>
+      submissions ? ownSubmission(shop, actor) : visibleShop(shop, actor),
   );
-});
+  const schema = submissions ? shopSubmissionListSchema : shopListSchema;
+  res.json(schema.parse(page));
+}
+
+router.get('/', authorize('shops:read'), (req, res) =>
+  listShops(req, res, false),
+);
+
+router.get('/submissions', authorize('shops:read-submissions'), (req, res) =>
+  listShops(req, res, true),
+);
+
+router.get(
+  '/submissions/:id',
+  authorize('shops:read-submissions'),
+  async (req, res) => {
+    const actor = req.user!;
+    const doc = await shops(actor.tenantId).doc(entityId(req.params.id)).get();
+    res.json(shopSubmissionSchema.parse(ownSubmission(doc.data(), actor)));
+  },
+);
 
 router.get('/:id', authorize('shops:read'), async (req, res) => {
   const actor = req.user!;

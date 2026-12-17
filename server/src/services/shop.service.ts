@@ -30,12 +30,25 @@ import {
   type ShopEvent,
 } from './shop-events.js';
 
-function storedShop(shop: Shop): StoredShop {
-  return { ...shop, nameKey: shop.name.toLowerCase() };
+function storedShop(shop: Shop, rejectionReason: string | null): StoredShop {
+  return { ...shop, nameKey: shop.name.toLowerCase(), rejectionReason };
 }
 
-export function shopData({ nameKey, ...data }: StoredShop) {
+function shopData({ nameKey, rejectionReason, ...data }: StoredShop) {
   return data;
+}
+
+export function ownSubmission(
+  shop: StoredShop | undefined,
+  actor: AuthPayload,
+) {
+  if (
+    !shop ||
+    shop.registeredByUserId !== actor.sub ||
+    !canReadShop(actor, shop)
+  )
+    throw new CommandError(404, 'Shop not found');
+  return { ...shopData(shop), rejectionReason: shop.rejectionReason };
 }
 
 export function visibleShop(shop: StoredShop | undefined, actor: AuthPayload) {
@@ -119,7 +132,7 @@ export async function createShop(actor: AuthPayload, input: CreateShopCommand) {
         archivedByUserId: null,
         version: 1,
       });
-      tx.create(shops(tenantId).doc(id), storedShop(created));
+      tx.create(shops(tenantId).doc(id), storedShop(created, null));
       recordShopEvent(tx, created, tenant.adminId, {
         eventType: approvalStatus,
       });
@@ -152,7 +165,8 @@ export async function changeShop(
     'shops.' + action,
     { ...input, shopId: id },
     async (tx, tenant) => {
-      const current = visibleShop((await tx.get(ref)).data(), actor);
+      const snapshot = await tx.get(ref);
+      const current = visibleShop(snapshot.data(), actor);
       if (current.version !== input.expectedVersion)
         throw new CommandError(409, 'Shop has changed', current);
       if (current.archivedAt && action !== 'restore')
@@ -272,7 +286,15 @@ export async function changeShop(
           break;
       }
       const result = shopSchema.parse(updated);
-      tx.set(ref, storedShop(result));
+      // Preserve the reason through edits and archival, but never carry it
+      // into the next review. The full rejection event remains immutable.
+      const rejectionReason =
+        event.eventType === 'rejected'
+          ? event.reason
+          : result.approvalStatus === 'rejected'
+            ? snapshot.get('rejectionReason')
+            : null;
+      tx.set(ref, storedShop(result, rejectionReason));
       recordShopEvent(tx, result, tenant.adminId, event);
       return result;
     },

@@ -56,6 +56,8 @@ This is the durable record of decisions made while reviewing the implementation 
 
 **Consequence:** The Salesman experience uses **Available Shops** for all approved, non-archived tenant Shops and **My Submissions** for Shops that User registered. `createdByUserId` never grants exclusive access. Historical Visits and Orders retain their actual Salesman actor. Preventing simultaneous work, if required, is a separate Visit concurrency rule and not a Shop relationship.
 
+**Clarified 17 December 2026.** My Submissions includes the Salesman's non-archived registrations even after approval. Show only the current rejection reason. Correcting a rejected Shop preserves that reason until resubmission. Earlier reasons remain in Admin review.
+
 **Recorded in:** `CONTEXT.md`, `FND-01`, Salesman Shop/Visit tasks, and the authorization review.
 
 ### DEC-005 — Failed Visit verification is retained for Admin review
@@ -414,7 +416,9 @@ Payment Correction is Admin-only and reason-required; Salesmen cannot correct Pa
 
 **Consequence:** Put Refund entry and history on the existing Order detail and Refund Status filters on the normal Order lists; do not create a separate Refund screen, queue, approval state, signature/photo requirement, Visit requirement, or role-specific ledger model. The simple control defaults to the current refundable balance, permits a smaller positive partial amount, and can offer “Refund in Full.” Authorization requires only an active same-Tenant Admin/Salesman plus an eligible Cancelled Order. `DEC-030` defines the minimal Retailer-facing projection.
 
-> **Existing implementation gap:** Refund persistence, commands, projections, filters, and UI do not exist. Current Salesman Order reads self-scope to the signed-in Creator, so they cannot yet support a different Salesman returning money on a same-Tenant Order. The server's Admin-only Payment routes also do not implement the already accepted shared field-entry role model.
+> **August audit finding.** The prototype had no Refund workflow. Its Order lists were restricted to the Salesman Creator and its Payment routes were Admin-only.
+
+**Clarified 17 December 2026.** Salesmen can search across Creators using the Due, Partially Refunded and Refunded filters. Each selects Cancelled Orders with positive effective collections in the same Tenant. Other filters and unfiltered Salesman history retain Creator scope. Archiving a Shop preserves its Order snapshots and Refund access. Sharing and signing still require the Admin or Creator.
 
 **Recorded in:** `CONTEXT.md`, `PRODUCT.md`, `FND-01`, `FND-03`–`FND-04`, `ADM-06`–`ADM-08`, `SAL-01`, `SAL-06`–`SAL-07`, implementation status, route traceability, documentation staleness, and risk `PAY-02`.
 

@@ -150,23 +150,25 @@ export type ShopReferenceLocationRevision = z.infer<
   typeof shopReferenceLocationRevisionSchema
 >;
 
-export const shopSchema = catalogEntrySchema
-  .extend({
-    name: createShopSchema.shape.name,
-    primaryPhone: createShopSchema.shape.primaryPhone,
-    addressLine: addressLineSchema.min(1).nullable(),
-    registeredByUserId: entityIdSchema,
-    approvalStatus: z.nativeEnum(ShopStatus),
-    currentReferenceLocationRevisionId: entityIdSchema,
-    referenceLocation: shopReferenceLocationRevisionSchema,
-  })
-  .refine(
-    ({ id, tenantId, currentReferenceLocationRevisionId, referenceLocation }) =>
-      referenceLocation.id === currentReferenceLocationRevisionId &&
-      referenceLocation.shopId === id &&
-      referenceLocation.tenantId === tenantId,
-    'Reference location does not match this Shop revision',
+const shopFields = catalogEntrySchema.extend({
+  name: createShopSchema.shape.name,
+  primaryPhone: createShopSchema.shape.primaryPhone,
+  addressLine: addressLineSchema.min(1).nullable(),
+  registeredByUserId: entityIdSchema,
+  approvalStatus: z.nativeEnum(ShopStatus),
+  currentReferenceLocationRevisionId: entityIdSchema,
+  referenceLocation: shopReferenceLocationRevisionSchema,
+});
+function matchesRevision(shop: z.infer<typeof shopFields>) {
+  const revision = shop.referenceLocation;
+  return (
+    revision.id === shop.currentReferenceLocationRevisionId &&
+    revision.shopId === shop.id &&
+    revision.tenantId === shop.tenantId
   );
+}
+const revisionMismatch = 'Reference location does not match this Shop revision';
+export const shopSchema = shopFields.refine(matchesRevision, revisionMismatch);
 export type Shop = z.infer<typeof shopSchema>;
 
 export const shopQuerySchema = listQuery({
@@ -192,6 +194,25 @@ const historyEntry = z
   })
   .strict();
 const rejectionReason = shopTransitionSchemas.reject.shape.reason;
+// Only the registering Salesman sees this projection. Prior reasons stay
+// in the Admin's audit history after the Shop returns to pending approval.
+export const shopSubmissionSchema = shopFields
+  .extend({
+    archivedAt: z.null(),
+    archivedByUserId: z.null(),
+    rejectionReason: rejectionReason.nullable(),
+  })
+  .refine(matchesRevision, revisionMismatch)
+  .refine(
+    (shop) =>
+      (shop.approvalStatus === 'rejected') === (shop.rejectionReason !== null),
+    'Only a rejected submission has a current rejection reason',
+  );
+export type ShopSubmission = z.infer<typeof shopSubmissionSchema>;
+export const shopSubmissionListSchema = shopListSchema.extend({
+  shops: z.array(shopSubmissionSchema),
+});
+
 export const shopHistoryEntrySchema = z.discriminatedUnion('eventType', [
   historyEntry.extend({
     eventType: z.enum([
