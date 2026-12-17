@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
-    "build": "tsc --noEmit && esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --packages=external --alias:@sales-app/shared=../packages/shared/src/index.ts --sourcemap --outdir=dist",
+    "build": "tsc --noEmit && esbuild src/index.ts src/replay-retention.ts --bundle --platform=node --target=node22 --format=esm --packages=external --alias:@sales-app/shared=../packages/shared/src/index.ts --sourcemap --outdir=dist",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:emulator",
     "test:storage": "tsx src/__tests__/helpers/testStorage.ts",

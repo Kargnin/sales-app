@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { app } from './helpers/http.js';
 import { config } from '../config.js';
 import { db, firebaseApp } from '../db/connection.js';
+import { eraseMember } from '../services/identity-erasure.service.js';
 import {
   createProduct,
   registerAdmin,
@@ -126,6 +127,81 @@ describe('Firestore Security Rules', () => {
     expect(
       (await read((await invalidGrant(admin.id, {})).headers)).status,
     ).toBe(403);
+  });
+
+  it('denies both roles access to retention controls, receipts and private records', async () => {
+    const salesman = await registerSalesman(admin);
+    const seller = await grant(salesman);
+    for (const target of [
+      'sealedRecords/' + 'a'.repeat(64),
+      'retentionControl/restore',
+      'retentionJobs/member_' + admin.tenantId + '_' + salesman.id,
+      'retentionReceipts/member_' + admin.tenantId + '_' + salesman.id,
+      tenant + '/formerMembers/' + salesman.id,
+    ]) {
+      for (const headers of [access.headers, seller.headers]) {
+        expect((await fetch(docs + '/' + target, { headers })).status).toBe(
+          403,
+        );
+        const write = await fetch(docs + '/' + target, {
+          method: 'PATCH',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fields: { legalHold: { booleanValue: false } },
+          }),
+        });
+        expect(write.status).toBe(403);
+      }
+    }
+  });
+
+  it('immediately denies the live Firebase grant then removes only the offboarded UID', async () => {
+    const salesman = await registerSalesman(admin);
+    const seller = await grant(salesman);
+    const firebase = getAuth(firebaseApp);
+    expect((await read(seller.headers)).status).toBe(200);
+    await request(app)
+      .post('/api/users/' + salesman.id + '/offboard')
+      .set('Cookie', admin.cookie)
+      .send({ submissionId: randomUUID(), confirm: true })
+      .expect(200);
+    expect((await read(seller.headers)).status).toBe(403);
+    expect((await firebase.getUser(salesman.id)).uid).toBe(salesman.id);
+    expect(
+      await eraseMember(
+        admin.tenantId,
+        salesman.id,
+        new Date().toISOString(),
+        false,
+      ),
+    ).toBe(true);
+    await expect(firebase.getUser(salesman.id)).rejects.toMatchObject({
+      code: 'auth/user-not-found',
+    });
+    expect((await read(seller.headers)).status).toBe(403);
+    expect((await read()).status).toBe(200);
+    expect((await firebase.getUser(admin.id)).uid).toBe(admin.id);
+  });
+
+  it('does not restore either role’s old Firebase access after cancelling closure', async () => {
+    const salesman = await registerSalesman(admin);
+    const seller = await grant(salesman);
+    const { body } = await request(app)
+      .post('/api/tenant/closure')
+      .set('Cookie', admin.cookie)
+      .send({ submissionId: randomUUID(), confirm: true })
+      .expect(200);
+    for (const { headers } of [access, seller])
+      expect((await read(headers)).status).toBe(403);
+    const cookie = await signIn(admin.email);
+    await request(app)
+      .post('/api/tenant/closure/cancel')
+      .set('Cookie', cookie)
+      .send({ submissionId: randomUUID(), closureId: body.closureId })
+      .expect(200);
+    for (const { headers } of [access, seller])
+      expect((await read(headers)).status).toBe(403);
+    expect((await read((await grant(admin, cookie)).headers)).status).toBe(200);
   });
 
   it('denies another Tenant, mismatched claims and a session belonging to someone else', async () => {

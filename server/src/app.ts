@@ -16,6 +16,7 @@ import { requestId } from './middleware/requestId.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import authRouter from './routes/auth.routes.js';
 import usersRouter from './routes/users.routes.js';
+import tenantRouter from './routes/tenant.routes.js';
 import shopsRouter from './routes/shops.routes.js';
 import visitsRouter from './routes/visits.routes.js';
 import ordersRouter from './routes/orders.routes.js';
@@ -86,6 +87,7 @@ app.post(
 );
 app.use('/auth', authRouter);
 app.use('/api/users', usersRouter);
+app.use('/api/tenant', tenantRouter);
 app.use('/api/shops', shopsRouter);
 app.use('/api/visits', visitsRouter);
 app.use('/api/orders', ordersRouter);

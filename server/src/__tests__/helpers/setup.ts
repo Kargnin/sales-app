@@ -1,7 +1,32 @@
-import { afterAll, vi } from 'vitest';
+import { afterAll, expect, vi } from 'vitest';
 import { closeDatabase } from '../../db/connection.js';
 import { CommandError } from '../../db/errors.js';
 import type { VisitPhotoStore } from '../../services/s3-visit-photos.js';
+
+// Retention runs global queries and restore deliberately replays every receipt.
+// Give each worker suite its own real emulator database. The Better Auth
+// adapter and every business service share this same SDK instance. Rules
+// and Auth tests continue to exercise the configured default database.
+vi.mock('../../db/connection.js', async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import('../../db/connection.js')>();
+  const suite = expect.getState().testPath?.split('/').pop()?.split('.')[0];
+  if (
+    !suite ||
+    !['retention-worker', 'identity-erasure', 'tenant-erasure'].includes(suite)
+  )
+    return original;
+  const { getFirestore } = await import('firebase-admin/firestore');
+  const db = getFirestore(original.firebaseApp, suite);
+  return {
+    ...original,
+    db,
+    async closeDatabase() {
+      await db.terminate();
+      await original.closeDatabase();
+    },
+  };
+});
 
 // The emulator suite cannot reach a real bucket. test:storage exercises the
 // production adapter separately against an isolated loopback container.

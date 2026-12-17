@@ -30,6 +30,7 @@ describe('Staff permissions', () => {
       'team:invite',
       'team:edit',
       'team:offboard',
+      'tenant:close',
       'shops:approve',
       'shops:reject',
       'shops:archive',

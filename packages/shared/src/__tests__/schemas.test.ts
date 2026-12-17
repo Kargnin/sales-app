@@ -19,7 +19,50 @@ import {
   updateShopCommandSchema,
   registerSalesmanSchema,
   updateProfileSchema,
+  offboardSalesmanSchema,
+  requestClosureSchema,
+  cancelClosureSchema,
+  apiErrorSchema,
 } from '../schemas/index';
+
+describe('Retention requests', () => {
+  const submissionId = '1f7cdf12-62ab-460b-bc82-c6fcda07af36';
+  const closureId = 'cabc0535-bfa9-49ba-8d12-e7b4f0ba2244';
+  it('requires explicit confirmation and excludes internal worker controls', () => {
+    for (const schema of [offboardSalesmanSchema, requestClosureSchema]) {
+      const input = { submissionId, confirm: true };
+      expect(schema.parse(input)).toEqual(input);
+      for (const extra of [
+        { confirm: false },
+        { tenantId: closureId },
+        { legalHold: false },
+        { eraseAfter: '2027-01-01T00:00:00Z' },
+        { storageKey: 'key' },
+      ])
+        expect(schema.safeParse({ ...input, ...extra }).success).toBe(false);
+      expect(schema.safeParse({ submissionId }).success).toBe(false);
+    }
+  });
+  it('binds cancellation to one closure without exposing the normal profile', () => {
+    expect(cancelClosureSchema.safeParse({ submissionId }).success).toBe(false);
+    expect(cancelClosureSchema.parse({ submissionId, closureId })).toEqual({
+      submissionId,
+      closureId,
+    });
+    const recovery = {
+      error: 'Closure pending',
+      code: 'TENANT_CLOSING',
+      closureId,
+      closureRequestedAt: '2027-01-01T00:00:00Z',
+      eraseAfter: '2027-01-31T00:00:00Z',
+    };
+    expect(apiErrorSchema.parse(recovery)).toEqual(recovery);
+    expect(
+      apiErrorSchema.safeParse({ ...recovery, email: 'private@demo.test' })
+        .success,
+    ).toBe(false);
+  });
+});
 
 describe('Verified membership inputs', () => {
   const signup = { businessName: 'Soap Co', username: 'owner' };

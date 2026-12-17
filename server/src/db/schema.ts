@@ -11,11 +11,12 @@ import {
   type Permission,
   type Product as ProductData,
   type Shop,
+  type TenantClosure,
 } from '@sales-app/shared';
 import { db } from './connection.js';
 import { CommandError } from './errors.js';
 
-export interface Tenant {
+export interface Tenant extends Partial<TenantClosure> {
   id: string;
   name: string;
   adminId: string;
@@ -38,9 +39,10 @@ export interface Membership {
   username: string;
   email: string;
   phone: string | null;
-  status: 'active' | 'inactive';
+  status: 'active' | 'inactive' | 'offboarding';
   tokenVersion: number;
   pendingActivation: boolean;
+  invitationId?: string;
   createdAt: string;
 }
 
@@ -77,8 +79,8 @@ const sessions = db.collection('sessions');
 
 // Deactivate membership and revoke the same sessions used by the Firebase
 // rules atomically. Call after all other transaction reads.
-export async function removeSessions(tx: Transaction, id: string) {
-  const owned = await tx.get(sessions.where('userId', '==', id));
+export async function removeSessions(tx: Transaction, ...ids: string[]) {
+  const owned = await tx.get(sessions.where('userId', 'in', ids));
   for (const session of owned.docs) tx.delete(session.ref);
 }
 

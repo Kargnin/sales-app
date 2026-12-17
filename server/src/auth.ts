@@ -6,7 +6,8 @@ import { deleteSessionCookie } from 'better-auth/cookies';
 import { firestoreAdapter } from 'better-auth-firestore';
 import { config } from './config.js';
 import { db } from './db/connection.js';
-import { reserveUserId } from './db/schema.js';
+import { membershipRef, reserveUserId, tenantRef } from './db/schema.js';
+import { recoverableClosure } from './services/identity-erasure.service.js';
 
 const webCallback = config.PUBLIC_APP_ORIGIN + '/auth/callback';
 const nativeCallback = 'bmstudiosales://auth/callback';
@@ -61,6 +62,21 @@ export const auth = betterAuth<BetterAuthOptions>({
     },
   },
   databaseHooks: {
+    session: {
+      create: {
+        async before(session) {
+          const member = (await membershipRef(session.userId).get()).data();
+          if (!member) return;
+          if (member.status === 'offboarding') return false;
+          const tenant = (await tenantRef(member.tenantId).get()).data();
+          if (
+            tenant?.status !== 'active' &&
+            !recoverableClosure(session.userId, member, tenant)
+          )
+            return false;
+        },
+      },
+    },
     user: {
       create: {
         async before(user) {

@@ -88,8 +88,21 @@ export const membershipRequiredSchema = requestErrorSchema.extend({
   code: z.literal('MEMBERSHIP_REQUIRED'),
   identityId: entityIdSchema,
 });
+export const tenantClosureSchema = z
+  .object({
+    closureId: entityIdSchema,
+    closureRequestedAt: isoDateSchema,
+    eraseAfter: isoDateSchema,
+  })
+  .strict();
+export type TenantClosure = z.infer<typeof tenantClosureSchema>;
+export const tenantClosingSchema = requestErrorSchema.extend({
+  ...tenantClosureSchema.shape,
+  code: z.literal('TENANT_CLOSING'),
+});
 export const apiErrorSchema = z.union([
   membershipRequiredSchema,
+  tenantClosingSchema,
   requestErrorSchema,
 ]);
 export type ApiError = z.infer<typeof apiErrorSchema>;

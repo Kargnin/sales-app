@@ -1,6 +1,6 @@
 # Sales App implementation audit
 
-Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). FND-06 passed. FND-07 passed the Android emulator check and awaits CI. The September validation results below are historical. They do not establish readiness for the current stack.
+Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). FND-07 passed. FND-08 passed independent local verification and awaits CI. The September validation results below are historical. They do not establish readiness for the current stack.
 
 ## Reports
 

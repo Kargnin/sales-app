@@ -2,7 +2,16 @@
 
 ## Current status — 17 December 2026
 
-**FND-06 passed. FND-07 awaits CI.** Complete the [FND-07 gate](./admin-first-backlog.md#fnd-07--standardize-bounded-collection-queries-and-idempotent-commands) before FND-08.
+**FND-07 passed. FND-08 awaits CI.** ADM-00 follows the [FND-08 gate](./admin-first-backlog.md#fnd-08--implement-governed-retention-offboarding-and-tenant-closure).
+
+### FND-08 — Retention, offboarding and Tenant closure
+
+- **Implementation.** The API revokes access immediately. Permanent offboarding preserves opaque actor references and active business history. The sole Admin can cancel closure before the 30-day deadline. A bounded server worker removes eligible data, protects holds and disputes, and seals records only for a documented obligation with a future end date. Visit evidence becomes eligible one calendar year after final resolution. ADM-09 and ADM-12 own Team and closure controls. ADM-10 owns the Admin review decision that starts the evidence clock.
+- **Regression fixes.** Restore replay now handles provider identities and invitations from snapshots predating membership. An expired obligation cannot release an independent hold or dispute. Blocked work waits for a deadline or an hourly recheck so other due jobs can proceed.
+- **Local QA.** All 549 tests passed in 53 suites without skips, including 316 Server tests in 27 suites, 87 Shared in 6 and 146 Client in 20. Client, Server and Shared CI remain pending. These checks use synthetic fixtures only. No hosted deletion, paid service or backup configuration is part of this verification.
+- **Compiled walkthrough.** In isolated emulators with a synthetic Google exchange, QA confirmed offboarding, rejection of stale sessions and links, Admin-only cancellation during grace, and replay of snapshots taken before membership or invitation acceptance. The compiled server refused an incomplete ledger and passed health and shutdown checks. The worker enforced the exact 30-day deadline, preserved an active hold after an obligation expired, deferred blocked work for an hour and woke it on release.
+- **Indexes.** The [index manifest](../../../firestore.indexes.json) adds three single-field collection group indexes on `tenantId` for `payments`, `corrections` and `refunds`. These have not been applied to hosted Firestore. Deploy and verify them before hosted erasure checks.
+- **Before release.** The [runbook](../../../server/README.md#retention-operations-and-restore) proposes seven days of point-in-time recovery and a 30-day maximum age for backups and restore copies. Receipt cleanup begins at 35 days in code. The hosted schedule has not been applied. Review clearing free-text Visit notes at evidence purge while retaining the review reason. REL-01 must confirm [legal categories, end dates and operator access](../../../server/retention-erasure.md), hosted provider and object cleanup, and an isolated restore with the current ledger and seals.
 
 ### FND-07 — Pagination, retries and read caching
 
@@ -13,7 +22,7 @@
 - **Compiled API.** After discarding the first responses for Product, Order and Payment creation, QA signed in again and retried each command with its original submission ID. Each produced one business effect. A cursor walk returned all 527 Products across 106 pages with no duplicates or omissions. This API test retained the IDs explicitly. The app does not persist attempts across sign-in.
 - **Android emulator.** The Pixel 7 API 34 test discarded the successful Product creation response. The form retained the name and ₹99.50 price. No automatic retry occurred. Explicit retry reused the submission ID and opened the original Product. Firestore held one Product, one active projection and one receipt.
 - **Catalog refresh.** A failed refresh collapsed cached Product cards under the error message. The corrected cards size to their contents. On Android, all ten first-page cards and four second-page cards stayed readable after a failed refresh. Retry restored the list, and Next and Previous remained reachable.
-- **Pending.** Verify Client, Server and Shared CI before FND-08. Physical Android acceptance remains at SAL-09.
+- **CI.** Client, Server and Shared passed [CI at `1c09daf`](https://github.com/Kargnin/sales-app/actions/runs/49937532656). Physical Android acceptance remains at SAL-09.
 
 ### FND-06 — Private Visit photos
 

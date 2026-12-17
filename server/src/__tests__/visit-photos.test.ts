@@ -17,7 +17,7 @@ import { tenantRef } from '../db/schema.js';
 import * as photoStore from '../services/visit-photo-store.js';
 import {
   cleanupVisitPhotoUploads,
-  purgeVisitPhoto,
+  purgeVisitEvidence,
   visitEvidencePurgeAfter,
 } from '../services/visit-photo.service.js';
 
@@ -399,7 +399,13 @@ describe('Private Visit photos', () => {
     await draft.upload().expect(200);
     const { body: visit } = await draft.start().expect(201);
     const ref = visitRef(visit.id);
-    const purge = () => purgeVisitPhoto(admin.tenantId, visit.id);
+    const purge = () =>
+      purgeVisitEvidence(
+        admin.tenantId,
+        visit.id,
+        new Date().toISOString(),
+        false,
+      );
     const remove = vi.spyOn(visitPhotoStore, 'remove');
     const old = '2024-02-01T12:34:56.000Z';
     expect(visitEvidencePurgeAfter(old)).toBe('2025-02-01T12:34:56.000Z');

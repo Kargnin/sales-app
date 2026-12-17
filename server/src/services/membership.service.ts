@@ -32,14 +32,15 @@ import {
 } from '../db/schema.js';
 import { normalizeUsername } from '../utils/identity.js';
 
-const usernameRef = (name: string) =>
+export const usernameRef = (name: string) =>
   db.collection('usernames').doc(identityKey(name));
-const emailRef = (email: string) =>
+export const emailRef = (email: string) =>
   db.collection('emails').doc(identityKey(email));
 
 export function profile({
   tokenVersion,
   pendingActivation,
+  invitationId,
   ...safe
 }: Membership) {
   return safe;
@@ -68,6 +69,7 @@ function createMember(
   input: CreateEmployeeInput,
   role: Membership['role'],
   pendingActivation: boolean,
+  invitationId?: string,
 ) {
   const member: Membership = {
     id,
@@ -79,6 +81,7 @@ function createMember(
     status: 'active',
     tokenVersion: 0,
     pendingActivation,
+    ...(invitationId && { invitationId }),
     createdAt: new Date().toISOString(),
   };
   tx.create(emailRef(member.email), { userId: id });
@@ -118,7 +121,7 @@ export async function registerBusiness(
 }
 
 type StoredInvitation = Invitation & { tenantId: string; tokenHash: string };
-const invitations = db.collection(
+export const invitations = db.collection(
   'invitations',
 ) as CollectionReference<StoredInvitation>;
 const tokenHash = (token: string) =>
@@ -176,9 +179,17 @@ function allocateSeat(tx: Transaction, tenant: Tenant) {
   tx.update(tenantRef(tenant.id), { teamVersion: tenant.teamVersion + 1 });
 }
 
-async function tenantSalesman(tx: Transaction, actor: AuthPayload, id: string) {
+export async function tenantSalesman(
+  tx: Transaction,
+  actor: AuthPayload,
+  id: string,
+) {
   const current = (await tx.get(membershipRef(id))).data();
-  if (current?.tenantId !== actor.tenantId || current.id !== id)
+  if (
+    current?.tenantId !== actor.tenantId ||
+    current.id !== id ||
+    current.status === 'offboarding'
+  )
     throw new CommandError(404, 'Employee not found in this tenant');
   if (current.role !== 'salesman' || id === actor.sub)
     throw new CommandError(
@@ -414,6 +425,7 @@ export function acceptInvitation(
       { ...input, email: identity.email },
       'salesman',
       false,
+      invitation.id,
     );
     tx.delete(invitations.doc(invitation.id));
     return { ...profile(member), tenantName: tenant.name };

@@ -14,7 +14,7 @@ npm run test:compiled --workspace=server
 
 The emulator and compiled checks start Firestore and Auth under `demo-sales-app` and shut both down afterward. Starting again gives an empty database. Vitest injects an in-memory photo store. The separate storage check requires Docker. It starts a pinned [S3Mock](https://github.com/adobe/S3Mock/tree/5.2.3) container on an ephemeral loopback port, verifies retry, persistence across restart, deletion and versioning safeguards, then removes the container and temporary volume. All three checks use synthetic fixtures only.
 
-`npm run test:server` runs the same emulator suite. Both locally and in CI a missing emulator fails the run. The compiled check launches the built server on an ephemeral port, fetches its health endpoint and tests both SIGINT and SIGTERM shutdown.
+`npm run test:server` runs the same emulator suite. Both locally and in CI a missing emulator fails the run. The compiled check verifies that a marked restore cannot serve HTTP until replay completes. It then launches the server on an ephemeral port, fetches its health endpoint and tests both SIGINT and SIGTERM shutdown.
 
 For focused tests, use the same isolated environment. For example, run this from the server directory.
 
@@ -62,7 +62,39 @@ The [Visit photo API tests](src/__tests__/visit-photos.test.ts) demonstrate this
 
 The server reserves `tenants/{tenantId}/visitPhotos/{mediaId}` before writing to storage. Unattached uploads expire after 24 hours. Each running API process checks up to 50 due documents per minute using the [collection group index](../firestore.indexes.json). Cancellation of an in-flight write allows five minutes for storage to settle before removal. Failed removals stay marked for retry. Deploy the index and keep a worker process running to drain this queue.
 
-Attachment removes the draft deadline. The [internal photo purge operation](src/services/visit-photo.service.ts) requires a final resolution at least one calendar year ago and checks for open review, dispute and legal hold. It blocks reads when removal starts, retries against the same object and records `photoPurgedAt` only after confirming absence. There is no public purge endpoint. FND-08 owns scheduling and coordination with hold changes and the rest of the retention workflow. ADM-10 owns the final review command and must record the resolution time once.
+Attachment removes the draft deadline. A Visit in open review has no purge deadline. For an existing Visit, automatic acceptance and final Admin decisions must call [`updateVisitRetention`](src/services/visit-photo.service.ts) in the decision transaction, before its first write. The helper records the server resolution time and schedules evidence removal one UTC calendar year later. ADM-10 owns the final review command. Use the same helper for internal review, dispute and hold changes. Never pass client fields through to it. The [emulator tests](src/__tests__/retention-worker.test.ts) exercise these transitions.
+
+**Proposed for owner review before production.** Treat free-text Visit notes as evidence that may contain personal or precise location information. Clear them at evidence purge while retaining the review reason.
+
+The worker checks review status, resolution age, dispute and legal protection again before marking an attached object and Visit as `purging`. That transaction closes delivery and further hold changes. The same immutable object is retried until storage confirms absence. The worker replaces the Visit with its operational fields, review outcome and removal times, discarding free-text Visit notes, raw readings and capture metadata even if there was no photo. Store the raw capture on the private Visit document. Keep JPEG metadata in `visitPhotos` and bytes in the private bucket. No client purge endpoint exists.
+
+## Retention operations and restore
+
+Each running API process checks up to 25 due [retention jobs](src/services/retention-worker.ts) per minute. A transactional five-minute lease protects each attempt. A failed attempt leaves the job available after the lease. Full pages continue on the next pass. A blocked job waits until its known deadline or an hourly recheck. Releasing a dispute or hold wakes the responsible job without shortening the annual retention period. Only the matching claim can record completion. Receipts contain the operation, opaque Tenant and target identifiers and completion time. They live outside the erased Tenant and become eligible for cleanup after 35 days, up to 25 per pass.
+
+Keep at least one process running. Deploy the [collection group indexes](../firestore.indexes.json) on `visitPhotos.cleanupAfter` and `tenantId` for Payments, Corrections and Refunds before hosted use. Monitor aggregate job counts, oldest due time, failed batches, overdue seals and storage failures. Investigate stalled progress after two lease periods. Keep identifiers, legal records, byte contents and object keys out of diagnostics. See the [Tenant erasure inventory and legal seal procedure](retention-erasure.md).
+
+### Proposed production recovery limits
+
+These are maximum periods to approve, configure and verify at REL-01. This repository does not provision hosted backups.
+
+| Copy                                                    | Maximum age                      |
+| ------------------------------------------------------- | -------------------------------- |
+| Firestore point-in-time recovery                        | 7 days                           |
+| Firestore backups and restricted restore staging copies | 30 days from the source snapshot |
+| Current purge receipts                                  | Cleanup starts at 35 days        |
+
+Do not copy Visit objects into a backup or enable bucket versioning. Protect the latest authoritative receipt ledger, private seals and outstanding jobs independently of the snapshot being restored. Refresh this recovery information at cutover under restricted operator access. Never infer completeness from the old backup. If current state is unavailable, keep the restore offline.
+
+### Offline recovery procedure
+
+1. Stop API processes and workers, block inbound traffic and deny all client Firestore reads and writes on the recovery target. Use a separate, isolated target and scoped credentials. Record the snapshot time in UTC. Reject snapshots over 30 days old.
+2. Before connecting any API, create `retentionControl/restore` on the target with `snapshotAt` as an ISO UTC timestamp and integer `receiptCount` and `sealCount` from the **current authoritative source**. A marked database fails the startup check. The marker cannot protect processes already running or detect an unstaged restore.
+3. Replace the snapshot's `retentionReceipts`, `sealedRecords` and `retentionJobs` with the complete current collections. Verify identifiers, contents and counts against the protected source. Reconcile in-progress erasures, revoked sessions, offboarding, closures, disputes, legal obligations and pending holds with the latest state. Do not continue with gaps, stale approvals or inconsistent storage handles.
+4. Verify the target project, Firebase Auth and private object store before running `node dist/replay-retention.js` from the built server directory. This command performs irreversible cleanup. Only the offline operator runs it. It checks the snapshot age and both counts, then replays completed operations in pages. A failure leaves the restore locked. Correct the cause, revalidate the source and rerun. Never clear the marker by hand.
+5. After exit code zero, verify the marker is gone. Keep traffic and direct reads blocked while checking access revocations, current seal and expiry jobs, pending work, removed bytes and evidence summaries. Prove that sealed records are unreachable. Reopen only after the checks pass and production rules are back in force. Retire staging copies within the original age limit.
+
+Use the synthetic emulator tests and compiled checks above for local rehearsal. Hosted storage, backup expiry, protected ledger recovery, IAM and restore drills remain release gates.
 
 ## Provider setup
 
@@ -110,6 +142,6 @@ A signed-in member posts an empty object to `/auth/firebase-token`. The server c
 
 - `sessions/{sid}` must belong to the UID and contain a nonempty token and an unexpired Firestore timestamp. The [Firestore adapter](https://github.com/yultyyev/better-auth-firestore) owns these documents. Sign-out waits for session deletion.
 - `memberships/{uid}` must be active, have completed activation and match the UID, Tenant, role and version. Deactivation revokes the member’s sessions transactionally.
-- `tenants/{tenantId}` must be active with the designated Admin matching the Admin role. Closing and closed Tenants cannot receive grants or perform normal actions. FND-08 owns the grace-period cancellation command. That command must authenticate the provider session, recheck it with `checkSession` in the transaction, verify the designated active Admin and enforce the 30-day deadline without reopening normal access.
+- `tenants/{tenantId}` must be active with the designated Admin matching the Admin role. Closing and closed Tenants cannot receive grants or perform normal actions. During the 30-day grace period the designated Admin can sign in again, check the pending closure and cancel it. The recovery command rechecks the verified provider session, membership, exact closure and deadline transactionally.
 
 The focused tests above exercise Google and Apple callbacks, cancellation, provider recovery, SDK Product reads and access denial after session or membership changes, including after Firebase refresh. REL-01 still requires hosted provider, device, rules and signing checks.

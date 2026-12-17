@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 through FND-06 have passed. FND-07 passed the Android emulator check and awaits CI. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
+This is the finalized task-level backlog. The [final v1 implementation plan](./final-implementation-plan.md) is the single authority for execution order and milestone gates; this document supplies detailed acceptance criteria. FND-01 through FND-07 have passed. FND-08 awaits CI. Checked items describe evidence for that task only. Complete shared foundations only to the depth needed for a safe Admin milestone, finish and accept Admin, then build the Salesman experience on those foundations.
 
 ## Working rules
 
@@ -216,7 +216,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-02`–`FND-04`
 
-**Status:** Engineering review, 525 independent local tests and the Android emulator check passed. CI pending.
+**Status:** Complete. Engineering review, 525 local tests, the Android emulator check and [CI at `1c09daf`](https://github.com/Kargnin/sales-app/actions/runs/49937532656) passed.
 
 - [x] Validate and cap page/limit, define stable sort/cursor behavior, and return pagination metadata.
 - [x] Add server-side search/status/date filters needed by Admin Shops, Products, Orders, Visits, Team, and Notifications.
@@ -224,7 +224,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Use a bounded TanStack Query cache per User and Tenant. Prefetch likely next views with the Firebase JavaScript SDK only after authorization. Do not assume native Firestore persistence. Invalidate on writes, revalidate on reconnect, and clear subscriptions and private data on identity changes. Never queue writes offline.
 - [x] Test duplicate requests, cursor boundaries, cache isolation, stale data and account switching.
 - [x] Confirm a lost Product response on Android allows an explicit retry without a duplicate.
-- [ ] Verify Client, Server and Shared CI on the final changes.
+- [x] Verify Client, Server and Shared CI on the final changes.
 
 **Demo.** Run `npm run test:emulator --workspace=server` to exercise [cursor boundaries](../../../server/src/__tests__/bounded-lists.test.ts) and [ledger retries](../../../server/src/__tests__/order-concurrency.test.ts). Run `npm run test --workspace=client -- --ci --runInBand CatalogAndDashboard queryClient SessionFlow WizardShopFlow` to check duplicate taps, scoped prefetch, account changes and reconnects. Retry IDs are in memory only for unchanged details in the same mounted form. See [implementation status](./implementation-status.md#fnd-07--pagination-retries-and-read-caching).
 
@@ -236,15 +236,22 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-02`, `FND-04`–`FND-06`; `DEC-036` and [`ADR 0004`](../../adr/0004-governed-retention-and-erasure.md)
 
-- [ ] Consume the lifecycle/retention columns, constraints, and claim primitives owned by `FND-02`; this task owns eligibility rules, commands, worker behavior, retries, receipts, and cross-resource effects rather than a second schema design.
-- [ ] Build one server-owned Retention and Erasure Module; clients may request only authorized permanent offboarding or Tenant closure and may never nominate arbitrary records, purge dates, legal holds, or storage keys.
-- [ ] Retain Orders, Payments, Refunds, and minimal explanatory audit history throughout an active Tenant; keep Notifications as removable operational projections rather than audit authority.
-- [ ] Derive raw Visit photo/precise-GPS `purgeAfter` from final automatic/Admin review resolution plus one year. Recheck open review, dispute, and explicit legal hold at execution and retain only the accepted non-reconstructive evidence summary after purge.
-- [ ] Keep reversible Salesman deactivation separate from terminal permanent offboarding. On either state, deny access and revoke sessions immediately; on permanent offboarding, also revoke invitations/credentials and pseudonymize personal identity while preserving opaque provenance. Never offer permanent offboarding for the sole Admin of an active Tenant.
-- [ ] Implement Tenant closure as one guarded Admin command with a restricted 30-day grace/cancel path, followed by final access/token revocation, User pseudonymization, and coordinated erasure. Seal only records carrying an explicit applicable legal category/basis and retention end/review date, outside normal product/API access.
-- [ ] Run a bounded, concurrency-safe, idempotent worker that claims eligible work, rechecks holds, coordinates Firestore redaction/deletion and provider record cleanup, public-token revocation and object deletion, retries partial failures, and records a minimal receipt without deleted personal/evidence data.
-- [ ] Define a bounded backup/PITR age-out schedule in the production runbook. Keep completed purge/tombstone records long enough to reapply them before any restored backup can serve data.
-- [ ] Add clock-controlled tests for the one-year and 30-day boundaries, review/hold/purge races, duplicate worker runs, partial object-store failure, cross-Tenant/role bypass, temporary reactivation versus terminal offboarding, closure cancellation, legal-seal expiry, and restore replay.
+**Status:** All 549 local tests passed across 53 suites without skips. Independent compiled verification passed. CI pending.
+
+- [x] Use the Firestore model and private object adapter for server-owned eligibility, claims, retries, receipts and coordinated erasure.
+- [x] Build one server-owned Retention and Erasure Module; clients may request only authorized permanent offboarding or Tenant closure and may never nominate arbitrary records, purge dates, legal holds, or storage keys.
+- [x] Retain Orders, Payments, Refunds, and minimal explanatory audit history throughout an active Tenant; keep Notifications as removable operational projections rather than audit authority.
+- [x] Derive raw Visit photo/precise-GPS `purgeAfter` from final automatic/Admin review resolution plus one year. Recheck open review, dispute, and explicit legal hold at execution and retain only the accepted non-reconstructive evidence summary after purge.
+- [x] Keep reversible Salesman deactivation separate from terminal permanent offboarding. On either state, deny access and revoke sessions immediately; on permanent offboarding, also revoke invitations/credentials and pseudonymize personal identity while preserving opaque provenance. Never offer permanent offboarding for the sole Admin of an active Tenant.
+- [x] Implement Tenant closure as one guarded Admin command with a restricted 30-day grace/cancel path, followed by final access/token revocation, User pseudonymization, and coordinated erasure. Seal only records carrying an explicit applicable legal category/basis and retention end/review date, outside normal product/API access.
+- [x] Run a bounded, concurrency-safe, idempotent worker that claims eligible work, rechecks holds, coordinates Firestore redaction/deletion and provider record cleanup, public-token revocation and object deletion, retries partial failures, and records a minimal receipt without deleted personal/evidence data.
+- [x] Document proposed [backup and recovery limits](../../../server/README.md#proposed-production-recovery-limits), keep receipts beyond the supported restore window and block startup on a marked restore until replay succeeds. Hosted approval, configuration and rehearsal remain at REL-01.
+- [x] Add clock-controlled tests for the one-year and 30-day boundaries, review/hold/purge races, duplicate worker runs, partial object-store failure, cross-Tenant/role bypass, temporary reactivation versus terminal offboarding, closure cancellation, legal-seal expiry, and restore replay.
+- [x] Cover replay of identities predating membership, expired obligations with active holds and hourly rechecks for blocked work using synthetic fixtures.
+- [x] Confirm the independent compiled walkthrough and startup lock for incomplete restore data.
+- [ ] Verify Client, Server and Shared CI before ADM-00.
+
+**Demo.** Run `npm run test:emulator --workspace=server` to exercise [identity replay](../../../server/src/__tests__/identity-erasure.test.ts), [Tenant cleanup and seals](../../../server/src/__tests__/tenant-erasure.test.ts) and [worker scheduling and recovery](../../../server/src/__tests__/retention-worker.test.ts). Run `npm run build --workspace=server` and `npm run test:compiled --workspace=server` for the synthetic restore lock and replay check. See [implementation status](./implementation-status.md#fnd-08--retention-offboarding-and-tenant-closure) for evidence and limits.
 
 **Acceptance:** normal routes and cascades cannot bypass policy; access loss is immediate; irreversible work waits for the correct boundary; retrying purge is harmless; raw evidence disappears from every live store when eligible; sealed records are inaccessible and expire deliberately; and backup restoration cannot resurrect purged data into product access.
 
@@ -834,7 +841,8 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 - [ ] Configure each environment's web and native callbacks. Verify the Google provider and web OAuth client, Apple Services ID, signing credentials and HTTPS return URL. Keep hosted direct reads denied until provider proof. Verify protected hosted Firebase grant, read and revocation behavior before release.
 - [ ] Test Google and Apple sign-in through Better Auth in release builds, supported Admin web callbacks, verified provider recovery, invitations, sign-out and immediate revocation for server and Firebase SDK reads. Verify correct production links.
 - [ ] Verify optional Documenso signing with controlled test data. Exercise successful, duplicate and declined requests, provider outage and erasure. Inspect actual PostHog events and a controlled symbolicated crash report for redaction. Confirm private links and business data never leave through diagnostics.
-- [ ] Publish a bounded backup age-out schedule and legal retention ownership. Drill restore, monitoring and replay of DEC-036 purge receipts before restoring access. Verify sealed records remain excluded.
+- [ ] Approve the handling of free-text Visit notes at purge, assign restricted operators and a legal decision maker, and verify applicable retention categories, basis, scope and fixed end dates. Confirm provider identity cleanup and private seal access and expiry against the [erasure inventory](../../../server/retention-erasure.md).
+- [ ] Approve, configure and verify [bounded backup and recovery limits](../../../server/README.md#proposed-production-recovery-limits). Deploy and verify the three single-field collection group indexes on `tenantId` for `payments`, `corrections` and `refunds`. Verify job monitoring. Drill isolated hosted restore with the current receipts, jobs and seals. Reconcile holds and revoke stale access before reopening. Verify sealed records remain excluded.
 - [ ] Prepare signed Play Store and App Store builds, app identifiers, provider redirects, permissions, privacy disclosures, account closure paths and device smoke tests. Record which builds were installed and verified. Keep store submission, review, approval and availability separate from build readiness.
 - [ ] Check documentation links, current plan pointer and dated validation evidence. Record independent review, CI, device results, hosted smoke checks and remaining release risks.
 
@@ -842,4 +850,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-06` are complete. Verify all three CI jobs for `FND-07` before starting `FND-08`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-07` are complete. Verify all three CI jobs for `FND-08` before starting `ADM-00`. Salesman UI starts only after `ADM-14` passes; connectors and every `FUT-*` item remain deferred.

@@ -5,15 +5,22 @@ import {
   type Transaction,
 } from 'firebase-admin/firestore';
 import {
+  entityIdSchema,
   hasPermission,
+  isoDateSchema,
+  visitSchema,
+  versionSchema,
+  z,
   isAvailableShop,
   type AuthPayload,
   type UploadedVisitPhoto,
+  type Visit,
   type VisitPhotoUpload,
 } from '@sales-app/shared';
 import { db } from '../db/connection.js';
 import { CommandError } from '../db/errors.js';
 import { checkActor, entityId, shops, tenantRef } from '../db/schema.js';
+import { legalRetention, scheduleRetention } from './retention.js';
 import { validateVisitPhoto, visitPhotoStore } from './visit-photo-store.js';
 
 const photoRef = (tenantId: string, mediaId: string) =>
@@ -25,6 +32,10 @@ const cancellationRef = (ref: DocumentReference, actor: AuthPayload) =>
 const objectKey = (tenantId: string, objectId: string) =>
   'visit-photos/' + entityId(tenantId) + '/' + entityId(objectId);
 const day = 24 * 60 * 60 * 1000;
+
+export function removeVisitPhotoObject(tenantId: string, objectId: string) {
+  return visitPhotoStore.remove(objectKey(tenantId, objectId));
+}
 
 export async function uploadVisitPhoto(
   actor: AuthPayload,
@@ -137,8 +148,10 @@ async function linkedPhoto(tx: Transaction, tenantId: string, visitId: string) {
     .collection('visits')
     .doc(entityId(visitId));
   const visit = (await tx.get(visitRef)).data();
-  if (visit?.tenantId !== tenantId || visit.id !== visitId || !visit.photoId)
-    return null;
+  if (!visit) return null;
+  if (visit.tenantId !== tenantId || visit.id !== visitId)
+    throw new CommandError(404, 'Visit not found');
+  if (!visit.photoId) return { visitRef, visit, linked: null };
   const ref = photoRef(tenantId, visit.photoId);
   const photo = (await tx.get(ref)).data();
   if (
@@ -147,23 +160,23 @@ async function linkedPhoto(tx: Transaction, tenantId: string, visitId: string) {
     photo.shopId !== visit.shopId ||
     photo.salesmanId !== visit.salesmanId
   )
-    return null;
-  return { visitRef, visit, ref, photo };
+    throw new CommandError(404, 'Photo not found');
+  return { visitRef, visit, linked: { ref, photo } };
 }
 
 export async function readVisitPhoto(actor: AuthPayload, visitId: string) {
   const key = await db.runTransaction(
     async (tx) => {
       await checkActor(tx, actor, 'visits:read');
-      const linked = await linkedPhoto(tx, actor.tenantId, visitId);
+      const detail = await linkedPhoto(tx, actor.tenantId, visitId);
       if (
-        !linked ||
-        linked.photo.state !== 'attached' ||
+        !detail?.linked ||
+        detail.linked.photo.state !== 'attached' ||
         (!hasPermission(actor.role, 'visits:read-all') &&
-          linked.visit.salesmanId !== actor.sub)
+          detail.visit.salesmanId !== actor.sub)
       )
         throw new CommandError(404, 'Photo not found');
-      return objectKey(actor.tenantId, linked.photo.objectId);
+      return objectKey(actor.tenantId, detail.linked.photo.objectId);
     },
     { readOnly: true },
   );
@@ -218,7 +231,7 @@ async function discardDraft(ref: DocumentReference, actor?: AuthPayload) {
     return entityId(draft.objectId);
   });
   if (!objectId) return;
-  await visitPhotoStore.remove(objectKey(tenantId, objectId));
+  await removeVisitPhotoObject(tenantId, objectId);
   await db.runTransaction(async (tx) => {
     const draft = (await tx.get(ref)).data();
     if (draft?.objectId === objectId && draft.state === 'deleting')
@@ -247,38 +260,143 @@ export function visitEvidencePurgeAfter(resolvedAt: string) {
   return deadline.toISOString();
 }
 
-export async function purgeVisitPhoto(tenantId: string, visitId: string) {
-  const claimed = await db.runTransaction(async (tx) => {
-    const linked = await linkedPhoto(tx, tenantId, visitId);
-    if (!linked) return null;
-    const { visit, visitRef, ref, photo } = linked;
-    if (
-      !['auto_verified', 'admin_accepted', 'admin_rejected'].includes(
-        visit.reviewStatus,
-      ) ||
-      !visit.resolvedAt ||
-      visitEvidencePurgeAfter(visit.resolvedAt) > new Date().toISOString() ||
-      visit.disputeOpen !== false ||
-      visit.legalHold !== false ||
-      !['attached', 'purging'].includes(photo.state)
-    )
-      return null;
-    // This transaction serializes the irreversible decision with review/hold
-    // changes. 'purging' blocks delivery and survives storage or process failure.
-    tx.update(ref, { state: 'purging' });
-    return { visitRef, ref, objectId: entityId(photo.objectId) };
-  });
-  if (!claimed) return;
-  const { visitRef, ref, objectId } = claimed;
-  await visitPhotoStore.remove(objectKey(tenantId, objectId));
-  await db.runTransaction(async (tx) => {
-    const photo = (await tx.get(ref)).data();
-    if (photo?.state !== 'purging' || photo.objectId !== objectId) return;
-    tx.delete(ref);
-    // Retain only the fact and time of removal alongside the Visit outcome.
-    tx.update(visitRef, {
-      photoId: null,
-      photoPurgedAt: new Date().toISOString(),
+// Private server-only write boundary. Review and hold changes contend with
+// the irreversible decision on the same Visit. A hold never resets its age.
+export async function updateVisitRetention(
+  tx: Transaction,
+  tenantId: string,
+  visitId: string,
+  change:
+    | { reviewStatus: Visit['reviewStatus'] }
+    | { legalHold: boolean }
+    | { disputeOpen: boolean },
+  now = new Date().toISOString(),
+) {
+  const ref = tenantRef(tenantId).collection('visits').doc(entityId(visitId));
+  const visit = (await tx.get(ref)).data();
+  if (visit?.tenantId !== tenantId || visit.id !== visitId)
+    throw new CommandError(404, 'Visit not found');
+  if (visit.evidenceState === 'purging' || visit.evidencePurgedAt)
+    throw new CommandError(409, 'Visit evidence removal has started');
+  // Releasing a hold wakes the responsible job without moving an annual
+  // deadline earlier. Final closure owns all remaining Tenant records.
+  if (
+    ('legalHold' in change && visit.legalHold && !change.legalHold) ||
+    ('disputeOpen' in change && visit.disputeOpen && !change.disputeOpen)
+  ) {
+    const tenant = await tx.get(tenantRef(tenantId));
+    if (tenant.get('status') === 'closed')
+      scheduleRetention(tx, { kind: 'tenant', tenantId, id: tenantId }, now);
+    else if (visit.resolvedAt)
+      scheduleRetention(
+        tx,
+        { kind: 'visit', tenantId, id: visitId },
+        visitEvidencePurgeAfter(visit.resolvedAt),
+      );
+  }
+  if ('legalHold' in change) tx.update(ref, { legalHold: change.legalHold });
+  else if ('disputeOpen' in change)
+    tx.update(ref, { disputeOpen: change.disputeOpen });
+  else if (change.reviewStatus === 'review_required')
+    tx.update(ref, { reviewStatus: change.reviewStatus });
+  else {
+    if (visit.reviewStatus !== 'review_required')
+      throw new CommandError(409, 'Visit review already resolved');
+    const purgeAfter = visitEvidencePurgeAfter(now);
+    tx.update(ref, {
+      reviewStatus: change.reviewStatus,
+      resolvedAt: now,
+      purgeAfter,
     });
+    scheduleRetention(tx, { kind: 'visit', tenantId, id: visitId }, purgeAfter);
+  }
+}
+
+// Preserve operational Visit fields and the review outcome explicitly. Never
+// copy the raw capture, coordinates or derived device/fix metadata by default.
+const visitSummary = visitSchema
+  .extend({
+    resolvedAt: isoDateSchema,
+    reviewedByUserId: entityIdSchema.optional(),
+    reviewReason: z.string().nullable().optional(),
+    policyVersion: versionSchema.optional(),
+  })
+  .strip()
+  .transform((visit) => ({
+    ...visit,
+    notes: null,
+    photoId: null,
+    disputeOpen: false,
+    legalHold: false,
+  }));
+
+export async function purgeVisitEvidence(
+  tenantId: string,
+  visitId: string,
+  now: string,
+  replay: boolean,
+) {
+  const claimed = await db.runTransaction(async (tx) => {
+    const tenant = await tx.get(tenantRef(tenantId));
+    if (!replay && (!tenant.exists || tenant.get('status') === 'closed'))
+      return null;
+    const detail = await linkedPhoto(tx, tenantId, visitId);
+    if (!detail) return null;
+    const { visitRef, visit, linked } = detail;
+    if (visit.evidencePurgedAt) return true;
+    if (!replay) {
+      if (
+        !['auto_verified', 'admin_accepted', 'admin_rejected'].includes(
+          visit.reviewStatus,
+        ) ||
+        !visit.resolvedAt ||
+        visit.disputeOpen !== false ||
+        visit.legalHold !== false
+      )
+        return 'blocked';
+      const anniversary = visitEvidencePurgeAfter(visit.resolvedAt);
+      if (anniversary > now) return anniversary;
+      if (visit.legalRetention !== undefined) {
+        const { until } = legalRetention.parse(visit.legalRetention);
+        if (until > now) return until;
+      }
+    }
+    const summary = {
+      ...visitSummary.parse(visit),
+      evidencePurgedAt: now,
+    };
+    if (!linked) {
+      tx.set(visitRef, summary);
+      return true;
+    }
+    const { ref, photo } = linked;
+    if (!['attached', 'purging'].includes(photo.state))
+      throw new Error('Invalid attached Visit photo state');
+    // Committing this state blocks delivery and subsequent hold or review edits.
+    tx.update(visitRef, { evidenceState: 'purging' });
+    tx.update(ref, { state: 'purging' });
+    return { ref, visitRef, objectId: entityId(photo.objectId) };
+  });
+  if (typeof claimed !== 'object' || !claimed) return claimed;
+  const { ref, visitRef, objectId } = claimed;
+  await removeVisitPhotoObject(tenantId, objectId);
+  return db.runTransaction(async (tx) => {
+    const detail = await linkedPhoto(tx, tenantId, visitId);
+    if (!detail) return null;
+    const { visit, linked } = detail;
+    if (visit.evidencePurgedAt) return true;
+    if (
+      visit.evidenceState !== 'purging' ||
+      linked?.photo.state !== 'purging' ||
+      linked.photo.objectId !== objectId
+    )
+      throw new Error('Visit evidence changed during removal');
+    tx.delete(ref);
+    tx.set(visitRef, {
+      ...visitSummary.parse(visit),
+      evidencePurgedAt: now,
+      photoPurgedAt: now,
+    });
+    return true;
   });
 }

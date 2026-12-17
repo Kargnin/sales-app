@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. FND-06 passed [CI at `0a5bb8c`](https://github.com/Kargnin/sales-app/actions/runs/49928965835). **FND-07** passed engineering review, local QA and the Android emulator check. Verify [Client, Server and Shared CI](./admin-first-backlog.md#fnd-07--standardize-bounded-collection-queries-and-idempotent-commands) before FND-08.
+Updated 17 December 2026. FND-07 passed [CI at `1c09daf`](https://github.com/Kargnin/sales-app/actions/runs/49937532656). **FND-08** passed independent local verification. Confirm [retention and erasure acceptance](./admin-first-backlog.md#fnd-08--implement-governed-retention-offboarding-and-tenant-closure) and Client, Server and Shared CI before ADM-00.
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 
@@ -65,7 +65,7 @@ If current code conflicts with an accepted requirement, the requirement wins unt
 4. **FND-05** integrates Better Auth, Expo, Google and Apple with a Firestore adapter. Prove invite consumption, verified identity, provider recovery and live session revocation across server and Firebase reads.
 5. **FND-06** keeps Visit photo metadata in Firestore and JPEGs behind a private S3-compatible API. Verify authorized access, retries, cancellation, 24-hour cleanup of abandoned uploads and the deletion checks in DEC-043.
 6. **FND-07** bounds queries and the private cache, prefetches a selected Product and uses transactional receipts for an explicit retry from the same form. No offline replay.
-7. **FND-08** implements evidence purge, permanent offboarding, Tenant closure, legal sealing and restore replay.
+7. **FND-08** implements evidence purge, permanent offboarding, Tenant closure, private seals and restore replay. Exercise these paths with synthetic data. REL-01 owns approval and hosted verification of the [recovery limits](../../../server/README.md#proposed-production-recovery-limits) and operational retention policy.
 
 ### 2. Admin
 

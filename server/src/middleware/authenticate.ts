@@ -1,6 +1,10 @@
 import type { Request, Response, NextFunction } from 'express';
 import { fromNodeHeaders } from 'better-auth/node';
-import { membershipRequiredSchema, type AuthPayload } from '@sales-app/shared';
+import {
+  membershipRequiredSchema,
+  tenantClosingSchema,
+  type AuthPayload,
+} from '@sales-app/shared';
 import { auth } from '../auth.js';
 import { CommandError } from '../db/errors.js';
 import {
@@ -10,6 +14,7 @@ import {
   type Identity,
 } from '../db/schema.js';
 import { activateDirectMember } from '../services/membership.service.js';
+import { recoverableClosure } from '../services/identity-erasure.service.js';
 
 declare global {
   namespace Express {
@@ -82,7 +87,19 @@ export async function authenticate(
     role: member.role,
     tokenVersion: member.tokenVersion,
   };
-  activeTenant(actor, member, (await tenantRef(actor.tenantId).get()).data());
+  const tenant = (await tenantRef(actor.tenantId).get()).data();
+  const closure = recoverableClosure(actor.sub, member, tenant);
+  if (closure) {
+    res.status(403).json(
+      tenantClosingSchema.parse({
+        error: 'Only closure cancellation is available',
+        code: 'TENANT_CLOSING',
+        ...closure,
+      }),
+    );
+    return;
+  }
+  activeTenant(actor, member, tenant);
   req.user = actor;
   next();
 }

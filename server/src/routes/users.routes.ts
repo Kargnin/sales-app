@@ -4,6 +4,7 @@ import {
   generateInviteCommandSchema,
   inviteResponseSchema,
   manageInviteSchema,
+  offboardSalesmanSchema,
   teamQuerySchema,
   salesmanSchema,
   successSchema,
@@ -28,6 +29,7 @@ import {
   validate,
 } from '../middleware/index.js';
 import { readList, searchPrefix } from './paging.js';
+import { offboardSalesman } from '../services/identity-erasure.service.js';
 import {
   createSalesman,
   issueInvitation,
@@ -98,10 +100,14 @@ router.post(
 router.get('/', authorize('team:read'), async (req, res) => {
   const { sub, tenantId } = req.user!;
   const filters = parseQuery(teamQuerySchema, req);
-  let salesmen = searchPrefix(memberships, 'username', filters.search)
+  const salesmen = searchPrefix(memberships, 'username', filters.search)
     .where('tenantId', '==', tenantId)
-    .where('role', '==', 'salesman');
-  if (filters.status) salesmen = salesmen.where('status', '==', filters.status);
+    .where('role', '==', 'salesman')
+    .where(
+      'status',
+      'in',
+      filters.status ? [filters.status] : ['active', 'inactive'],
+    );
   const [admin, members, invitations] = await Promise.all([
     membershipRef(sub).get(),
     readList(
@@ -134,6 +140,20 @@ router.patch(
       req.body,
     );
     res.json(salesmanSchema.parse(employee));
+  },
+);
+
+router.post(
+  '/:id/offboard',
+  authorize('team:offboard'),
+  validate(offboardSalesmanSchema),
+  async (req, res) => {
+    const result = await offboardSalesman(
+      req.user!,
+      entityId(req.params.id),
+      req.body,
+    );
+    res.json(successSchema.parse(result));
   },
 );
 

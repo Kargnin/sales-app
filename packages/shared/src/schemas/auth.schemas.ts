@@ -100,6 +100,19 @@ export const updateEmployeeSchema = submissionSchema
   );
 export type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>;
 
+export const offboardSalesmanSchema = submissionSchema.extend({
+  confirm: z.literal(true),
+});
+export const requestClosureSchema = submissionSchema.extend({
+  confirm: z.literal(true),
+});
+export const cancelClosureSchema = submissionSchema.extend({
+  closureId: entityIdSchema,
+});
+export type OffboardSalesmanInput = z.infer<typeof offboardSalesmanSchema>;
+export type RequestClosureInput = z.infer<typeof requestClosureSchema>;
+export type CancelClosureInput = z.infer<typeof cancelClosureSchema>;
+
 export const memberSchema = z
   .object({
     id: entityIdSchema,
