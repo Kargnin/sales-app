@@ -649,7 +649,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `FND-03`–`FND-05`, `SAL-01`
 
-**Status.** Independent review and 855 tests across 83 suites passed locally. Client, Server and Shared passed [CI at `f3d0220`](https://github.com/Kargnin/sales-app/actions/runs/49994006474). The first Salesman Android emulator walkthrough is scheduled with SAL-04.
+**Status.** Independent review and 855 tests across 83 suites passed locally. Client, Server and Shared passed [CI at `f3d0220`](https://github.com/Kargnin/sales-app/actions/runs/49994006474). SAL-04 covered the first Salesman walkthrough on an Android emulator.
 
 - [x] Route active Salesmen to [the field tabs](../../../client/app/%28salesman%29/_layout.tsx) at `/field`.
 - [x] Reuse permission-aware guards and block rendering until identity resolves.
@@ -674,13 +674,14 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 - [x] Add bounded search/filter and native-mobile map queries, virtualized lists, and active-view-only rendering.
 - [x] Preserve useful call, WhatsApp, directions, and detail actions with status-aware availability.
 - [x] Add loading, denied, empty, network-error, retry, and stale-response states.
-- [ ] Check native navigation and map controls on the emulator with SAL-04. Verify performance and real contact handlers on physical Android hardware.
+- [x] Check native navigation and map controls on the emulator with SAL-04.
+- [ ] Verify performance and real contact handlers on physical Android hardware.
 
 **Demo.** Follow the [Salesman Shop checks](../../../client/README.md#salesman-shop-checks). Verify the difference between a shared approved Shop and a private submission. Interrupt a refresh, retry, then open a rejection notice. See the [verification record](./implementation-status.md#sal-03--available-shops-and-my-submissions).
 
 **Acceptance:** connected views enforce the Tenant/approval/archive policy, never imply Shop ownership, and remain usable on representative low-end Android devices.
 
-**Reporting change before SAL-04.** Independent review, 875 automated tests and two Android unit tests passed for [DEC-044 reporting](./implementation-status.md#umami-reporting). CI is pending. REL-01 retains the live delivery and device checks.
+**Reporting change before SAL-04.** Independent review, 875 automated tests and two Android unit tests passed for [DEC-044 reporting](./implementation-status.md#umami-reporting). Client, Server and Shared passed [CI at `2869676`](https://github.com/Kargnin/sales-app/actions/runs/49997939193). REL-01 retains the live delivery and device checks.
 
 ## SAL-04 — Complete Salesman Shop registration
 
@@ -688,10 +689,14 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `SAL-02`, `SAL-03`, `ADM-01`
 
-- [ ] Move/adapt the existing form into the Salesman route tree without Admin navigation leakage.
-- [ ] Require a real reference location proposal for every new Shop, with explicit GPS permission/error/manual pin states, `High`/`Highest` current-location capture, pair/reported-accuracy validation, and provenance; never let the client assert trust or use `Balanced` or a fabricated fallback as a trusted Shop location. Include no extra profile inputs beyond the accepted minimal Shop contract.
-- [ ] Require server acknowledgement before showing success; retain current form values for an in-screen retry after recoverable network failure.
-- [ ] Show truthful pending state, approval notification, rejection reason, and correction/resubmission.
+**Status.** Independent review and 884 tests in 85 suites passed locally. The Android emulator walkthrough passed, including the final address correction. CI is pending.
+
+- [x] Move/adapt the existing form into the Salesman route tree without Admin navigation leakage.
+- [x] Require a real reference location proposal for every new Shop, with explicit GPS permission/error/manual pin states, `High`/`Highest` current-location capture, pair/reported-accuracy validation, and provenance; never let the client assert trust or use `Balanced` or a fabricated fallback as a trusted Shop location. Include no extra profile inputs beyond the accepted minimal Shop contract.
+- [x] Require server acknowledgement before showing success; retain current form values for an in-screen retry after recoverable network failure.
+- [x] Show truthful pending state, approval notification, rejection reason, and correction/resubmission.
+
+**Demo.** Follow the [Salesman registration walkthrough](../../../client/README.md#register-and-correct-a-shop). Lose the response after the server commits, try Back, choose **Stay here** and retry. Check the same Shop through rejection, correction, resubmission and approval. See the [verification record](./implementation-status.md#sal-04--salesman-shop-registration).
 
 **Acceptance:** a connected Salesman registers a Shop exactly once, never gets fabricated coordinates or false success, and follows Admin approval through to a correctly linked result.
 

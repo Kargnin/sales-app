@@ -15,6 +15,8 @@ export interface RequestConfig {
   signal?: AbortSignal;
 }
 
+export class UnconfirmedCommandError extends Error {}
+
 export class ApiError extends Error {
   readonly fields?: ErrorBody["fields"];
   readonly current?: unknown;

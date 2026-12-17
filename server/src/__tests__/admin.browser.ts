@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import {
   adminOrderDetailSchema,
   inviteResponseSchema,
+  shopReviewSchema,
+  shopSubmissionListSchema,
   userSchema,
 } from '@sales-app/shared';
 import request from 'supertest';
@@ -318,7 +320,13 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   });
   expect(await page.getByText('Dashboard', { exact: true }).count()).toBe(0);
 
-  for (const path of ['/dashboard', '/team', '/shop-approvals', '/visits']) {
+  for (const path of [
+    '/dashboard',
+    '/team',
+    '/shops/new',
+    '/shop-approvals',
+    '/visits',
+  ]) {
     await page.goto(web + path);
     await see('Access denied');
     await click('Go to home');
@@ -341,6 +349,7 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   await page.context().setOffline(true);
   await see('You’re offline. Reconnect to refresh shops.');
   expect(await button('Refresh shops').isDisabled()).toBe(true);
+  expect(await button('Register shop').isDisabled()).toBe(true);
   await page.context().setOffline(false);
   await see('No available shops yet');
 
@@ -489,4 +498,133 @@ it('Salesman sees shared approved Shops and only their own non-archived submissi
   await page.goto(web + '/field/shops/' + shared.id + '?source=submissions');
   await see('This shop is unavailable.');
   expect(await contacts.count()).toBe(0);
+});
+
+it('Salesman retries registration, corrects a rejection and receives approval for the same Shop', async () => {
+  const admin = await registerAdmin();
+  const salesman = await registerSalesman(admin);
+  const { page, see, click, fill, button } = await openClient('google', {
+    email: salesman.email,
+  });
+  const submission = async () => {
+    const response = await page.request.get(api + '/api/shops/submissions');
+    const { shops, pagination } = shopSubmissionListSchema.parse(
+      await response.json(),
+    );
+    expect(pagination.totalCount).toBe(1);
+    return shops[0];
+  };
+
+  await click('Continue with Google');
+  await click('Register shop');
+  await page.waitForURL(web + '/field/shops/new');
+  await fill('Shop name', 'Neem Market');
+  await fill('Primary phone', '+919876543210');
+  await click('Continue');
+  await fill('Address (optional)', 'Lake Road');
+  await fill('Latitude', '19.01');
+  await click('Submit');
+  await see('Enter a decimal coordinate.');
+  await fill('Longitude', '72.89');
+
+  // Commit the real transaction and drop only the response to the browser.
+  await page.route(
+    api + '/api/shops',
+    async (route) => {
+      await route.fetch();
+      await route.abort('connectionreset');
+    },
+    { times: 1 },
+  );
+  await click('Submit');
+  await see(/Couldn’t confirm the result/);
+  expect(await button('View submission').count()).toBe(0);
+  await click('Close wizard');
+  await see('Leave without confirmation?');
+  await click('Stay here');
+  expect(await page.getByLabel('Longitude').inputValue()).toBe('72.89');
+  const first = await submission();
+  expect(first).toMatchObject({
+    name: 'Neem Market',
+    tenantId: admin.tenantId,
+    registeredByUserId: salesman.id,
+    approvalStatus: 'pending_approval',
+    referenceLocation: {
+      source: 'manual',
+      latitude: 19.01,
+      longitude: 72.89,
+      trustStatus: 'untrusted',
+    },
+  });
+  await click('Submit');
+  await see('Shop submitted');
+  await see(/Neem Market is pending approval/);
+  expect(await submission()).toEqual(first);
+  await click('View submission');
+  const detail = web + '/field/shops/' + first.id + '?source=submissions';
+  await page.waitForURL(detail);
+  await see('Pending Approval');
+  expect(
+    await button(/^(Approve|Reject|Correct details|Resubmit shop)$/).count(),
+  ).toBe(0);
+
+  const shop = '/api/shops/' + first.id;
+  expect((await page.request.get(api + shop + '/review')).status()).toBe(403);
+  const reason = 'Please correct the phone number';
+  await request(app)
+    .post(shop + '/reject')
+    .set('Cookie', admin.cookie)
+    .send({
+      submissionId: randomUUID(),
+      expectedVersion: first.version,
+      reason,
+    })
+    .expect(200);
+  await click('Refresh');
+  await see(reason);
+  await click('Correct details');
+  const phone = '+919876543211';
+  await fill('Primary phone', phone);
+  await click('Save changes');
+  await see(phone);
+  await see('Rejected');
+  await click('Resubmit shop');
+  await see('Pending Approval');
+  const revised = await submission();
+  expect(revised).toMatchObject({
+    id: first.id,
+    primaryPhone: phone,
+    approvalStatus: 'pending_approval',
+    rejectionReason: null,
+    currentReferenceLocationRevisionId:
+      first.currentReferenceLocationRevisionId,
+  });
+
+  await request(app)
+    .post(shop + '/approve')
+    .set('Cookie', admin.cookie)
+    .send({ submissionId: randomUUID(), expectedVersion: revised.version })
+    .expect(200);
+  await click('Back');
+  await button(/^Shop Neem Market, Approved/).waitFor();
+  await click('Notifications, 2 unread');
+  await see('Shop approved');
+  await see('Shop rejected');
+  expect(await button('View shop').count()).toBe(2);
+  await button('View shop').first().click();
+  await page.waitForURL(detail);
+  await button('Call Neem Market').waitFor();
+  expect(await button('Correct details').count()).toBe(0);
+  const { body } = await request(app)
+    .get(shop + '/review')
+    .set('Cookie', admin.cookie)
+    .expect(200);
+  const { history } = shopReviewSchema.parse(body);
+  expect(history.map((event) => event.eventType)).toEqual([
+    'approved',
+    'resubmitted',
+    'edited',
+    'rejected',
+    'pending_approval',
+  ]);
 });

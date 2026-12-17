@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. SAL-03 passed [CI at `9e637f0`](https://github.com/Kargnin/sales-app/actions/runs/49995755618). [Umami reporting](./implementation-status.md#umami-reporting) passed independent local checks and awaits CI. The next numbered task is [SAL-04](./admin-first-backlog.md#sal-04--complete-salesman-shop-registration).
+Updated 17 December 2026. [Umami reporting](./implementation-status.md#umami-reporting) passed [CI at `2869676`](https://github.com/Kargnin/sales-app/actions/runs/49997939193). [SAL-04](./implementation-status.md#sal-04--salesman-shop-registration) passed local checks and awaits CI. The next numbered task after acceptance is [SAL-05](./admin-first-backlog.md#sal-05--build-evidence-valid-visit-sessions).
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 

@@ -66,9 +66,14 @@ Use the [local Salesman fixtures](../server/README.md#salesman-access-demo). At 
 
 For an approved Shop, check **Call**, **WhatsApp** and **Directions**. These controls open the dialer, a chat without a prefilled message or directions to the recorded coordinates only after a tap. Phone numbers, addresses and location trust are visible independently of an embedded map. Pending and rejected submissions have no contact actions.
 
-Open the bell, then **View shop** on a rejection notice. Verify the current reason, refresh after a resubmission and check that the old reason disappears. **Back** returns to the inbox without marking the notice as read. An archived Shop is unavailable. The avatar opens the account page.
+### Register and correct a Shop
 
-Run `npm test -- --runInBand FieldShopDetail` from `client` to check the guarded routes, refresh failures and external links without launching other apps. Verify real link handlers and signed map tiles separately on Android.
+1. Choose **Register shop** at `/field`. Enter a name and phone including `+` and the country code. Continue to the optional address and required reference location. On Android, deny location access, then retry and inspect the reported accuracy. Try a manual pin on a configured native build. On web, enter both decimal coordinates.
+2. Submit and check **Shop submitted**, then **View submission**. The Shop is pending until the Admin decides. To test a lost response, interrupt the acknowledgement in a separate run. Try **Back**, then **Stay here** and **Submit** again. Verify one Shop in **My Submissions**. The draft and retry ID remain in memory only while the form is open. If you choose **Leave anyway**, check **My Submissions** before registering the Shop again.
+3. Reject that Shop with a reason in a separate Admin session. Open the Salesman’s bell and choose **View shop** on the rejection notice. Check the reason, choose **Correct details**, change the phone and **Save changes**. The same Shop stays rejected until you choose **Resubmit shop**. Check for pending approval and a cleared rejection reason.
+4. Approve the same Shop as Admin. Open the approval notice as the Salesman and verify the corrected phone and contact actions. **Back** returns to the inbox without marking the notice as read. The Shop should now appear in **Available Shops** for a second Salesman. An archived Shop is unavailable.
+
+Run `npm test -- --runInBand FieldShopDetail FieldShops WizardShopFlow` from `client` to check the guarded routes, location capture, retries, correction and external links without launching other apps. Verify GPS accuracy, real link handlers and signed map tiles separately on Android hardware.
 
 ## Android shop maps
 

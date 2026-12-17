@@ -1,7 +1,14 @@
+import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { entityIdSchema, hasPermission } from "@sales-app/shared";
+import {
+  canEditShop,
+  entityIdSchema,
+  hasPermission,
+  type ShopSubmission,
+  type User,
+} from "@sales-app/shared";
 import {
   AccessDenied,
   RouteGuard,
@@ -9,10 +16,12 @@ import {
 import { PageHeader } from "../../../src/components/layout/page-header";
 import { LoadError } from "../../../src/components/shared/LoadError";
 import { Card } from "../../../src/components/ui/card";
+import { Button } from "../../../src/components/ui/button";
 import { Text } from "../../../src/components/ui/text";
 import { getShopMaps } from "../../../src/features/shops/maps";
 import { ApprovalStatus } from "../../../src/features/shops/review-details";
 import { ShopContactActions } from "../../../src/features/shops/ShopContactActions";
+import { EditShopForm } from "../../../src/features/shops/edit-shop-form";
 import { useFieldShop } from "../../../src/hooks/queries/useFieldShop";
 
 function Unavailable() {
@@ -34,7 +43,7 @@ export default function FieldShopScreen() {
   const submission = source === "submissions";
   return (
     <RouteGuard permission="salesman:access">
-      {({ role }) => {
+      {(user) => {
         if (
           !entityIdSchema.safeParse(shopId).success ||
           (source !== undefined && !submission)
@@ -42,23 +51,56 @@ export default function FieldShopScreen() {
           return <Unavailable />;
         if (
           !hasPermission(
-            role,
+            user.role,
             submission ? "shops:read-submissions" : "shops:read",
           )
         )
           return <AccessDenied />;
-        return <Details key={shopId} id={shopId} submission={submission} />;
+        return (
+          <Details
+            key={shopId + source}
+            id={shopId}
+            submission={submission}
+            user={user}
+          />
+        );
       }}
     </RouteGuard>
   );
 }
 
-function Details({ id, submission }: { id: string; submission: boolean }) {
+function Details({
+  id,
+  submission,
+  user,
+}: {
+  id: string;
+  submission: boolean;
+  user: User;
+}) {
   const insets = useSafeAreaInsets();
-  const { detail, denied, focused, online } = useFieldShop(id, submission);
+  const { detail, change, conflict, denied, focused, online } = useFieldShop(
+    id,
+    submission,
+  );
+  const [editing, setEditing] = useState<ShopSubmission | null>(null);
   const { data: shop, isFetching, error, refetch } = detail;
   if (denied) return <Unavailable />;
+  if (editing)
+    return (
+      <EditShopForm
+        shop={editing}
+        correctionReason={editing.rejectionReason}
+        changed={conflict || shop?.version !== editing.version}
+        onSubmit={(body) => change.mutateAsync({ action: "edit", body })}
+        onClose={() => {
+          setEditing(null);
+          change.reset();
+        }}
+      />
+    );
   const current = focused && online && !error && !isFetching;
+  const actor = { sub: user.id, tenantId: user.tenantId, role: user.role };
   const { shopMaps, mapsError } = getShopMaps();
   const location = shop?.referenceLocation;
 
@@ -113,7 +155,7 @@ function Details({ id, submission }: { id: string; submission: boolean }) {
                   </Text>
                 )}
                 {"rejectionReason" in shop && shop.rejectionReason && (
-                  <Card className="gap-1 bg-mascot-peach">
+                  <Card className="gap-2 bg-mascot-peach">
                     <Text
                       role="heading"
                       variant="label-medium"
@@ -121,7 +163,43 @@ function Details({ id, submission }: { id: string; submission: boolean }) {
                     >
                       Rejection reason
                     </Text>
-                    <Text color="charcoal">{shop.rejectionReason}</Text>
+                    <Text color="charcoal" selectable>
+                      {shop.rejectionReason}
+                    </Text>
+                    {current && canEditShop(actor, shop) && (
+                      <>
+                        {change.error && (
+                          <Text role="alert" color="charcoal">
+                            {conflict
+                              ? "This shop changed. Review the latest details before resubmitting."
+                              : change.error.message}
+                          </Text>
+                        )}
+                        <Button
+                          disabled={change.isPending}
+                          onPress={() => {
+                            change.reset();
+                            setEditing(shop);
+                          }}
+                        >
+                          Correct details
+                        </Button>
+                        {hasPermission(user.role, "shops:resubmit") && (
+                          <Button
+                            variant="secondary"
+                            loading={change.isPending}
+                            onPress={() =>
+                              change.mutate({
+                                action: "resubmit",
+                                body: { expectedVersion: shop.version },
+                              })
+                            }
+                          >
+                            Resubmit shop
+                          </Button>
+                        )}
+                      </>
+                    )}
                   </Card>
                 )}
               </View>

@@ -11,6 +11,9 @@ import { store, bakery, shopAdmin } from "../../../test/shop-fixtures";
 jest.mock("../../../lib/constants", () => ({
   API_BASE_URL: "https://api.test",
 }));
+jest.mock("expo-router/react-navigation", () => ({
+  usePreventRemove: jest.fn(),
+}));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: jest.fn(), back: jest.fn() }),
   useIsFocused: () => true,

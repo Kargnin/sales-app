@@ -9,7 +9,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import type { AnyZodObject } from "zod";
-import { ApiError } from "../../lib/http";
+import { ApiError, UnconfirmedCommandError } from "../../lib/http";
+import { useOnline } from "../../hooks/useOnline";
 import { useForm, FormProvider } from "react-hook-form";
 import type { UseFormReturn, FieldValues } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -17,6 +18,7 @@ import { Text } from "../ui/text";
 import { Button } from "../ui/button";
 import { useThemeColor } from "../ui/use-theme-color";
 import { WizardStepIndicator } from "./WizardStepIndicator";
+import { WizardExitGuard } from "./wizard-exit-guard";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -45,6 +47,8 @@ export interface WizardConfig {
   /** Called when the user submits the final step. Receives all accumulated data.
    *  Returns the ID of the created entity. */
   onComplete: (data: Record<string, any>) => Promise<string>;
+  /** Explain where to check for a result if leaving loses a retry ID. */
+  unconfirmedExitWarning?: string;
   /** Called when the user taps the close button. Typically `router.back()`. */
   onClose: () => void;
 }
@@ -167,6 +171,8 @@ export function Wizard({ config }: WizardProps) {
   // ----- state -----
   const [currentStep, setCurrentStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [retryOnly, setRetryOnly] = useState(false);
+  const online = useOnline();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const dataRef = useRef<Record<string, any>>({});
 
@@ -235,6 +241,10 @@ export function Wizard({ config }: WizardProps) {
         onClose();
       } catch (err) {
         if (isMountedRef.current) {
+          // A changed draft would start a new command and may create a
+          // duplicate. Retry the original until the server resolves it.
+          if (err instanceof UnconfirmedCommandError) setRetryOnly(true);
+          if (err instanceof ApiError) setRetryOnly(false);
           if (err instanceof ApiError && err.fields) {
             const fields = Object.keys(err.fields);
             const index = steps.findIndex((step) =>
@@ -269,6 +279,8 @@ export function Wizard({ config }: WizardProps) {
   const ActiveStepComponent = currentStepConfig.component;
   const continueLabel = isLastStep ? "Submit" : "Continue";
   const showBackButton = currentStep > 0;
+  const locked = isSubmitting || retryOnly;
+  const back = retryOnly ? onClose : handleBack;
 
   return (
     <KeyboardAvoidingView
@@ -276,14 +288,23 @@ export function Wizard({ config }: WizardProps) {
       className="flex-1 bg-canvas"
       style={{ paddingTop: insets.top }}
     >
+      {locked && config.unconfirmedExitWarning && (
+        <WizardExitGuard
+          pending={isSubmitting}
+          message={config.unconfirmedExitWarning}
+          onClose={onClose}
+        />
+      )}
       {/* ---- Header ---- */}
       <View className="flex-row items-center justify-between px-4 py-3 border-b border-stone-border bg-surface">
         {showBackButton ? (
           <TouchableOpacity
-            onPress={handleBack}
+            onPress={back}
             disabled={isSubmitting}
             className="w-[48px] h-[48px] rounded-full items-center justify-center bg-surface-recessed"
-            accessibilityLabel="Go back to previous step"
+            accessibilityLabel={
+              retryOnly ? "Leave wizard" : "Go back to previous step"
+            }
             accessibilityRole="button"
           >
             <Ionicons name="chevron-back" size={20} color={iconColor} />
@@ -336,7 +357,7 @@ export function Wizard({ config }: WizardProps) {
           >
             <StepErrorBoundary onClose={onClose}>
               <ActiveStepComponent
-                isSubmitting={isSubmitting}
+                isSubmitting={locked}
                 onDataChange={handleDataChange}
                 fieldErrors={{}}
                 initialData={dataRef.current}
@@ -347,28 +368,33 @@ export function Wizard({ config }: WizardProps) {
       </ScrollView>
 
       {/* ---- Submission error banner ---- */}
-      {submitError && (
-        <View className="mx-4 mb-2 p-3 rounded-10 bg-mascot-peach border border-ember-orange/20">
-          <Text
-            role="alert"
-            variant="caption"
-            color="charcoal"
-            className="text-center"
-          >
-            {submitError}
-          </Text>
-        </View>
+      {!online ? (
+        <Text className="px-4 pb-2 text-center" role="alert">
+          You’re offline. Reconnect to submit.
+        </Text>
+      ) : (
+        submitError && (
+          <View className="mx-4 mb-2 p-3 rounded-10 bg-mascot-peach border border-ember-orange/20">
+            <Text
+              role="alert"
+              variant="caption"
+              color="charcoal"
+              className="text-center"
+            >
+              {submitError}
+            </Text>
+          </View>
+        )
       )}
 
       {/* ---- Navigation footer ---- */}
-      <View className="flex-row w-full max-w-xl self-center gap-3 px-4 py-3 border-t border-stone-border bg-surface">
+      <View
+        className="flex-row w-full max-w-xl self-center gap-3 px-4 pt-3 border-t border-stone-border bg-surface"
+        style={{ paddingBottom: insets.bottom + 12 }}
+      >
         {showBackButton && (
           <View className="flex-1">
-            <Button
-              variant="secondary"
-              onPress={handleBack}
-              disabled={isSubmitting}
-            >
+            <Button variant="secondary" onPress={back} disabled={isSubmitting}>
               Back
             </Button>
           </View>
@@ -378,7 +404,7 @@ export function Wizard({ config }: WizardProps) {
             variant="primary"
             onPress={handleNext}
             loading={isSubmitting}
-            disabled={isSubmitting}
+            disabled={isSubmitting || (isLastStep && !online)}
           >
             {continueLabel}
           </Button>

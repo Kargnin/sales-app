@@ -179,15 +179,31 @@ export default function FieldShops() {
             {mapsError}
           </Text>
         )}
-        {data && (
-          <Text accessibilityLiveRegion="polite" className="px-4 pb-2">
-            {data.pagination.totalCount}{" "}
-            {data.pagination.totalCount === 1 ? "shop" : "shops"}
-            {approvalStatus && " · " + approvalLabels[approvalStatus]}
-            {sort === "name_desc" && " · Z–A"}
-            {isFetching && " · Refreshing…"}
-          </Text>
-        )}
+        <View className="flex-row items-center gap-2 px-4 pb-2">
+          <View className="flex-1">
+            {data && (
+              <Text accessibilityLiveRegion="polite">
+                {data.pagination.totalCount}{" "}
+                {data.pagination.totalCount === 1 ? "shop" : "shops"}
+                {approvalStatus && " · " + approvalLabels[approvalStatus]}
+                {sort === "name_desc" && " · Z–A"}
+                {isFetching && " · Refreshing…"}
+              </Text>
+            )}
+          </View>
+          {hasPermission(user.role, "shops:register") && (
+            <Button
+              className="px-4 py-2"
+              disabled={!online}
+              onPress={() => {
+                Keyboard.dismiss();
+                router.push("/field/shops/new");
+              }}
+            >
+              Register shop
+            </Button>
+          )}
+        </View>
         {!data && (!online || (error && !searching)) ? (
           <View className="px-4">{pageControls}</View>
         ) : map && shopMaps && data?.shops.length ? (

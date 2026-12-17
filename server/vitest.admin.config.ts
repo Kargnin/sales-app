@@ -17,6 +17,7 @@ const browserCoverage: Reporter = {
       'Apple sign-in through invitation, Shop and Visit review, deactivation and expiry',
       'Invited Salesman sign-in, Admin denial, connection recovery and sign-out',
       'Salesman sees shared approved Shops and only their own non-archived submissions',
+      'Salesman retries registration, corrects a rejection and receives approval for the same Shop',
     ]);
     for (const file of modules) {
       for (const test of file.children.allTests()) {

@@ -120,6 +120,10 @@ function SessionNavigator() {
             />
             <Stack.Screen name="(salesman)" />
             <Stack.Screen
+              name="field/shops/new"
+              options={{ title: "Register shop" }}
+            />
+            <Stack.Screen
               name="field/shops/[shopId]"
               options={{ title: "Shop details" }}
             />

@@ -94,6 +94,10 @@ export async function openClient(
   // Only the provider authorization page and its token exchange are synthetic.
   await page.context().route('**/*', async (route) => {
     const url = new URL(route.request().url());
+    if (url.origin === api && url.pathname === '/api/telemetry') {
+      errors.push('Unexpected reporting from a demo build');
+      return route.abort();
+    }
     if (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
       return route.continue();
     if (

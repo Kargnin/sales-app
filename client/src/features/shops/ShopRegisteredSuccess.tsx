@@ -1,17 +1,29 @@
 import { ScrollView, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import type { Shop } from "@sales-app/shared";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../../components/ui/text";
 import { Button } from "../../components/ui/button";
 
 export function ShopRegisteredSuccess({
-  shopName,
+  shop,
+  submission,
   onViewShop,
 }: {
-  shopName: string;
+  shop: Shop;
+  submission: boolean;
   onViewShop: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const message = {
+    pending_approval:
+      "is pending approval. Check My Submissions or Notifications for updates.",
+    approved: submission
+      ? "is approved. It’s now in Available Shops."
+      : "is approved. Review and confirm its reference location separately.",
+    rejected:
+      "was rejected. View the submission to review the reason and correct it.",
+  };
   return (
     <ScrollView
       className="flex-1 bg-canvas"
@@ -20,7 +32,7 @@ export function ShopRegisteredSuccess({
         flexGrow: 1,
         justifyContent: "center",
         paddingTop: insets.top + 16,
-        paddingBottom: 16,
+        paddingBottom: insets.bottom + 16,
       }}
     >
       <View className="w-full max-w-md self-center items-center px-6 gap-4">
@@ -33,14 +45,13 @@ export function ShopRegisteredSuccess({
           color="midnight"
           className="text-center"
         >
-          Shop Registered!
+          {submission ? "Shop submitted" : "Shop Registered!"}
         </Text>
         <Text className="text-center" accessibilityLiveRegion="polite">
-          {shopName} is approved. Review and confirm its reference location
-          separately.
+          {shop.name} {message[shop.approvalStatus]}
         </Text>
         <Button className="w-full" onPress={onViewShop}>
-          View shop
+          {submission ? "View submission" : "View shop"}
         </Button>
       </View>
     </ScrollView>

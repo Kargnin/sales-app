@@ -9,13 +9,21 @@ import { Platform } from "react-native";
 import { createShopCommandSchema } from "@sales-app/shared";
 import * as Location from "expo-location";
 import RegisterNewShopScreen from "../../../app/(admin)/shops/new";
+import { EditShopForm } from "../../features/shops/edit-shop-form";
 import { shopAdmin, store } from "../../test/shop-fixtures";
 import { hideKeyboard, showKeyboard } from "../../test/android-keyboard";
 import { useAuthStore } from "../../stores/authStore";
 
 jest.mock("expo-router", () => ({
   useIsFocused: () => true,
+  useNavigation: () => ({
+    isFocused: () => true,
+    addListener: () => jest.fn(),
+  }),
   useRouter: () => ({ replace: jest.fn(), back: jest.fn() }),
+}));
+jest.mock("expo-router/react-navigation", () => ({
+  usePreventRemove: jest.fn(),
 }));
 jest.mock("../../lib/constants", () => ({ API_BASE_URL: "https://api.test" }));
 
@@ -94,6 +102,37 @@ it("keeps Continue above the Android phone pad and releases its space on the nex
   expect(
     screen.getByRole("heading", { name: "Location Details" }),
   ).toBeVisible();
+});
+
+it("reserves Android keyboard space while correcting an address and accepts Save with the keyboard open", async () => {
+  jest.replaceProperty(Platform, "OS", "android");
+  const user = userEvent.setup();
+  const onSubmit = jest.fn().mockResolvedValue(store);
+  await render(
+    <EditShopForm
+      shop={{ ...store, approvalStatus: "rejected", addressLine: null }}
+      correctionReason="Please add the street address."
+      changed={false}
+      onSubmit={onSubmit}
+      onClose={jest.fn()}
+    />,
+  );
+  await user.type(
+    screen.getByLabelText("Address (optional)"),
+    "22 Market Road",
+    {
+      skipBlur: true,
+    },
+  );
+  await showKeyboard(0);
+  expect(screen.root).toHaveStyle({ paddingBottom: 300 });
+  await user.press(screen.getByRole("button", { name: "Save changes" }));
+  expect(onSubmit).toHaveBeenCalledWith({
+    addressLine: "22 Market Road",
+    expectedVersion: store.version,
+  });
+  await hideKeyboard();
+  expect(screen.root).toHaveStyle({ paddingBottom: 0 });
 });
 
 it("requires a location and sends only explicit coordinates when there is no address", async () => {

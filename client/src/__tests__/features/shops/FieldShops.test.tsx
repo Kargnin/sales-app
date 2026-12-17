@@ -111,7 +111,7 @@ it("shows a colleague’s shop, then only the Salesman’s own submissions with 
   expect(screen.getAllByRole("button", { name: contact })).toHaveLength(3);
   expect(
     screen.queryByRole("button", {
-      name: /Review|Register|Resubmit|New order|Switch to Map/,
+      name: /Review|Resubmit|New order|Switch to Map/,
     }),
   ).not.toBeOnTheScreen();
   await user.press(button(/^Shop Corner/));
@@ -119,6 +119,8 @@ it("shows a colleague’s shop, then only the Salesman’s own submissions with 
     pathname: "/field/shops/[shopId]",
     params: { shopId: bakery.id, source: "submissions" },
   });
+  await user.press(button("Register shop"));
+  expect(router.push).toHaveBeenLastCalledWith("/field/shops/new");
 });
 
 it("resets server cursors for search, submission approval filters and the Available view", async () => {
@@ -225,6 +227,7 @@ it("hides actions after network loss, retries and removes cached pages on denial
   await act(() => onlineManager.setOnline(false));
   expect(screen.getByRole("alert")).toHaveTextContent(/offline/);
   expect(button("Refresh shops")).toBeDisabled();
+  expect(button("Register shop")).toBeDisabled();
   expect(screen.queryByRole("button", { name: contact })).not.toBeOnTheScreen();
   await act(() => onlineManager.setOnline(true));
   await screen.findByText(/Showing saved shops/);

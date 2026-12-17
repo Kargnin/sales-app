@@ -3,6 +3,7 @@ import { hashKey, onlineManager } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import type { z } from "zod";
 import { apiClient, ApiError } from "../lib/apiClient";
+import { UnconfirmedCommandError } from "../lib/http";
 import { useAuthStore } from "../stores/authStore";
 import type { usePrivateKey } from "./usePrivateKey";
 
@@ -53,7 +54,7 @@ export function useCommand(scope: ReturnType<typeof usePrivateKey>) {
           if (error.status === 410) attempt.current = null;
           throw error;
         }
-        throw new Error(
+        throw new UnconfirmedCommandError(
           "Couldn’t confirm the result. Check your connection and submit the same details again.",
         );
       },
