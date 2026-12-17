@@ -67,17 +67,12 @@ const emptyTeam = {
     limit: 10,
   },
 };
-const emptyInbox = {
-  notifications: [],
-  unreadCount: 0,
-  readThrough: "a".repeat(64),
-  pagination: emptyTeam.pagination,
-};
+const emptyShops = { shops: [], pagination: emptyTeam.pagination };
 const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
 
 beforeEach(() => {
-  // The Admin header and field account independently request the badge.
+  // The Admin and field headers request the badge independently.
   globalThis.fetch = (url, init) =>
     String(url).endsWith("/api/notifications/unread-count")
       ? Promise.resolve(response({ unreadCount: 0 }))
@@ -198,7 +193,7 @@ it("keeps a private invitation through provider sign-in, rejects the wrong recip
         201,
       ),
     )
-    .mockResolvedValueOnce(response(emptyInbox));
+    .mockResolvedValueOnce(response(emptyShops));
   await renderRouter("./app", { initialUrl: "/invite#" + invitationToken });
   expect(await screen.findByText("Join your team")).toBeOnTheScreen();
   expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -218,10 +213,10 @@ it("keeps a private invitation through provider sign-in, rejects the wrong recip
   expect(await screen.findByText("Join Soap Co")).toBeOnTheScreen();
   await user.type(screen.getByLabelText("Username"), "newname");
   await user.press(screen.getByRole("button", { name: "Accept invitation" }));
-  expect(await screen.findByText("No updates yet")).toBeVisible();
-  expect(screen.getByRole("heading", { name: /newname/ })).toBeVisible();
+  expect(await screen.findByText("No available shops yet")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Shops" })).toBeVisible();
   expect(screen.getByText("Soap Co")).toBeVisible();
-  expect(screen.getByLabelText("Activity, tab, 1 of 2")).toBeSelected();
+  expect(screen.getByLabelText("Shops, tab, 1 of 2")).toBeSelected();
   expect(screen.getByLabelText("Me, tab, 2 of 2")).toBeVisible();
   expect(screen.queryByLabelText("Open side menu")).not.toBeOnTheScreen();
   expect(fetchMock).toHaveBeenCalledTimes(7);
@@ -319,11 +314,11 @@ it("blocks an Admin deep link through hydration and denies a Salesman without qu
   expect(getMenuItems("salesman")).toEqual([]);
   expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  fetchMock.mockResolvedValueOnce(response(emptyInbox));
+  fetchMock.mockResolvedValueOnce(response(emptyShops));
   await userEvent
     .setup()
     .press(screen.getByRole("button", { name: "Go to home" }));
-  expect(await screen.findByText("No updates yet")).toBeVisible();
+  expect(await screen.findByText("No available shops yet")).toBeVisible();
 });
 
 it("allows only the signed-in Admin menu, then sign out removes Team state and routes to login", async () => {
@@ -425,11 +420,11 @@ it("lets a signed-in Salesman dismiss an invitation without opening Admin screen
   const user = userEvent.setup();
   fetchMock
     .mockResolvedValueOnce(response({ ...account, role: "salesman" }))
-    .mockResolvedValueOnce(response(emptyInbox));
+    .mockResolvedValueOnce(response(emptyShops));
   await renderRouter("./app", { initialUrl: "/invite#" + invitationToken });
   expect(await screen.findByText("Already on a team")).toBeOnTheScreen();
   await user.press(screen.getByRole("button", { name: "Dismiss invitation" }));
-  expect(await screen.findByText("No updates yet")).toBeVisible();
+  expect(await screen.findByText("No available shops yet")).toBeVisible();
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(screen.queryByLabelText("Open side menu")).not.toBeOnTheScreen();
   expect(useInvitation.getState().token).toBeNull();

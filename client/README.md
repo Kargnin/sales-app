@@ -58,6 +58,16 @@ FND-06 provides the [native capture and upload helper](src/lib/visitPhoto.native
 
 Rebuild the native app after the camera plugin change. At SAL-05 verify permission denial, image orientation, slow transfer, cancellation, retry and account changes on Android hardware. Verify the saved photo from a second authorized session.
 
+## Salesman Shop checks
+
+Use the [local Salesman fixtures](../server/README.md#salesman-access-demo). At `/field`, open **Available Shops** and check that a colleague’s approved Shop appears. Search by name prefix, reverse the sort order and move between pages. Switch to **My Submissions** and filter by approval status. On a configured native build, **Switch to Map view** shows the current page. Select a pin and open details from its highlighted row.
+
+For an approved Shop, check **Call**, **WhatsApp** and **Directions**. These controls open the dialer, a chat without a prefilled message or directions to the recorded coordinates only after a tap. Phone numbers, addresses and location trust are visible independently of an embedded map. Pending and rejected submissions have no contact actions.
+
+Open the bell, then **View shop** on a rejection notice. Verify the current reason, refresh after a resubmission and check that the old reason disappears. **Back** returns to the inbox without marking the notice as read. An archived Shop is unavailable. The avatar opens the account page.
+
+Run `npm test -- --runInBand FieldShopDetail` from `client` to check the guarded routes, refresh failures and external links without launching other apps. Verify real link handlers and signed map tiles separately on Android.
+
 ## Android shop maps
 
 Set `GOOGLE_MAPS_ANDROID_API_KEY` in `client/.env.local` for a local Android build or in the release build environment. Use a key restricted to the Maps SDK for Android, the Android package name, and the signing certificate SHA-1 for the installed build. Follow the [Expo SDK 56 Maps setup](https://docs.expo.dev/versions/v56.0.0/sdk/map-view/) for provider configuration. Never commit the key or place it in an `EXPO_PUBLIC_` variable. Android packages contain the key, so provider restrictions are essential.

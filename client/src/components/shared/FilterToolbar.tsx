@@ -31,8 +31,8 @@ interface FilterToolbarProps<K extends string> extends SearchProps {
   onFilterChange?: (value?: K) => void;
   sort: NameSort;
   onSortChange: (value: NameSort) => void;
-  includeArchived: boolean;
-  onIncludeArchivedChange: (include: boolean) => void;
+  includeArchived?: boolean;
+  onIncludeArchivedChange?: (include: boolean) => void;
 }
 
 // The list owns its filter controls. Search, clear and the accessible filter
@@ -131,7 +131,7 @@ export function FilterToolbar<K extends string>({
   return (
     <ListToolbar
       {...search}
-      active={!!activeFilter || sort !== "name_asc" || includeArchived}
+      active={!!activeFilter || sort !== "name_asc" || !!includeArchived}
       filterLabel="Filter and sort options"
       filters={
         <>
@@ -160,14 +160,16 @@ export function FilterToolbar<K extends string>({
               </View>
             </>
           )}
-          <Button
-            variant={includeArchived ? "primary" : "secondary"}
-            accessibilityState={{ selected: includeArchived }}
-            onPress={() => onIncludeArchivedChange(!includeArchived)}
-            className="self-start px-4"
-          >
-            Include archived
-          </Button>
+          {onIncludeArchivedChange && (
+            <Button
+              variant={includeArchived ? "primary" : "secondary"}
+              accessibilityState={{ selected: includeArchived }}
+              onPress={() => onIncludeArchivedChange(!includeArchived)}
+              className="self-start px-4"
+            >
+              Include archived
+            </Button>
+          )}
           <Text role="heading" variant="heading-sm">
             Sort by
           </Text>

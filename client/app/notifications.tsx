@@ -18,7 +18,16 @@ import { useCursorPages } from "../src/hooks/useCursorPages";
 import { useNotifications } from "../src/hooks/queries/useNotifications";
 
 function destinationFor(role: UserRole, item: Notification): Href | null {
-  // Only the Admin detail and review screens are available at this stage.
+  // Shop decisions go to the registering Salesman. Read the current
+  // submission even when the notice predates a correction or approval.
+  if (hasPermission(role, "shops:read-submissions")) {
+    return item.destination === "shop_detail"
+      ? {
+          pathname: "/field/shops/[shopId]",
+          params: { shopId: item.relatedEntityId, source: "submissions" },
+        }
+      : null;
+  }
   if (!hasPermission(role, "admin:access")) return null;
   switch (item.destination) {
     case "shop_review":

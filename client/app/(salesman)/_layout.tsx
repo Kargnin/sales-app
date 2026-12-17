@@ -10,15 +10,15 @@ export default function SalesmanLayout() {
     <RouteGuard permission="salesman:access">
       {({ role }) => (
         <Tabs backBehavior="history" screenOptions={options}>
-          <Tabs.Protected guard={hasPermission(role, "notifications:read")}>
+          <Tabs.Protected guard={hasPermission(role, "shops:read")}>
             <Tabs.Screen
               name="field/index"
               options={{
-                title: "Activity",
-                tabBarAccessibilityLabel: "Activity, tab, 1 of 2",
+                title: "Shops",
+                tabBarAccessibilityLabel: "Shops, tab, 1 of 2",
                 tabBarIcon: ({ color, focused }) => (
                   <Ionicons
-                    name={focused ? "time" : "time-outline"}
+                    name={focused ? "storefront" : "storefront-outline"}
                     color={color}
                     size={22}
                   />

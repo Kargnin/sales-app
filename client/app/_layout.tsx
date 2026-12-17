@@ -119,6 +119,10 @@ function SessionNavigator() {
               options={{ title: "Notifications" }}
             />
             <Stack.Screen name="(salesman)" />
+            <Stack.Screen
+              name="field/shops/[shopId]"
+              options={{ title: "Shop details" }}
+            />
           </Stack.Protected>
         </Stack>
       </BottomSheetModalProvider>

@@ -77,6 +77,8 @@ beforeEach(() => {
           pendingApprovals: 1,
           totalVisits: 0,
         });
+      if (path === "/api/shops")
+        return reply({ shops: [], pagination: empty.pagination });
       if (path === "/api/orders")
         return reply({ orders: [], pagination: empty.pagination });
       if (path === "/api/visits")
@@ -126,7 +128,7 @@ const approved = {
   message: store.name + " is available.",
 } as const;
 
-it("previews the recipient’s inbox and never links a Salesman to an Admin destination", async () => {
+it("opens the Salesman inbox from Shops without linking to Admin screens", async () => {
   const user = userEvent.setup();
   session.mockReturnValue(salesman);
   list.mockImplementation(() =>
@@ -153,24 +155,24 @@ it("previews the recipient’s inbox and never links a Salesman to an Admin dest
       pagination: { ...first.pagination, totalCount: 3 },
     }),
   );
+  count.mockReturnValue(3);
   await renderRouter("./app", { initialUrl: "/" });
-  expect(await screen.findByText(approved.message)).toBeVisible();
-  expect(list).toHaveBeenCalledTimes(1);
-  expect(count).not.toHaveBeenCalled();
+  expect(await button("Available Shops")).toBeSelected();
+  expect(list).not.toHaveBeenCalled();
   await user.press(await button("Notifications, 3 unread"));
+  expect(await screen.findByText(approved.message)).toBeVisible();
+  expect(await button("View shop")).toBeEnabled();
   expect(await screen.findByText("3 unread")).toBeVisible();
   expect(screen.getByText("Order dispatched")).toBeVisible();
   expect(screen.getByText("Visit approved")).toBeVisible();
   expect(
     screen.queryByRole("button", {
-      name: /View (order|shop|visit)|Review shop/,
+      name: /View (order|visit)|Review shop/,
     }),
   ).not.toBeOnTheScreen();
   expect(await button("Mark all as read")).toBeEnabled();
   await user.press(await button("Back"));
-  expect(
-    await screen.findByRole("heading", { name: "Recent activity" }),
-  ).toBeVisible();
+  expect(await button("Available Shops")).toBeSelected();
   expect(patch).not.toHaveBeenCalled();
 });
 
@@ -187,12 +189,10 @@ it("returns to the field from an inbox deep link and disables changes while offl
   await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   expect(patch).not.toHaveBeenCalled();
   await user.press(await button("Go to home"));
-  expect(
-    await screen.findByRole("heading", { name: "Recent activity" }),
-  ).toBeVisible();
+  expect(await button("Available Shops")).toBeSelected();
 });
 
-it("blocks the field while verifying identity and discards saved activity when access is denied", async () => {
+it("blocks the inbox while verifying identity and discards saved notices when access is denied", async () => {
   const user = userEvent.setup();
   session.mockReturnValue(salesman);
   let resolveSession!: (value: Response) => void;
@@ -203,15 +203,15 @@ it("blocks the field while verifying identity and discards saved activity when a
   list
     .mockResolvedValueOnce(reply({ ...first, notifications: [approved] }))
     .mockResolvedValueOnce(reply({ error: "Forbidden" }, 403));
-  await renderRouter("./app", { initialUrl: "/field" });
+  await renderRouter("./app", { initialUrl: "/notifications" });
   expect(
     screen.getByRole("status", { name: "Checking your session" }),
   ).toBeVisible();
-  expect(screen.queryByText("Recent activity")).not.toBeOnTheScreen();
+  expect(screen.queryByText("Notifications")).not.toBeOnTheScreen();
   expect(list).not.toHaveBeenCalled();
   await act(() => resolveSession(reply(salesman)));
   expect(await screen.findByText(approved.message)).toBeVisible();
-  await user.press(await button("Refresh activity"));
+  await user.press(await button("Refresh"));
   expect(
     await screen.findByRole("heading", { name: "Access denied" }),
   ).toBeVisible();
@@ -231,20 +231,22 @@ it("keeps a field session through a failed refresh and clears the shell on expir
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce(reply(empty))
     .mockResolvedValueOnce(reply({ error: "Expired" }, 401));
-  await renderRouter("./app", { initialUrl: "/field" });
+  await renderRouter("./app", { initialUrl: "/notifications" });
   expect(await screen.findByText(approved.message)).toBeVisible();
-  await user.press(await button("Refresh activity"));
-  expect(await screen.findByRole("alert")).toHaveTextContent(/saved activity/);
+  await user.press(await button("Refresh"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /saved notifications/,
+  );
   expect(screen.getByText(approved.message)).toBeVisible();
-  expect(await button("Notifications, unread count unavailable")).toBeVisible();
+  expect(await button("Mark as read")).toBeDisabled();
   await user.press(await button("Retry"));
-  expect(await screen.findByText("No updates yet")).toBeVisible();
+  expect(await screen.findByText("No notifications yet")).toBeVisible();
   expect(session).toHaveBeenCalledTimes(1);
-  await user.press(await button("Refresh activity"));
+  await user.press(await button("Refresh"));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     /session is no longer active/i,
   );
-  expect(screen.queryByText("Recent activity")).not.toBeOnTheScreen();
+  expect(screen.queryByText("Notifications")).not.toBeOnTheScreen();
   expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
 });
 

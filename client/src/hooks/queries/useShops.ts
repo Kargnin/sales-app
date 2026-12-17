@@ -3,11 +3,13 @@ import { useIsFocused } from "expo-router";
 import { useCommand } from "../useCommand";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  isAvailableShop,
   type UpdateShopInput,
   type Shop,
   shopListSchema,
   shopQuerySchema,
   shopSchema,
+  shopSubmissionListSchema,
 } from "@sales-app/shared";
 import { apiClient, ApiError } from "../../lib/apiClient";
 import { usePrivateKey } from "../usePrivateKey";
@@ -26,6 +28,43 @@ export function useShops(
     params,
     options,
   );
+}
+
+export function useFieldShops(
+  submissions: boolean,
+  params: Omit<z.input<typeof shopQuerySchema>, "includeArchived">,
+  enabled: boolean,
+) {
+  // The same page and search have different projections in the two views.
+  const resource = submissions ? "shop-submissions" : "shops";
+  const [tenantId, userId] = usePrivateKey(resource);
+  const client = useQueryClient();
+  const schema = submissions
+    ? shopSubmissionListSchema.refine(({ shops }) =>
+        shops.every(
+          (shop) =>
+            shop.tenantId === tenantId && shop.registeredByUserId === userId,
+        ),
+      )
+    : shopListSchema.refine(({ shops }) =>
+        shops.every(
+          (shop) => shop.tenantId === tenantId && isAvailableShop(shop),
+        ),
+      );
+  const list = useListQuery(
+    resource,
+    submissions ? "/api/shops/submissions" : "/api/shops",
+    shopQuerySchema,
+    schema,
+    params,
+    { enabled, staleTime: 0 },
+  );
+  const denied = list.error instanceof ApiError && list.error.status === 403;
+  useEffect(() => {
+    if (denied)
+      client.removeQueries({ queryKey: [tenantId, userId, resource] });
+  }, [client, denied, tenantId, userId, resource]);
+  return { list, denied };
 }
 
 export type ShopAction = "archive" | "restore" | "confirm-location";

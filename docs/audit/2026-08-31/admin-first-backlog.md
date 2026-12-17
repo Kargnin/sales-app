@@ -649,7 +649,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `FND-03`–`FND-05`, `SAL-01`
 
-**Status.** Independent review and 855 tests across 83 suites passed locally. CI is pending. The first Android emulator walkthrough for the Salesman shell is planned with SAL-03.
+**Status.** Independent review and 855 tests across 83 suites passed locally. Client, Server and Shared passed [CI at `f3d0220`](https://github.com/Kargnin/sales-app/actions/runs/49994006474). The first Salesman Android emulator walkthrough is scheduled with SAL-04.
 
 - [x] Route active Salesmen to [the field tabs](../../../client/app/%28salesman%29/_layout.tsx) at `/field`.
 - [x] Reuse permission-aware guards and block rendering until identity resolves.
@@ -657,7 +657,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 - [x] Add notification badge, loading, unauthorized, expired-session, and connectivity-required states.
 - [x] Keep valid credentials on temporary network failure while preventing protected actions from claiming success without server acknowledgement.
 
-**Demo.** Follow the [field sign-in journey](./implementation-status.md#sal-02--guarded-salesman-shell) with a local invitation. Check **Activity**, **Me**, a denied Admin link and a failed notification update before signing out.
+**Demo.** Follow the [field sign-in journey](./implementation-status.md#sal-02--guarded-salesman-shell) with a local invitation. Check the first tab, **Me**, a denied Admin link and a failed notification update before signing out.
 
 **Acceptance:** an invited Salesman logs in online and lands in a guarded shell, cannot enter Admin UI, and sees a recoverable connectivity-required state rather than being logged out during a temporary network failure.
 
@@ -667,11 +667,16 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `SAL-01`, `SAL-02`, `FND-07`
 
-- [ ] Show all approved, non-archived Tenant Shops in Available Shops, regardless of who registered or previously visited them.
-- [ ] Show Shops registered by the signed-in Salesman in a separate My Submissions view with pending/rejected correction states.
-- [ ] Add bounded search/filter and native-mobile map queries, virtualized lists, and active-view-only rendering.
-- [ ] Preserve useful call, WhatsApp, directions, and detail actions with status-aware availability.
-- [ ] Add loading, denied, empty, network-error, retry, and stale-response states.
+**Status.** Independent review and 868 tests across 85 suites passed locally. CI is pending.
+
+- [x] Show all approved, non-archived Tenant Shops in Available Shops, regardless of who registered or previously visited them.
+- [x] Show Shops registered by the signed-in Salesman in a separate My Submissions view with pending/rejected correction states.
+- [x] Add bounded search/filter and native-mobile map queries, virtualized lists, and active-view-only rendering.
+- [x] Preserve useful call, WhatsApp, directions, and detail actions with status-aware availability.
+- [x] Add loading, denied, empty, network-error, retry, and stale-response states.
+- [ ] Check native navigation and map controls on the emulator with SAL-04. Verify performance and real contact handlers on physical Android hardware.
+
+**Demo.** Follow the [Salesman Shop checks](../../../client/README.md#salesman-shop-checks). Verify the difference between a shared approved Shop and a private submission. Interrupt a refresh, retry, then open a rejection notice. See the [verification record](./implementation-status.md#sal-03--available-shops-and-my-submissions).
 
 **Acceptance:** connected views enforce the Tenant/approval/archive policy, never imply Shop ownership, and remain usable on representative low-end Android devices.
 

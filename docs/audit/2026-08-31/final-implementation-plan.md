@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. [SAL-01](./implementation-status.md#sal-01--salesman-access-and-provenance) passed [CI at `3bbbec3`](https://github.com/Kargnin/sales-app/actions/runs/49992431085). See [current status](./implementation-status.md) for [SAL-02](./admin-first-backlog.md#sal-02--build-the-guarded-online-salesman-shell). The next task after acceptance is [SAL-03](./admin-first-backlog.md#sal-03--build-available-shops-and-my-submissions).
+Updated 17 December 2026. SAL-02 passed [CI at `f3d0220`](https://github.com/Kargnin/sales-app/actions/runs/49994006474). [SAL-03](./admin-first-backlog.md#sal-03--build-available-shops-and-my-submissions) passed local checks and awaits CI. The next numbered Salesman task is [SAL-04](./admin-first-backlog.md#sal-04--complete-salesman-shop-registration).
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 

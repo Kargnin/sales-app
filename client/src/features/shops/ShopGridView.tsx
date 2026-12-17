@@ -3,31 +3,30 @@ import type { ReactElement } from "react";
 import type { Shop } from "@sales-app/shared";
 import { Text } from "../../components/ui/text";
 import { Card } from "../../components/ui/card";
-import { ShopCard, type ShopCardAction } from "./ShopCard";
 
-interface ShopGridViewProps {
-  shops: Shop[];
+interface ShopGridViewProps<T extends Shop> {
+  shops: T[];
   columns: number;
   wide: boolean;
   isLoading: boolean;
   isRefetching: boolean;
   onRefresh: () => void;
-  onShopPress: (shop: Shop) => void;
-  actionFor: (shop: Shop) => ShopCardAction;
+  renderShop: (shop: T) => ReactElement;
+  empty: { title: string; message: string };
   footer: ReactElement | null;
 }
 
-export function ShopGridView({
+export function ShopGridView<T extends Shop>({
   shops,
   isLoading,
   isRefetching,
   onRefresh,
-  onShopPress,
-  actionFor,
+  renderShop,
+  empty,
   columns: gridColumns,
   wide,
   footer,
-}: ShopGridViewProps) {
+}: ShopGridViewProps<T>) {
   const columns = wide ? 1 : gridColumns;
   return (
     <FlatList
@@ -48,12 +47,7 @@ export function ShopGridView({
           style={{ width: `${100 / columns}%`, paddingHorizontal: 6 }}
           className={wide ? "pb-1" : "pb-3"}
         >
-          <ShopCard
-            shop={item}
-            wide={wide}
-            onPress={() => onShopPress(item)}
-            action={actionFor(item)}
-          />
+          {renderShop(item)}
         </View>
       )}
       ListEmptyComponent={
@@ -69,9 +63,9 @@ export function ShopGridView({
         ) : (
           <Card className="m-2 gap-2">
             <Text variant="heading-sm" color="charcoal">
-              No shops found
+              {empty.title}
             </Text>
-            <Text>Try another name or filter, or register a shop.</Text>
+            <Text>{empty.message}</Text>
           </Card>
         )
       }

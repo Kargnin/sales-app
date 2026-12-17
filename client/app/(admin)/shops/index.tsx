@@ -15,24 +15,21 @@ import { useAdminLayout } from "../../../src/components/layout/use-admin-layout"
 import { useDashboardMetrics } from "../../../src/hooks/queries/useDashboardMetrics";
 import { useShops } from "../../../src/hooks/queries/useShops";
 import {
+  ShopCard,
   ShopGridView,
   getShopMaps,
   ShopViewToggleFAB,
 } from "../../../src/features/shops";
 import {
   FilterToolbar,
-  type FilterOption,
   type NameSort,
 } from "../../../src/components/shared/FilterToolbar";
-import { approvalLabels } from "../../../src/features/shops/ShopCard";
+import {
+  approvalFilters,
+  approvalLabels,
+} from "../../../src/features/shops/ShopCard";
 import { ApiError } from "../../../src/lib/apiClient";
 import { openNewOrder } from "../../../src/features/orders/new-order-button";
-
-const filterOptions: FilterOption<ShopStatus>[] = [
-  { key: "approved", label: "Approved" },
-  { key: "pending_approval", label: "Pending Approval" },
-  { key: "rejected", label: "Rejected" },
-];
 
 export default function AllShopsScreen() {
   const focused = useIsFocused();
@@ -61,6 +58,26 @@ export default function AllShopsScreen() {
     void metrics.refetch();
   };
   const openShop = (shop: Shop) => router.push(`/(admin)/shops/${shop.id}`);
+  const actionFor = (shop: Shop) => {
+    if (!shop.archivedAt && shop.approvalStatus === "pending_approval")
+      return {
+        label: "Review shop",
+        accessibilityLabel: `Review ${shop.name}`,
+        highlight: true,
+        onPress: () => router.push(`/shop-approvals/${shop.id}`),
+      };
+    if (isAvailableShop(shop))
+      return {
+        label: "New Order",
+        accessibilityLabel: `New order for ${shop.name}`,
+        onPress: () => openNewOrder(shop.id),
+      };
+    return {
+      label: "View details",
+      accessibilityLabel: `View details for ${shop.name}`,
+      onPress: () => openShop(shop),
+    };
+  };
   const pageControls = (
     <PageControls pagination={data?.pagination} pages={pages} />
   );
@@ -98,7 +115,7 @@ export default function AllShopsScreen() {
             pages.reset();
             setApprovalStatus(status);
           }}
-          filterOptions={filterOptions}
+          filterOptions={approvalFilters}
           sort={sort}
           onSortChange={(value) => {
             pages.reset();
@@ -176,30 +193,18 @@ export default function AllShopsScreen() {
               isLoading={isPending}
               isRefetching={isRefetching}
               onRefresh={refresh}
-              actionFor={(shop) => {
-                if (
-                  !shop.archivedAt &&
-                  shop.approvalStatus === "pending_approval"
-                )
-                  return {
-                    label: "Review shop",
-                    accessibilityLabel: `Review ${shop.name}`,
-                    highlight: true,
-                    onPress: () => router.push(`/shop-approvals/${shop.id}`),
-                  };
-                if (isAvailableShop(shop))
-                  return {
-                    label: "New Order",
-                    accessibilityLabel: `New order for ${shop.name}`,
-                    onPress: () => openNewOrder(shop.id),
-                  };
-                return {
-                  label: "View details",
-                  accessibilityLabel: `View details for ${shop.name}`,
-                  onPress: () => openShop(shop),
-                };
+              empty={{
+                title: "No shops found",
+                message: "Try another name or filter, or register a shop.",
               }}
-              onShopPress={openShop}
+              renderShop={(shop) => (
+                <ShopCard
+                  shop={shop}
+                  wide={contentWidth >= 768}
+                  onPress={() => openShop(shop)}
+                  action={actionFor(shop)}
+                />
+              )}
               footer={pageControls}
             />
           </View>

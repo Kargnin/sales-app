@@ -10,7 +10,9 @@ import { config } from '../config.js';
 import { db } from '../db/connection.js';
 import { openClient } from './helpers/browser.js';
 import {
+  createShop,
   registerAdmin,
+  registerSalesman,
   signIn,
   missingEvidence,
   shopInput,
@@ -291,7 +293,8 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
     if (origin !== api || pathname === '/api/users/me') return;
     if (
       /^\/api\/(dashboard|users|tenant|visits)(\/|$)/.test(pathname) ||
-      searchParams.get('approvalStatus') === 'pending_approval'
+      (pathname === '/api/shops' &&
+        searchParams.get('approvalStatus') === 'pending_approval')
     )
       adminRequests.push(pathname);
   });
@@ -302,8 +305,8 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   const username = 'seller_' + randomUUID().slice(0, 8);
   await fill('Username', username);
   await click('Accept invitation');
-  const activity = page.getByLabel(/^Activity, tab/);
-  await activity.waitFor();
+  const shops = button('Available Shops');
+  await shops.waitFor();
   const user = userSchema.parse(
     await (await page.request.get(api + '/api/users/me')).json(),
   );
@@ -319,7 +322,7 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
     await page.goto(web + path);
     await see('Access denied');
     await click('Go to home');
-    await activity.waitFor();
+    await shops.waitFor();
   }
 
   // One failed identity read must hide protected screens and preserve the session.
@@ -330,16 +333,16 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   );
   await page.reload();
   await see('Can’t verify your session');
-  expect(await activity.count()).toBe(0);
+  expect(await shops.count()).toBe(0);
   expect(await button('Continue with Google').count()).toBe(0);
   await click('Try again');
-  await activity.click();
+  await see('No available shops yet');
   await button('Notifications, 0 unread').waitFor();
   await page.context().setOffline(true);
-  await see('You’re offline. Reconnect to refresh your activity.');
-  expect(await button('Refresh activity').isDisabled()).toBe(true);
+  await see('You’re offline. Reconnect to refresh shops.');
+  expect(await button('Refresh shops').isDisabled()).toBe(true);
   await page.context().setOffline(false);
-  await button('Notifications, 0 unread').waitFor();
+  await see('No available shops yet');
 
   // A real review creates an unread notification for this Salesman.
   const response = await page.request.post(api + '/api/shops', {
@@ -355,7 +358,14 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   await page.reload();
   await click('Notifications, 1 unread');
   await see('1 unread');
-  expect(await button(/Review shop|View shop/).count()).toBe(0);
+  expect(await button('Review shop').count()).toBe(0);
+  await click('View shop');
+  await page.waitForURL(
+    web + '/field/shops/' + shop.id + '?source=submissions',
+  );
+  await button('Call Corner Store').waitFor();
+  await click('Back');
+  await see('1 unread');
   await page.route('**/api/notifications/*/read', (route) => route.abort(), {
     times: 1,
   });
@@ -366,6 +376,8 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   await see('0 unread');
 
   await click('Back');
+  await click('My Submissions');
+  await button(/^Shop Corner Store, Approved/).waitFor();
   await click('Open my account');
   await see('Salesman · Active');
   await click('Sign out');
@@ -373,7 +385,7 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   await button('Continue with Google').waitFor();
   expect((await page.request.get(api + '/api/users/me')).status()).toBe(401);
   await click('Continue with Google');
-  await activity.click();
+  await shops.waitFor();
   await button('Notifications, 0 unread').waitFor();
   await request(app)
     .patch('/api/users/' + user.id)
@@ -383,6 +395,98 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   await click('Notifications, 0 unread');
   await see('Your session is no longer active. Please sign in again.');
   await button('Continue with Google').waitFor();
-  expect(await activity.count()).toBe(0);
+  expect(await shops.count()).toBe(0);
   expect(adminRequests).toEqual([]);
+});
+
+it('Salesman sees shared approved Shops and only their own non-archived submissions', async () => {
+  const admin = await registerAdmin();
+  const registrant = await registerSalesman(admin);
+  const colleague = await registerSalesman(admin);
+  const shared = await createShop(registrant, 'Corner Store');
+  await createShop(registrant, 'Private Store');
+  const archived = await createShop(colleague, 'Closed Store');
+  const rejected = await createShop(colleague, 'Dairy Market');
+  await createShop(colleague, 'East Market');
+  const change = (id: string, action: 'approve' | 'archive' | 'reject') =>
+    request(app)
+      .post('/api/shops/' + id + '/' + action)
+      .set('Cookie', admin.cookie)
+      .send({
+        submissionId: randomUUID(),
+        expectedVersion: action === 'archive' ? 2 : 1,
+        ...(action === 'reject' && { reason: 'Correct the phone number' }),
+      })
+      .expect(200);
+  await change(shared.id, 'approve');
+  await change(archived.id, 'approve');
+  await change(archived.id, 'archive');
+  await change(rejected.id, 'reject');
+
+  const { page, see, click, fill, button } = await openClient('google', {
+    email: colleague.email,
+  });
+  await click('Continue with Google');
+  const available = button(/^Shop Corner Store, Approved/);
+  const rows = button(/^Shop .+,/);
+  const contacts = button(/^(Call |WhatsApp |Directions to )/);
+  await available.waitFor();
+  expect(await rows.count()).toBe(1);
+  expect(await button(/switch to map view/i).count()).toBe(0);
+  expect(await contacts.count()).toBe(3);
+  await page.route(api + '/api/shops?*', (route) => route.abort(), {
+    times: 1,
+  });
+  await click('Refresh shops');
+  await see('Couldn’t refresh. Showing saved shops.');
+  await available.waitFor();
+  expect(await contacts.count()).toBe(0);
+  await click('Retry');
+  await button('Call Corner Store').waitFor();
+  await fill('Search by name', 'Market');
+  await see('No shops found');
+  await click('Clear search');
+  await available.click();
+  await page.waitForURL(web + '/field/shops/' + shared.id);
+  await button('Call Corner Store').waitFor();
+
+  // Capture links before they can leave the browser. Dialling is tested
+  // separately with a mocked native Linking API, never a live phone handler.
+  const links = await page.evaluateHandle(() => {
+    const opened: string[] = [];
+    window.open = (url) => {
+      opened.push(String(url));
+      return null;
+    };
+    return opened;
+  });
+  await click('WhatsApp Corner Store');
+  await click('Directions to Corner Store');
+  expect(await links.jsonValue()).toEqual([
+    'https://wa.me/919876543210',
+    'https://www.google.com/maps/dir/?api=1&destination=19.076,72.8777',
+  ]);
+  await click('Back');
+  await click('My Submissions');
+  const pending = button(/^Shop East Market, Pending Approval/);
+  const declined = button(/^Shop Dairy Market, Rejected/);
+  await pending.waitFor();
+  await declined.waitFor();
+  expect(await rows.count()).toBe(2);
+  expect(await contacts.count()).toBe(0);
+  await click('Filter and sort options');
+  await click('Filter Rejected');
+  await click('Apply filters');
+  await pending.waitFor({ state: 'hidden' });
+  await declined.click();
+  await page.waitForURL(
+    web + '/field/shops/' + rejected.id + '?source=submissions',
+  );
+  await see('Correct the phone number');
+  expect(await contacts.count()).toBe(0);
+
+  // The colleague may view the Shop but cannot use the registrant's private link.
+  await page.goto(web + '/field/shops/' + shared.id + '?source=submissions');
+  await see('This shop is unavailable.');
+  expect(await contacts.count()).toBe(0);
 });

@@ -1,14 +1,18 @@
 import { View, TouchableOpacity } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import type { Shop } from "@sales-app/shared";
+import type { Shop, ShopStatus } from "@sales-app/shared";
 import { Text } from "../../components/ui/text";
 import { Button } from "../../components/ui/button";
 
 export const approvalLabels = {
   approved: "Approved",
-  rejected: "Rejected",
   pending_approval: "Pending Approval",
+  rejected: "Rejected",
 };
+
+export const approvalFilters = (
+  Object.keys(approvalLabels) as ShopStatus[]
+).map((key) => ({ key, label: approvalLabels[key] }));
 
 export function shopStatusColor(shop: Shop) {
   if (shop.archivedAt) return "bg-stone-border";
@@ -21,6 +25,18 @@ export function shopStatusColor(shop: Shop) {
 export function shopStatusLabel(shop: Shop) {
   return (
     approvalLabels[shop.approvalStatus] + (shop.archivedAt ? " · Archived" : "")
+  );
+}
+
+export function ShopStatusBadge({ shop }: { shop: Shop }) {
+  return (
+    <Text
+      variant="caption"
+      color="midnight"
+      className={`rounded-pill px-2 py-1 text-center font-body-medium ${shopStatusColor(shop)}`}
+    >
+      {shopStatusLabel(shop)}
+    </Text>
   );
 }
 
@@ -42,13 +58,7 @@ export function ShopCard({ shop, wide, onPress, action }: ShopCardProps) {
   const status = shopStatusLabel(shop);
   const badge = (
     <View className={wide ? "w-[28%] items-start" : "items-center"}>
-      <Text
-        variant="caption"
-        color="midnight"
-        className={`rounded-pill px-2 py-1 text-center font-body-medium ${shopStatusColor(shop)}`}
-      >
-        {status}
-      </Text>
+      <ShopStatusBadge shop={shop} />
     </View>
   );
   return (

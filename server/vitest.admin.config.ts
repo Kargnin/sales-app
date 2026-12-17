@@ -16,6 +16,7 @@ const browserCoverage: Reporter = {
       'Google sign-in through Shop and Product setup to a refunded phone Order',
       'Apple sign-in through invitation, Shop and Visit review, deactivation and expiry',
       'Invited Salesman sign-in, Admin denial, connection recovery and sign-out',
+      'Salesman sees shared approved Shops and only their own non-archived submissions',
     ]);
     for (const file of modules) {
       for (const test of file.children.allTests()) {
