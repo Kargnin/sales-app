@@ -130,6 +130,8 @@ it('waits 30 days, revokes public links and drains the nested ledger in bounded 
     });
   const invite = db.collection('invitations').doc(randomUUID());
   batch.create(invite, { tenantId, email: 'invited@example.com' });
+  const pending = tenant.collection('shopNoticeOutbox').doc(randomUUID());
+  batch.create(pending, { tenantId, userId: admin.id });
   await batch.commit();
   const links = db.collection('orderLinks').where('tenantId', '==', tenantId);
   expect((await links.get()).size).toBe(1);
@@ -150,6 +152,7 @@ it('waits 30 days, revokes public links and drains the nested ledger in bounded 
   expect((await receipt(tenantId).get()).exists).toBe(false);
   expect((await links.get()).empty).toBe(true);
   expect((await invite.get()).exists).toBe(false);
+  expect((await pending.get()).exists).toBe(false);
   expect((await ref.get()).exists).toBe(false);
   await Promise.all([runRetentionBatch(due), runRetentionBatch(due)]);
   expect((await receipt(tenantId).get()).data()).toEqual({

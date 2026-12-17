@@ -1,6 +1,6 @@
 # Sales App implementation audit
 
-Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). FND-08 passed. ADM-00 covers Order cancellation during Shop rejection. The September validation results below are historical. They do not establish readiness for the current stack.
+Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). The [ADM-01 demo](./admin-first-backlog.md#adm-01--secure-and-centralize-the-shop-lifecycle) covers Shop review, resubmission and archival through the API. The September validation results below are historical. They do not establish readiness for the current stack.
 
 ## Reports
 

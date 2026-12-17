@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   productSchema,
   shopReferenceLocationRevisionSchema,
+  shopTransitionSchemas,
+  updateShopCommandSchema,
   visitEvidenceCaptureSchema,
   visitEvidenceSchema,
 } from '../schemas/index';
@@ -19,6 +21,49 @@ const device = {
 };
 
 describe('Catalog wire contracts', () => {
+  it('requires the submission and current version on every named Shop transition', () => {
+    const input = { submissionId: id, expectedVersion: 1 };
+    for (const [action, schema] of Object.entries(shopTransitionSchemas)) {
+      const body =
+        action === 'reject' ? { ...input, reason: 'Wrong phone' } : input;
+      expect(schema.parse(body)).toEqual(body);
+      for (const fields of [
+        { submissionId: undefined },
+        { expectedVersion: undefined },
+        { expectedVersion: 0 },
+        { action },
+        { approvalStatus: 'approved' },
+        { archivedAt: capturedAt },
+        { registeredByUserId: id },
+        { name: 'New name' },
+      ])
+        expect(schema.safeParse({ ...body, ...fields }).success).toBe(false);
+    }
+    expect(shopTransitionSchemas.reject.safeParse(input).success).toBe(false);
+    expect(
+      shopTransitionSchemas.reject.safeParse({ ...input, reason: ' ' }).success,
+    ).toBe(false);
+    expect(
+      shopTransitionSchemas.reject.parse({
+        ...input,
+        reason: '  Wrong phone  ',
+      }).reason,
+    ).toBe('Wrong phone');
+  });
+
+  it('keeps lifecycle fields out of a valid Shop edit', () => {
+    const input = { submissionId: id, expectedVersion: 1, name: 'New name' };
+    for (const fields of [
+      { status: 'approved' },
+      { approvalStatus: 'approved' },
+      { action: 'resubmit' },
+      { archivedAt: capturedAt, archivedByUserId: id },
+    ])
+      expect(
+        updateShopCommandSchema.safeParse({ ...input, ...fields }).success,
+      ).toBe(false);
+  });
+
   it('requires canonical decimal prices and excludes internal .nameKey from responses', () => {
     const product = {
       id,

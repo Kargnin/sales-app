@@ -12,7 +12,7 @@ import {
   type Actor,
 } from './helpers/fixtures.js';
 import { app } from './helpers/http.js';
-import { shops, tenantRef } from '../db/schema.js';
+import { tenantRef } from '../db/schema.js';
 
 describe('Shop registration, review and Visit Sessions', () => {
   let admin: Actor, salesman: Actor, teammate: Actor, outsider: Actor;
@@ -129,10 +129,11 @@ describe('Shop registration, review and Visit Sessions', () => {
           })
           .expect(200);
       if (state === 'archived')
-        await shops(admin.tenantId).doc(shop.id).update({
-          archivedAt: new Date().toISOString(),
-          archivedByUserId: admin.id,
-        });
+        await request(app)
+          .post('/api/shops/' + shop.id + '/archive')
+          .set('Cookie', admin.cookie)
+          .send({ submissionId: randomUUID(), expectedVersion: 1 })
+          .expect(200);
       await checkIn(salesman, shop.id).expect(409);
       await request(app)
         .post('/api/orders')

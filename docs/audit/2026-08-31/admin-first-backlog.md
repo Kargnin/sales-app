@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 starts the Admin milestone. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 passed CI and ADM-01 passed independent local checks. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -269,7 +269,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Delegate Shop-rejection Order changes to that Interface in one Tenant-scoped, idempotent transaction. Test concurrent commands.
 - [x] Return a typed cancellation count that the Shop Lifecycle Module can use without knowing Order storage details.
 - [x] Reuse the Order lifecycle and its cancellation logic for `ADM-06`. Keep inventory outside this workflow.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared [CI at `4d51abf`](https://github.com/Kargnin/sales-app/actions/runs/49943816909).
 
 **Demo.** Run `npm run test:emulator --workspace=server`. The [Shop rejection suite](../../../server/src/__tests__/shop-rejection.test.ts) exercises the normal zero-Order case, then uses synthetic Orders to verify pre-dispatch cancellation, payment history, refunds, revenue and competing commands. See the [implementation notes](./implementation-status.md#adm-00--order-cancellation-on-shop-rejection).
 
@@ -281,14 +281,19 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`–`FND-04`, `ADM-00`
 
-- [ ] Create a Shop Lifecycle Module for create, approve, reject, edit details, archive, and restore, with named endpoints/commands consuming the archival persistence owned by `FND-02`.
-- [ ] Remove `status` from generic update input and enforce allowed transition source states.
-- [ ] Require and retain a rejection reason; allow authorized correction of rejected Shop details and explicit `rejected → pending_approval` resubmission on the same Shop.
-- [ ] Apply the accepted rejection effects to open Orders through the Order Lifecycle interface.
-- [ ] Replace hard delete with archive/soft-delete and preserve Visits, Orders, Payments, and audit history; only the governed `FND-08` path may later redact or erase data under `DEC-036`.
-- [ ] Store archival separately from approval; exclude Archived Shops from new Visit/Order selection, keep existing Orders independent, and restore the prior approval state.
-- [ ] Write typed domain/outbox events in the same Firestore transaction as the Shop change, then deliver Notification projections through an idempotent bounded dispatcher.
-- [ ] Add lifecycle, concurrency, tenant, history-retention, and bypass regression tests.
+**Status:** Independent review and 422 local tests passed. CI pending.
+
+- [x] Create a Shop Lifecycle Module for create, approve, reject, edit details, archive, and restore, with named endpoints/commands consuming the archival persistence owned by `FND-02`.
+- [x] Remove `status` from generic update input and enforce allowed transition source states.
+- [x] Require and retain a rejection reason. Allow authorized correction of rejected Shop details and explicit `rejected → pending_approval` resubmission on the same Shop.
+- [x] Apply the accepted rejection effects to open Orders through the Order Lifecycle interface.
+- [x] Replace hard delete with archive/soft-delete and preserve Visits, Orders, Payments, and audit history. Only the governed `FND-08` path may later redact or erase data under `DEC-036`.
+- [x] Store archival separately from approval. Exclude Archived Shops from new Visit/Order selection, keep existing Orders independent, and restore the prior approval state.
+- [x] Write typed domain/outbox events in the same Firestore transaction as the Shop change, then deliver Notification projections through an idempotent bounded dispatcher.
+- [x] Add lifecycle, concurrency, tenant, history-retention, and bypass regression tests.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** Run `npm run test:emulator --workspace=server`. The [Shop lifecycle suite](../../../server/src/__tests__/shop-lifecycle.test.ts) registers a Shop as a Salesman, rejects it as Admin, then corrects and resubmits it as the same Salesman. Follow the same ID through approval and check the original rejection reason in the audit history. The suite also archives an approved Shop, collects the balance on an existing Order and restores the Shop for a new Order. The [event suite](../../../server/src/__tests__/shop-events.test.ts) interrupts notification delivery and retries it. See [implementation notes](./implementation-status.md#adm-01--shop-lifecycle).
 
 **Acceptance:** there is exactly one server path for each Shop transition; generic edit cannot change lifecycle state; archiving never erases historical transactions or cancels existing Orders; restore makes the Shop available under its prior approval state.
 
@@ -853,4 +858,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-01` after local acceptance and push of `ADM-00`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-02` after local acceptance and push of `ADM-01`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.

@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. FND-08 passed [CI at `8a470df`](https://github.com/Kargnin/sales-app/actions/runs/49940854676). Start ADM-01 after local acceptance and push of [ADM-00](./admin-first-backlog.md#adm-00--establish-the-order-transition-kernel-needed-by-shop-safety). Client, Server and Shared CI must pass before merge.
+Updated 17 December 2026. ADM-00 passed [CI at `4d51abf`](https://github.com/Kargnin/sales-app/actions/runs/49943816909). ADM-01 passed local acceptance. Start ADM-02 after local acceptance and push of [ADM-01](./admin-first-backlog.md#adm-01--secure-and-centralize-the-shop-lifecycle). Client, Server and Shared CI must pass before merge.
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 

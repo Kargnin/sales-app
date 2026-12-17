@@ -21,7 +21,7 @@ Each pass processes up to ten members and ten records per collection. Another pa
 
 - Member cleanup removes provider identities, sessions, invitations and reservations. The Tenant pass removes remaining invitations, public Order links and former member references.
 - Authoritative records include Orders, Payments, Corrections, Refunds, audit events, Shops, their location revisions, Products and Visits. The nested ledger uses [collection group indexes](../firestore.indexes.json) on `tenantId` and a Tenant path check. A parent deletion alone leaves these documents in Firestore.
-- Operational data includes Notifications, command receipts, revenue totals, active Visit pointers, active Product projections and name reservations. These copies have no seal path.
+- Operational data includes Notifications, pending Shop notices (`shopNoticeOutbox`), command receipts, revenue totals, active Visit pointers, active Product projections and name reservations. These copies have no seal path.
 - Visit cleanup removes precise evidence, cancels pending annual work and retains the storage handle for each unsealed photo until the private store confirms absence. It also drains drafts and cancellation markers. Only after all pages and external effects complete can the worker remove the Tenant document and issue a minimal receipt.
 
 Include any new persistent collection, media or provider integration in this inventory and its erasure tests before using it.

@@ -11,7 +11,7 @@ import {
   type Actor,
 } from './helpers/fixtures.js';
 import { app } from './helpers/http.js';
-import { shops, tenantRef } from '../db/schema.js';
+import { tenantRef } from '../db/schema.js';
 
 describe('Shop detail and edits', () => {
   let admin: Actor, salesman: Actor, outsider: Actor;
@@ -71,6 +71,7 @@ describe('Shop detail and edits', () => {
   });
   it.each([
     { ownerName: 'Owner' },
+    { name: 'Edited', status: 'approved' },
     { approvalStatus: 'approved' },
     { registeredByUserId: randomUUID() },
     { archivedAt: new Date() },
@@ -201,14 +202,15 @@ describe('Shop detail and edits', () => {
   });
   it('rejects edits while archived', async () => {
     const shop = await createShop(admin);
-    await shops(admin.tenantId).doc(shop.id).update({
-      archivedAt: new Date().toISOString(),
-      archivedByUserId: admin.id,
-    });
+    await request(app)
+      .post(path(shop.id) + '/archive')
+      .set('Cookie', admin.cookie)
+      .send({ submissionId: randomUUID(), expectedVersion: 1 })
+      .expect(200);
     await request(app)
       .patch(path(shop.id))
       .set('Cookie', admin.cookie)
-      .send({ submissionId: randomUUID(), name: 'Changed', expectedVersion: 1 })
+      .send({ submissionId: randomUUID(), name: 'Changed', expectedVersion: 2 })
       .expect(409);
   });
   it('removes hard delete for every role even before submission', async () => {

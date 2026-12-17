@@ -104,6 +104,7 @@ async function eraseDocuments(tenantId: string, now: string, replay: boolean) {
     ),
     ...[
       'notifications',
+      'shopNoticeOutbox',
       'revenue',
       'activeVisits',
       'productNames',

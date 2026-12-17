@@ -113,6 +113,12 @@ Use one configuration per environment. `PUBLIC_APP_ORIGIN` is the web origin for
 - Keep [composite indexes](../firestore.indexes.json) aligned with queries. The [Firestore emulator](https://firebase.google.com/docs/emulator-suite/connect_firestore#how_the_cloud_firestore_emulator_differs_from_production) does not enforce production indexes. Confirm queries and contention in a protected hosted environment before release.
 - For a hosted server use an explicit `GCLOUD_PROJECT`, application default credentials and the least privilege needed by the server. Keep emulator host variables unset. Never store service account keys in the client or source control.
 
+### Shop notification delivery
+
+Each Shop change commits an audit event. Registration by a Salesman and resubmission also queue an Admin notice. Approval and rejection queue a notice for the registering Salesman. The private `tenants/{tenantId}/shopNoticeOutbox` entry and inbox row use the audit event UUID. Delivery checks the active Tenant and recipient in the same transaction that consumes the entry and creates the row. An ineligible recipient gets no row. The audit history remains intact.
+
+The API attempts delivery immediately after commit. A delivery failure leaves the Shop acknowledged and the notice queued. Each running server retries the oldest 25 entries once per minute. Deploy the [collection group index](../firestore.indexes.json) on `shopNoticeOutbox.createdAt` and keep at least one process running. The [emulator tests](src/__tests__/shop-events.test.ts) cover interrupted delivery and concurrent retries.
+
 ### Bounded list reads
 
 All six authenticated lists accept `limit` (1–100, default 10). Request the first page without a cursor. Direct `page` jumps (1–100, default 1) cap skipped reads. For sequential navigation, pass the returned `pagination.nextCursor` as `cursor`, omit `page` and keep the same filters and limit. This also reaches page 101 and beyond. A null cursor ends the list. Changing the User, Tenant, list or filters requires a fresh first page. Invalid cursors return HTTP 400.

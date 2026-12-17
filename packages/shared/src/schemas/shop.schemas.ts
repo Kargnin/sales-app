@@ -56,6 +56,7 @@ export type CreateShopInput = z.infer<typeof createShopSchema>;
 export const createShopCommandSchema = createShopSchema.extend(
   submissionSchema.shape,
 );
+export type CreateShopCommand = z.infer<typeof createShopCommandSchema>;
 
 const shopEdit = createShopSchema.partial().extend({
   expectedVersion: versionSchema,
@@ -78,12 +79,23 @@ export const updateShopCommandSchema = shopEdit
   .refine(hasEdit, 'Provide a shop edit');
 export type UpdateShopCommand = z.infer<typeof updateShopCommandSchema>;
 
-export const approveShopSchema = submissionSchema.extend({
+const transition = submissionSchema.extend({
   expectedVersion: versionSchema,
 });
-export const rejectShopSchema = approveShopSchema.extend({
-  reason: z.string().trim().min(1).max(500),
-});
+// The endpoint selects the action. No command accepts a target status.
+export const shopTransitionSchemas = {
+  approve: transition,
+  reject: transition.extend({ reason: z.string().trim().min(1).max(500) }),
+  resubmit: transition,
+  archive: transition,
+  restore: transition,
+};
+export type ShopTransitionAction = keyof typeof shopTransitionSchemas;
+export type ShopTransitionCommand = {
+  [Action in ShopTransitionAction]: { action: Action } & z.infer<
+    (typeof shopTransitionSchemas)[Action]
+  >;
+}[ShopTransitionAction];
 
 const revisionFields = {
   id: entityIdSchema,

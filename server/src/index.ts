@@ -4,6 +4,7 @@ import { closeDatabase } from './db/connection.js';
 import { closeRateLimiter } from './middleware/rateLimiter.js';
 import { createShutdown } from './shutdown.js';
 import { cleanupVisitPhotoUploads } from './services/visit-photo.service.js';
+import { runShopNoticeBatch } from './services/shop-events.js';
 import {
   checkRetentionReady,
   runRetentionBatch,
@@ -45,6 +46,9 @@ const timer = setInterval(() => {
   cleanup = Promise.all([
     cleanupVisitPhotoUploads().catch(() =>
       console.error('Visit photo cleanup failed. Will retry.'),
+    ),
+    runShopNoticeBatch().catch(() =>
+      console.error('Shop notification batch failed. Will retry.'),
     ),
     runRetentionBatch().catch(() =>
       console.error('Retention batch failed. Will retry.'),
