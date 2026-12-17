@@ -116,6 +116,16 @@ Use one configuration per environment. `PUBLIC_APP_ORIGIN` is the web origin for
 - Better Auth checks fresh provider verification on each sign-in. Recovery requires the linked provider and the same verified email. A new verified identity gets `403 MEMBERSHIP_REQUIRED` from `GET /api/users/me` until signup, invitation acceptance or direct activation. A reserved email maps to a stable UUID through `identityIds/{emailHash}`. The reservation alone grants no access.
 - After identifying the signed-in User, send `X-Expected-User` with that User’s ID on protected requests and sign-out. If another browser tab switches the cookie to a different account, a mismatch returns `401` before the action or cookie change. The header never grants access.
 
+### Team demo
+
+The [index manifest](../firestore.indexes.json) adds two collection indexes. For filtered username search, `memberships` orders `tenantId`, `role`, `status`, `pendingActivation` and `username` ascending. For recently expired links, `invitations` uses `tenantId` ascending and `expiresAt` descending. Verify both hosted queries and index readiness before release.
+
+Use the [synthetic emulator tests](src/__tests__/invitations.test.ts) for local verification. For a hosted device check, serve the Expo web app at `PUBLIC_APP_ORIGIN`, including direct requests to `/invite` and `/auth/callback`. Set `EXPO_PUBLIC_API_URL` to `BETTER_AUTH_URL`. Both origins must be reachable on the receiving device. A localhost link requires the same host or explicit port forwarding.
+
+1. As Admin, create a direct profile through `POST /api/users`. Check `GET /api/users?status=pending` before the first verified sign-in, then `?status=active` after it. Inspect `GET /api/users/{id}` and patch the phone number or set `status` to `inactive`. A deactivated Salesman must sign in again after reactivation.
+2. Generate an invitation with `POST /api/users/generate-invite` and open the complete `inviteUrl` in a separate browser profile. Keep the token in the URL fragment and out of logs. Only the intended Google or Apple identity can accept. The link lasts seven days. Replacing it through `/api/users/invites/{id}/resend`, revoking it through `/revoke` or accepting it invalidates the old link. No email is sent.
+3. Check `counts` and `remainingSeats` across pages and searches. The two seats include enabled direct profiles awaiting sign-in and live invitations. The latest ten expired invitations are separate and use no seats. A full plan returns HTTP 409 with `current.remainingSeats` set to zero. Test [permanent offboarding](retention-erasure.md) separately on an expendable fixture.
+
 ## Database boundary
 
 - The API uses the Firebase Admin SDK. Its server credentials bypass Security Rules, so every server command must validate the actor, active membership and Tenant scope.
@@ -166,14 +176,14 @@ Each response includes `currentPage`, `limit`, `totalCount`, `totalPages` and `n
 
 Combine filters within a row. `search` matches a case-insensitive prefix. Date bounds are UTC ISO timestamps, with `from` inclusive and `until` exclusive. The server enforces role and Tenant visibility before pagination.
 
-| GET path             | Filters                                                                                                                                          | Sort                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `/api/shops`         | `search` by name, `approvalStatus`, `includeArchived`                                                                                            | `sort=name_asc` (default) or `sort=name_desc`                           |
-| `/api/products`      | `search` by name, `includeArchived`                                                                                                              | `sort=name_asc` (default) or `sort=name_desc`                           |
-| `/api/orders`        | `shopId`, `search` by snapshot Shop name, one `status` (fulfilment, Hold, Payment, Refund, `cancelled` or `pending_collection`), `from`, `until` | Newest first. Search sorts by Shop name, then newest first              |
-| `/api/visits`        | `shopId`, exact `shopName`, `salesmanId`, `reviewStatus`, `from`, `until`                                                                        | Latest start first                                                      |
-| `/api/users`         | `search` by username, `status`                                                                                                                   | Salesmen by username ascending. Admin and live invitations are separate |
-| `/api/notifications` | `isRead`, `from`, `until`                                                                                                                        | Recipient's newest first                                                |
+| GET path             | Filters                                                                                                                                          | Sort                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `/api/shops`         | `search` by name, `approvalStatus`, `includeArchived`                                                                                            | `sort=name_asc` (default) or `sort=name_desc`                            |
+| `/api/products`      | `search` by name, `includeArchived`                                                                                                              | `sort=name_asc` (default) or `sort=name_desc`                            |
+| `/api/orders`        | `shopId`, `search` by snapshot Shop name, one `status` (fulfilment, Hold, Payment, Refund, `cancelled` or `pending_collection`), `from`, `until` | Newest first. Search sorts by Shop name, then newest first               |
+| `/api/visits`        | `shopId`, exact `shopName`, `salesmanId`, `reviewStatus`, `from`, `until`                                                                        | Latest start first                                                       |
+| `/api/users`         | `search` by username, `status` (`active`, `pending`, `inactive`)                                                                                 | Salesmen by username ascending. Admin and both invite lists are separate |
+| `/api/notifications` | `isRead`, `from`, `until`                                                                                                                        | Recipient's newest first                                                 |
 
 The Shop list now excludes archived entries by default, as the Product list does. Admins can pass `includeArchived=true` on either list. Pending Collection matches Unpaid and Partially Paid Orders with a positive outstanding balance. Cancelled Orders keep their historical Payment Status and leave Pending Collection.
 

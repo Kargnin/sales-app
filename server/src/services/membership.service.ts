@@ -5,6 +5,7 @@ import type {
 } from 'firebase-admin/firestore';
 import {
   FREE_TIER_LIMITS,
+  RECENT_EXPIRED_INVITATIONS,
   type AuthPayload,
   type CreateEmployeeCommand,
   type CreateEmployeeInput,
@@ -12,6 +13,7 @@ import {
   type RegisterBusinessInput,
   type RegisterSalesmanInput,
   type Submission,
+  type TeamQuery,
   type UpdateEmployeeInput,
 } from '@sales-app/shared';
 import { config } from '../config.js';
@@ -19,6 +21,7 @@ import { db } from '../db/connection.js';
 import { runCommand } from '../db/commands.js';
 import { CommandError } from '../db/errors.js';
 import {
+  checkActor,
   checkSession,
   identityKey,
   membershipRef,
@@ -75,7 +78,11 @@ export function profile({
 }
 
 export function salesmanProfile(member: Membership) {
-  return { ...profile(member), pendingActivation: member.pendingActivation };
+  return {
+    ...profile(member),
+    pendingActivation: member.pendingActivation,
+    joinedBy: member.invitationId ? 'invitation' : 'direct',
+  };
 }
 
 async function requireAvailableEmail(tx: Transaction, email: string) {
@@ -156,18 +163,60 @@ const tokenHash = (token: string) =>
   createHash('sha256').update(token).digest('hex');
 const invitationLifetime = 7 * 24 * 60 * 60 * 1000;
 const maxSalesmen = FREE_TIER_LIMITS.maxSalesmen;
-const liveInvitations = (tenantId: string) =>
-  invitations
-    .where('tenantId', '==', tenantId)
-    .where('expiresAt', '>', new Date().toISOString())
-    .limit(maxSalesmen);
+const tenantInvitations = (tenantId: string) =>
+  invitations.where('tenantId', '==', tenantId);
+const liveInvitations = (tenantId: string, now: string) =>
+  tenantInvitations(tenantId).where('expiresAt', '>', now).limit(maxSalesmen);
+const salesmen = (tenantId: string) =>
+  memberships.where('tenantId', '==', tenantId).where('role', '==', 'salesman');
+const reservedSeats = (tenantId: string) =>
+  salesmen(tenantId).where('status', '==', 'active').limit(maxSalesmen);
 
-export async function listInvitations(tenantId: string) {
-  const records = await liveInvitations(tenantId).get();
-  return records.docs.map((doc) => {
-    const { id, email, expiresAt } = doc.data();
-    return { id, email, expiresAt };
-  });
+// Direct profiles reserve a seat, but aren't active in Team or Dashboard
+// until the verified provider account signs in. Disabled profiles stay inactive.
+export function teamMembers(tenantId: string, status: TeamQuery['status']) {
+  const query = salesmen(tenantId);
+  if (!status) return query.where('status', 'in', ['active', 'inactive']);
+  if (status === 'inactive') return query.where('status', '==', 'inactive');
+  return query
+    .where('status', '==', 'active')
+    .where('pendingActivation', '==', status === 'pending');
+}
+
+// Counts and invitation state must match the page's snapshot, even when an
+// invitation is accepted, expires or gets replaced while fetching the page.
+export async function teamOverview(tx: Transaction, actor: AuthPayload) {
+  const { tenantId } = actor;
+  const now = new Date().toISOString();
+  const [admin, occupied, inactive, live, expired] = await Promise.all([
+    tx.get(membershipRef(actor.sub)),
+    tx.get(reservedSeats(tenantId).select('pendingActivation')),
+    tx.get(teamMembers(tenantId, 'inactive').count()),
+    tx.get(liveInvitations(tenantId, now).select('id', 'email', 'expiresAt')),
+    tx.get(
+      tenantInvitations(tenantId)
+        .where('expiresAt', '<=', now)
+        .orderBy('expiresAt', 'desc')
+        .limit(RECENT_EXPIRED_INVITATIONS)
+        .select('id', 'email', 'expiresAt'),
+    ),
+    checkActor(tx, actor, 'team:read'),
+  ]);
+  const pending = occupied.docs.filter((doc) =>
+    doc.get('pendingActivation'),
+  ).length;
+  return {
+    admin: profile(admin.data()!),
+    counts: {
+      active: occupied.size - pending,
+      pending,
+      inactive: inactive.data().count,
+    },
+    invitations: live.docs.map((doc) => doc.data()),
+    expiredInvitations: expired.docs.map((doc) => doc.data()),
+    maxSalesmen,
+    remainingSeats: maxSalesmen - occupied.size - live.size,
+  };
 }
 
 // Directly created members and unexpired invitations occupy a seat. A resend
@@ -179,14 +228,8 @@ async function requireSeat(
   invitationId?: string,
 ) {
   const [active, pending] = await Promise.all([
-    tx.get(
-      memberships
-        .where('tenantId', '==', tenantId)
-        .where('role', '==', 'salesman')
-        .where('status', '==', 'active')
-        .limit(maxSalesmen),
-    ),
-    tx.get(liveInvitations(tenantId)),
+    tx.get(reservedSeats(tenantId)),
+    tx.get(liveInvitations(tenantId, new Date().toISOString())),
   ]);
   const otherInvites = pending.docs.filter((doc) => doc.id !== invitationId);
   if (otherInvites.some((doc) => doc.data().email === email))
@@ -197,8 +240,22 @@ async function requireSeat(
   if (active.size + otherInvites.length >= maxSalesmen)
     throw new CommandError(
       409,
-      'The Salesman limit for this plan has been reached',
+      'Your plan is full. Deactivate a Salesman or revoke an invitation to free a seat.',
+      { remainingSeats: 0 },
     );
+}
+
+// After requireSeat has excluded a live invitation, a new link or a direct
+// profile supersedes the previous expired link for this address in this Tenant.
+async function expiredInvitation(
+  tx: Transaction,
+  tenantId: string,
+  email: string,
+) {
+  const previous = await tx.get(
+    tenantInvitations(tenantId).where('email', '==', email).limit(1),
+  );
+  return previous.docs[0]?.ref;
 }
 
 // A shared write serializes competing allocations even when a query returned
@@ -220,10 +277,7 @@ export async function tenantSalesman(
   )
     throw new CommandError(404, 'Employee not found in this tenant');
   if (current.role !== 'salesman' || id === actor.sub)
-    throw new CommandError(
-      400,
-      'Administrators cannot deactivate their own accounts',
-    );
+    throw new CommandError(400, 'Team management is for Salesmen only');
   return current;
 }
 
@@ -249,7 +303,9 @@ export async function createSalesman(
       await requireAvailableEmail(tx, input.email);
       await requireAvailableUsername(tx, input.username);
       await requireSeat(tx, tenant.id, input.email);
+      const previous = await expiredInvitation(tx, tenant.id, input.email);
       const id = await reserveUserId(tx, input.email);
+      if (previous) tx.delete(previous);
       allocateSeat(tx, tenant);
       return salesmanProfile(
         createMember(tx, id, tenant.id, input, 'salesman', true),
@@ -319,7 +375,10 @@ export async function updateSalesman(
 async function tenantInvitation(tx: Transaction, tenantId: string, id: string) {
   const invitation = (await tx.get(invitations.doc(id))).data();
   if (invitation?.tenantId !== tenantId || invitation.id !== id)
-    throw new CommandError(404, 'Invitation not found');
+    throw new CommandError(
+      404,
+      'Invitation not found. It may already have been accepted or revoked.',
+    );
   return invitation;
 }
 
@@ -347,6 +406,10 @@ export async function issueInvitation(
         'id' in target ? await tenantInvitation(tx, tenant.id, id) : target;
       await requireAvailableEmail(tx, email);
       await requireSeat(tx, tenant.id, email, id);
+      if ('email' in target) {
+        const previous = await expiredInvitation(tx, tenant.id, email);
+        if (previous) tx.delete(previous);
+      }
       const invitation = {
         id,
         email,
@@ -407,7 +470,10 @@ async function resolveInvitation(
     invitations.where('tokenHash', '==', tokenHash(token)).limit(2),
   );
   if (matches.size !== 1)
-    throw new CommandError(410, 'Invitation is no longer available');
+    throw new CommandError(
+      410,
+      'This invitation link is invalid or has already been used, replaced or revoked.',
+    );
   const invitation = matches.docs[0].data();
   if (invitation.email !== identity.email)
     throw new CommandError(

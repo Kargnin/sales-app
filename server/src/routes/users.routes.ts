@@ -19,7 +19,6 @@ import {
   checkActor,
   entityId,
   membershipRef,
-  memberships,
   tenantRef,
 } from '../db/schema.js';
 import {
@@ -33,10 +32,12 @@ import { offboardSalesman } from '../services/identity-erasure.service.js';
 import {
   createSalesman,
   issueInvitation,
-  listInvitations,
   profile,
   revokeInvitation,
   salesmanProfile,
+  teamMembers,
+  teamOverview,
+  tenantSalesman,
   updateSalesman,
 } from '../services/membership.service.js';
 
@@ -98,35 +99,32 @@ router.post(
 );
 
 router.get('/', authorize('team:read'), async (req, res) => {
-  const { sub, tenantId } = req.user!;
+  const actor = req.user!;
   const filters = parseQuery(teamQuerySchema, req);
-  const salesmen = searchPrefix(memberships, 'username', filters.search)
-    .where('tenantId', '==', tenantId)
-    .where('role', '==', 'salesman')
-    .where(
-      'status',
-      'in',
-      filters.status ? [filters.status] : ['active', 'inactive'],
-    );
-  const [admin, members, invitations] = await Promise.all([
-    membershipRef(sub).get(),
-    readList(
-      salesmen,
-      filters,
-      req.user!,
-      'salesmen',
-      [['username', 'asc']],
-      salesmanProfile,
-    ),
-    listInvitations(tenantId),
-  ]);
-  res.json(
-    teamSchema.parse({
-      admin: profile(admin.data()!),
-      ...members,
-      invitations,
-    }),
+  const salesmen = teamMembers(actor.tenantId, filters.status);
+  const page = await readList(
+    searchPrefix(salesmen, 'username', filters.search),
+    filters,
+    actor,
+    'salesmen',
+    [['username', 'asc']],
+    salesmanProfile,
+    (tx) => teamOverview(tx, actor),
   );
+  res.json(teamSchema.parse(page));
+});
+
+router.get('/:id', authorize('team:read'), async (req, res) => {
+  const actor = req.user!;
+  const id = entityId(req.params.id);
+  const member = await db.runTransaction(
+    async (tx) => {
+      await checkActor(tx, actor, 'team:read');
+      return tenantSalesman(tx, actor, id);
+    },
+    { readOnly: true },
+  );
+  res.json(salesmanSchema.parse(salesmanProfile(member)));
 });
 
 router.patch(

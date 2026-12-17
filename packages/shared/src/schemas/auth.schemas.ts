@@ -11,8 +11,12 @@ import {
 const phone = z
   .string()
   .trim()
-  .min(10, 'Phone number must be at least 10 digits')
-  .max(20, 'Phone number cannot exceed 20 digits');
+  .max(20, 'Phone number cannot exceed 20 digits')
+  .regex(/^\+?[0-9 ()-]+$/, 'Enter a valid phone number')
+  .refine(
+    (value) => value.replace(/\D/g, '').length >= 10,
+    'Phone number must be at least 10 digits',
+  );
 const email = z
   .string()
   .trim()
@@ -130,11 +134,16 @@ export type Member = z.infer<typeof memberSchema>;
 export const salesmanSchema = memberSchema.extend({
   role: z.literal(UserRole.SALESMAN),
   pendingActivation: z.boolean(),
+  joinedBy: z.enum(['direct', 'invitation']),
 });
+export type Salesman = z.infer<typeof salesmanSchema>;
 export const teamQuerySchema = listQuery({
   search: z.string().trim().max(100).optional(),
-  status: z.nativeEnum(UserStatus).optional(),
+  status: z.enum(['active', 'pending', 'inactive']).optional(),
 });
+export type TeamQuery = z.infer<typeof teamQuerySchema>;
+export const RECENT_EXPIRED_INVITATIONS = 10;
+const count = z.number().int().nonnegative();
 export const teamSchema = z
   .object({
     admin: memberSchema.extend({
@@ -143,6 +152,14 @@ export const teamSchema = z
     }),
     salesmen: z.array(salesmanSchema),
     invitations: z.array(invitationSchema),
+    expiredInvitations: z
+      .array(invitationSchema)
+      .max(RECENT_EXPIRED_INVITATIONS),
+    counts: z
+      .object({ active: count, pending: count, inactive: count })
+      .strict(),
+    maxSalesmen: z.number().int().positive(),
+    remainingSeats: count,
     pagination: paginationSchema,
   })
   .strict();

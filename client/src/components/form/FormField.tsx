@@ -51,7 +51,7 @@ export function FormField<T extends FieldValues, Output>({
             }`}
           >
             <TextInput
-              className="flex-1 font-body text-[15px] text-charcoal py-3"
+              className="flex-1 min-w-0 min-h-[48px] font-body text-[15px] text-charcoal py-3"
               accessibilityLabel={label}
               value={value}
               onChangeText={onChange}

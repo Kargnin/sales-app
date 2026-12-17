@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-07 passed CI. ADM-08 covers Admin ledger actions and Order Summary controls. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-08 passed CI. ADM-09 covers Team management. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -459,7 +459,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `ADM-06`, `ADM-07`
 
-**Status:** Independent review, 750 local tests and the Android emulator walkthrough passed. CI pending.
+**Status:** Independent review, 750 local tests, the Android emulator walkthrough and [CI at `2928a54`](https://github.com/Kargnin/sales-app/actions/runs/49973193885) passed.
 
 - [x] Build a simple Payment control on Order detail: default and cap the amount at the current outstanding balance, provide Paid in Full, allow editing to a smaller positive amount, and show the resulting status immediately after server acknowledgement.
 - [x] Show cumulative paid amount, outstanding balance, Payment history, recording User/time, controlled Payment method, optional reference/notes, and concurrent-update errors; Partially Paid uses a text label plus yellow indicator rather than colour alone.
@@ -470,7 +470,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Generate the authenticated Admin preview/print/share controls for a stable Order Summary built from immutable item snapshots and public-safe current statuses; use the Order reference only, display “Not a tax invoice,” and include no invoice numbering or tax field. `RET-02` owns the public Retailer page.
 - [x] After acknowledged submission, let Admin repeatedly copy or share the server-provided Order Status `shareUrl` for any same-Tenant Order through the mobile share sheet or explicit web copy control. Do not claim or store sent/delivered/read proof, share-attempt audit, reminders, provider state, or retries, and do not make sharing gate Order validity or move, pause, or restart the 24-hour cancellation clock.
 - [x] Offer an optional “Request signature” action on the acknowledged Order. Ask for recipient email only for that action, explain its use, and let the Admin share the separate Documenso link manually. Display request progress, outcome and retry without changing the Order or requiring a signature.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared [CI at `2928a54`](https://github.com/Kargnin/sales-app/actions/runs/49973193885).
 
 **Demo.** Open a synthetic ₹251.00 Order. Record a ₹100.00 Payment, correct the effective amount to ₹120.00 with a reason and verify the ₹131.00 outstanding balance. Cancel before dispatch. Record part of the Refund, check that corrections are locked, then record the balance. Open **Preview and print** to check the summary. Test copy and the native chooser only with a synthetic Order. The [signing tests](../../../client/src/__tests__/features/OrderSigning.test.tsx) use controlled responses. The public Retailer page belongs to RET-01 and RET-02.
 
@@ -482,12 +482,17 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-04`, `FND-05`, `FND-07`, `FND-08`
 
-- [ ] Add paginated/searchable member list, detail, status, and invitation state.
-- [ ] Show the sole Administrator separately as read-only identity information; make the searchable/filterable manageable list Salesmen-only, with accurate active/inactive grouping.
-- [ ] Implement Salesman invite, resend, revoke, copy/share, expired/consumed feedback, and plan-limit handling; remove Admin role selectors and Admin invite/create affordances.
-- [ ] Add reversible Salesman activate/deactivate/edit controls plus a separately confirmed irreversible permanent-offboarding action. Both revoke access immediately; only permanent offboarding pseudonymizes personal details and it never applies to the sole Admin of an active Tenant.
-- [ ] Replace console-only failure paths with inline/toast recovery.
-- [ ] Keep direct Salesman creation and invitation as separate allowed paths, but make both enforce server-derived `salesman`, same-Tenant membership, plan limits, and verified provider sign-in; explicitly reject `{ role: 'admin' }` and other privilege overposting.
+**Status:** Independent local review, affected tests and the Android emulator walkthrough passed. CI pending.
+
+- [x] Add paginated/searchable member list, detail, status, and invitation state.
+- [x] Show the sole Administrator separately as read-only identity information; make the searchable/filterable manageable list Salesmen-only, with accurate active/inactive grouping.
+- [x] Implement Salesman invite, resend, revoke, copy/share, expired/consumed feedback, and plan-limit handling; remove Admin role selectors and Admin invite/create affordances.
+- [x] Add reversible Salesman activate/deactivate/edit controls plus a separately confirmed irreversible permanent-offboarding action. Both revoke access immediately; only permanent offboarding pseudonymizes personal details and it never applies to the sole Admin of an active Tenant.
+- [x] Replace console-only failure paths with inline/toast recovery.
+- [x] Keep direct Salesman creation and invitation as separate allowed paths, but make both enforce server-derived `salesman`, same-Tenant membership, plan limits, and verified provider sign-in; explicitly reject `{ role: 'admin' }` and other privilege overposting.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** In Team, select **Add Salesman** and **Add directly instead** with a synthetic provider identity. Find the profile under **Pending**, edit its phone number and deactivate it. Reactivate it and verify that first sign-in is still required. Use a different test identity to create an invitation, replace its link, then revoke it and check the seat count. Exercise permanent offboarding only on an expendable emulator profile. See the [server demo](../../../server/README.md#team-demo) and [verification record](./implementation-status.md#adm-09--team-management).
 
 **Acceptance:** the sole Admin can manage the complete Salesman lifecycle safely but cannot mutate Admin cardinality; every link is environment-correct and single-use; inactive Salesmen immediately lose access; reversible deactivation retains reactivation, terminal offboarding preserves only opaque provenance, and direct/concurrent privilege/cardinality bypasses fail server-side.
 
@@ -898,4 +903,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-09` after local acceptance and push of `ADM-08`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-10` after local acceptance and push of `ADM-09`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.

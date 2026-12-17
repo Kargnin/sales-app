@@ -15,7 +15,7 @@ import {
   useSigningOwner,
 } from "../../hooks/queries/useOrderSigning";
 import { orderDate } from "./order-labels";
-import { ShareOrderLink } from "./share-order-link";
+import { ShareLink } from "../../components/shared/ShareLink";
 
 const labels = {
   disabled: "Documenso signing isn’t enabled.",
@@ -113,7 +113,7 @@ function SigningActions({
           <Text>
             Share this private Documenso link only with the intended signer.
           </Text>
-          <ShareOrderLink kind="signing" url={url} disabled={disabled} />
+          <ShareLink kind="signing" url={url} disabled={disabled} />
         </>
       )}
       {canRequest &&

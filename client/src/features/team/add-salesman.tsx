@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { View } from "react-native";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
@@ -16,8 +15,14 @@ type SalesmanForm = typeof createEmployeeSchema | typeof generateInviteSchema;
 
 export function AddSalesman({
   onInvite,
+  onClose,
+  disabled,
+  full,
 }: {
   onInvite: (link: InvitationLink) => void;
+  onClose: () => void;
+  disabled: boolean;
+  full: boolean;
 }) {
   const [direct, setDirect] = useState(false);
   const [added, setAdded] = useState<string>();
@@ -59,7 +64,7 @@ export function AddSalesman({
         <Text role="status">
           Added {added}. Access starts when they sign in with that email.
         </Text>
-        <Button variant="secondary" onPress={() => setAdded(undefined)}>
+        <Button variant="secondary" onPress={onClose}>
           Done
         </Button>
       </Card>
@@ -67,16 +72,11 @@ export function AddSalesman({
 
   return (
     <Card className="gap-4">
-      <View className="gap-1">
-        <Text variant="heading-sm" color="charcoal" role="heading">
-          {direct ? "Add a Salesman" : "Invite a Salesman"}
-        </Text>
-        <Text>
-          {direct
-            ? "Create a profile now. Access starts when they sign in with this email."
-            : "Share a private link so they can choose their own username."}
-        </Text>
-      </View>
+      <Text>
+        {direct
+          ? "Create a profile now. Access starts when they sign in with this email."
+          : "Share a private, single-use link so they can choose their own username. No email is sent."}
+      </Text>
       <FormField
         name="email"
         control={control}
@@ -106,7 +106,16 @@ export function AddSalesman({
         </>
       )}
       {errors.root?.message && <Text role="alert">{errors.root.message}</Text>}
-      <Button loading={isSubmitting} onPress={submit}>
+      {full && !errors.root && (
+        <Text role="alert">
+          Your plan is full. Free a seat before continuing.
+        </Text>
+      )}
+      <Button
+        disabled={disabled || full}
+        loading={isSubmitting}
+        onPress={submit}
+      >
         {direct ? "Create profile" : "Create invitation link"}
       </Button>
       <Button
@@ -119,6 +128,9 @@ export function AddSalesman({
         }}
       >
         {direct ? "Invite by link instead" : "Add directly instead"}
+      </Button>
+      <Button variant="secondary" disabled={isSubmitting} onPress={onClose}>
+        Cancel
       </Button>
     </Card>
   );

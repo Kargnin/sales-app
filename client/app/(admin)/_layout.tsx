@@ -68,7 +68,8 @@ function GlobalHeader() {
   if (
     (activeTab === "shops" ||
       activeTab === "products" ||
-      activeTab === "orders") &&
+      activeTab === "orders" ||
+      activeTab === "team") &&
     segments.at(2)
   )
     return null;
@@ -153,7 +154,8 @@ function AdminTabs({ user }: { user: User }) {
                   tabBarHideOnKeyboard:
                     item.name === "shops" ||
                     item.name === "products" ||
-                    item.name === "orders",
+                    item.name === "orders" ||
+                    item.name === "team",
                   tabBarIcon: ({ color, focused }) => (
                     <Ionicons
                       name={focused ? item.activeIcon : item.icon}

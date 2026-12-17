@@ -1,130 +1,262 @@
-import { useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  ScrollView,
-  View,
-} from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { FlatList, KeyboardAvoidingView, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { Salesman, TeamQuery } from "@sales-app/shared";
 import { Text } from "../../../src/components/ui/text";
+import { Button } from "../../../src/components/ui/button";
 import { Card } from "../../../src/components/ui/card";
+import { AccessDenied } from "../../../src/components/layout/route-guard";
 import { LoadError } from "../../../src/components/shared/LoadError";
-import { useCursorPages } from "../../../src/hooks/useCursorPages";
 import { PageControls } from "../../../src/components/shared/PageControls";
+import {
+  useCursorPages,
+  useListSearch,
+} from "../../../src/hooks/useCursorPages";
 import { AddSalesman } from "../../../src/features/team/add-salesman";
 import {
   InvitationReceipt,
-  PendingInvitation,
+  Invitations,
   type InvitationLink,
 } from "../../../src/features/team/invitation";
+import {
+  SalesmanFilters,
+  SalesmanRow,
+} from "../../../src/features/team/salesman";
 import { useEmployees } from "../../../src/hooks/queries/useEmployees";
+import { useOnline } from "../../../src/hooks/useOnline";
+import { useAuthStore } from "../../../src/stores/authStore";
+import { ApiError } from "../../../src/lib/apiClient";
+
+type Panel = "members" | "invitations" | "add";
 
 export default function TeamScreen() {
   const insets = useSafeAreaInsets();
+  const online = useOnline();
+  const admin = useAuthStore((state) => state.user);
+  const list = useRef<FlatList<Salesman>>(null);
   const pages = useCursorPages();
+  const { input, setInput, search } = useListSearch(pages.reset);
+  const [status, setStatus] = useState<TeamQuery["status"]>();
+  const [panel, setPanel] = useState<Panel>("members");
   const [issued, setIssued] = useState<InvitationLink>();
-  const { data, isPending, error, refetch } = useEmployees(pages.position);
+  const { data, isPending, isFetching, error, refetch } = useEmployees({
+    ...pages.position,
+    search: search || undefined,
+    status,
+  });
 
-  const invitations = data?.invitations.filter(
-    (invitation) => invitation.id !== issued?.id,
-  );
+  useEffect(() => {
+    list.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [pages.cursor, panel, issued]);
+
+  function show(next: Panel) {
+    setPanel(next);
+    setIssued(undefined);
+  }
+
+  // Hold the link above both invitation sections. A successful resend moves
+  // an expired row to Pending, unmounting the control that requested it.
+  function onInvite(link: InvitationLink) {
+    show("invitations");
+    setIssued(link);
+  }
+
+  if (error instanceof ApiError && error.status === 403)
+    return <AccessDenied />;
+  const disabled = !online || isFetching || !!error;
+  const full = data?.remainingSeats === 0;
+  const members = panel === "members";
 
   return (
     <KeyboardAvoidingView
       className="flex-1 bg-canvas"
       behavior={process.env.EXPO_OS === "ios" ? "padding" : "height"}
     >
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 88 }}
-      >
-        <View className="w-full max-w-5xl self-center gap-6 p-4 md:flex-row md:p-6">
-          <View className="gap-5 md:flex-1">
-            {issued ? (
-              <Card>
+      <View className="flex-1 w-full max-w-3xl self-center">
+        <FlatList
+          ref={list}
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingBottom: insets.bottom + 84,
+          }}
+          data={members ? data?.salesmen : []}
+          keyExtractor={(item) => item.id}
+          ListHeaderComponent={
+            <View className="gap-3 py-4">
+              {members && (
+                <View className="flex-row items-center gap-2 rounded-10 border border-stone-border bg-surface px-4 py-3">
+                  <Ionicons name="shield-checkmark-outline" size={22} />
+                  <View className="flex-1 min-w-0">
+                    <View className="flex-row flex-wrap justify-between gap-1">
+                      <Text variant="caption" role="heading">
+                        Administrator
+                      </Text>
+                      <Text variant="caption">Read only</Text>
+                    </View>
+                    <Text variant="label-medium" color="charcoal">
+                      {admin?.username}
+                    </Text>
+                    <Text variant="caption">{admin?.email}</Text>
+                  </View>
+                </View>
+              )}
+              <View className="flex-row items-center gap-2 justify-between">
+                <View className="flex-1 gap-1">
+                  <Text role="heading" variant="heading-sm" color="midnight">
+                    {members
+                      ? "Salesmen"
+                      : panel === "add"
+                        ? "New Salesman"
+                        : "Invitations"}
+                  </Text>
+                  {data && (
+                    <Text variant="caption">
+                      {data.remainingSeats} of {data.maxSalesmen} seats
+                      available
+                    </Text>
+                  )}
+                </View>
+                <Button
+                  variant="secondary"
+                  className="w-[48px] px-0 bg-transparent"
+                  accessibilityLabel="Refresh team"
+                  disabled={!online || isFetching}
+                  onPress={() => void refetch()}
+                >
+                  <Ionicons name="refresh-outline" size={22} />
+                </Button>
+              </View>
+              {!online ? (
+                <Text role="alert">
+                  {data
+                    ? "Offline. Reconnect to manage the team."
+                    : "Reconnect to load the team."}
+                </Text>
+              ) : error ? (
+                <LoadError
+                  message={
+                    data
+                      ? "Couldn’t refresh the team. Showing saved details."
+                      : error.message
+                  }
+                  onRetry={refetch}
+                />
+              ) : null}
+              {panel === "add" ? (
+                <AddSalesman
+                  full={full}
+                  disabled={disabled}
+                  onInvite={onInvite}
+                  onClose={() => show("members")}
+                />
+              ) : issued ? (
                 <InvitationReceipt
                   link={issued}
-                  onDone={() => setIssued(undefined)}
+                  current={
+                    !!data?.invitations.some(
+                      (invite) =>
+                        invite.id === issued.id &&
+                        invite.expiresAt === issued.expiresAt,
+                    )
+                  }
+                  checking={isFetching}
+                  unavailable={!online || !!error}
+                  onDone={() => show("invitations")}
                 />
-              </Card>
-            ) : (
-              <AddSalesman onInvite={setIssued} />
-            )}
-            {invitations && invitations.length > 0 && (
-              <View className="gap-3">
-                <Text variant="heading-sm" color="charcoal" role="heading">
-                  Pending invitations ({invitations.length})
-                </Text>
-                {invitations.map((invitation) => (
-                  <PendingInvitation
-                    key={invitation.id}
-                    invitation={invitation}
-                  />
-                ))}
-              </View>
-            )}
-          </View>
-          <View className="gap-5 md:flex-1">
-            {isPending && (
-              <ActivityIndicator accessibilityLabel="Loading team" />
-            )}
-            {error && (
-              <LoadError
-                message={
-                  data
-                    ? "Couldn’t refresh the team. Showing saved details."
-                    : error.message
-                }
-                onRetry={() => refetch()}
-              />
-            )}
-            {data && (
-              <>
-                <View className="gap-1">
-                  <Text variant="heading-sm" color="charcoal" role="heading">
-                    Administrator
-                  </Text>
-                  <Text>{data.admin.username}</Text>
-                </View>
-                <View className="gap-3">
-                  <Text variant="heading-sm" color="charcoal" role="heading">
-                    Salesmen ({data.pagination.totalCount})
-                  </Text>
-                  {data.salesmen.length === 0 && (
-                    <Text>No Salesmen have joined yet.</Text>
+              ) : (
+                <>
+                  <View className="flex-row flex-wrap gap-2">
+                    <Button
+                      className="grow px-3"
+                      disabled={disabled || full || !data}
+                      onPress={() => show("add")}
+                    >
+                      Add Salesman
+                    </Button>
+                    <Button
+                      className="grow px-3"
+                      variant="secondary"
+                      onPress={() => show(members ? "invitations" : "members")}
+                    >
+                      {members
+                        ? `Invitations${data ? ` (${data.invitations.length})` : ""}`
+                        : "View Salesmen"}
+                    </Button>
+                  </View>
+                  {full && (
+                    <Text>
+                      Your plan is full. Deactivate a Salesman or revoke a
+                      pending invitation to free a seat.
+                    </Text>
                   )}
-                  {data.salesmen.map((member) => {
-                    const [status, indicator] =
-                      member.status !== "active"
-                        ? ["Inactive", "bg-ash"]
-                        : member.pendingActivation
-                          ? ["Awaiting first sign-in", "bg-warning"]
-                          : ["Active", "bg-success"];
-                    return (
-                      <Card key={member.id} className="gap-1">
-                        <Text variant="label-medium" color="charcoal">
-                          {member.username}
-                        </Text>
-                        <Text>{member.email}</Text>
-                        <View className="flex-row items-center gap-2">
-                          <View
-                            className={`w-2 h-2 rounded-full ${indicator}`}
-                          />
-                          <Text variant="caption">{status}</Text>
-                        </View>
-                      </Card>
-                    );
-                  })}
-                </View>
-              </>
-            )}
-            {(data || error) && (
+                  {members ? (
+                    <SalesmanFilters
+                      data={data}
+                      input={input}
+                      setInput={setInput}
+                      status={status}
+                      onStatus={(key) => {
+                        pages.reset();
+                        setStatus(key);
+                      }}
+                    />
+                  ) : (
+                    data && (
+                      <Invitations
+                        team={data}
+                        disabled={disabled}
+                        onInvite={onInvite}
+                      />
+                    )
+                  )}
+                </>
+              )}
+            </View>
+          }
+          renderItem={({ item }) => (
+            <SalesmanRow
+              member={item}
+              onPress={() =>
+                router.push({
+                  pathname: "/(admin)/team/[id]",
+                  params: { id: item.id },
+                })
+              }
+            />
+          )}
+          ListEmptyComponent={
+            isPending && online ? (
+              <View
+                accessible
+                accessibilityLabel="Loading team"
+                className="gap-2"
+              >
+                <View className="h-24 rounded-10 bg-stone-border" />
+                <View className="h-24 rounded-10 bg-stone-border" />
+              </View>
+            ) : members && data ? (
+              <Card>
+                <Text>
+                  {pages.cursor
+                    ? "No more Salesmen. Go back to the previous page."
+                    : search || status
+                      ? "No matching Salesmen. Try another username or filter."
+                      : "No Salesmen have joined yet."}
+                </Text>
+              </Card>
+            ) : null
+          }
+          ListFooterComponent={
+            members && (data || error) ? (
               <PageControls pagination={data?.pagination} pages={pages} />
-            )}
-          </View>
-        </View>
-      </ScrollView>
+            ) : null
+          }
+        />
+      </View>
     </KeyboardAvoidingView>
   );
 }

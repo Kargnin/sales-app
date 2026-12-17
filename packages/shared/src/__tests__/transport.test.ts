@@ -13,7 +13,10 @@ import {
   pageQuerySchema,
   registerSalesmanSchema,
   sanitizeTelemetry,
+  salesmanSchema,
   sessionSchema,
+  teamQuerySchema,
+  updateEmployeeSchema,
   userSchema,
 } from '../index';
 
@@ -59,6 +62,43 @@ describe('Common wire values', () => {
 });
 
 describe('Membership and session contracts', () => {
+  it('keeps pending as a filter and restricts edits to access and phone', () => {
+    expect(teamQuerySchema.parse({ status: 'pending' }).status).toBe('pending');
+    const edit = { submissionId: user.id, phone: '+91 98765 43210' };
+    expect(updateEmployeeSchema.parse(edit)).toEqual(edit);
+    expect(
+      updateEmployeeSchema.parse({ ...edit, phone: null }).phone,
+    ).toBeNull();
+    for (const extra of [
+      { role: 'admin' },
+      { status: 'pending' },
+      { pendingActivation: false },
+      { email: user.email },
+      { phone: 'abcdefghijk' },
+      { phone: '123 456 78' },
+    ])
+      expect(
+        updateEmployeeSchema.safeParse({ ...edit, ...extra }).success,
+      ).toBe(false);
+  });
+
+  it('reports how a Salesman joined without exposing a private invitation identifier', () => {
+    const { tenantName, ...member } = user;
+    const salesman = {
+      ...member,
+      role: 'salesman',
+      pendingActivation: false,
+      joinedBy: 'invitation',
+    };
+    expect(salesmanSchema.parse(salesman)).toEqual(salesman);
+    expect(
+      salesmanSchema.safeParse({ ...salesman, invitationId: user.id }).success,
+    ).toBe(false);
+    expect(
+      salesmanSchema.safeParse({ ...salesman, role: 'admin' }).success,
+    ).toBe(false);
+  });
+
   it.each(['admin', 'salesman'])(
     'rejects a %s role in member and invitation inputs',
     (role) => {

@@ -2,10 +2,19 @@
 
 ## Current status — 17 December 2026
 
-**ADM-07 passed CI. ADM-08 passed independent local checks and awaits CI.** Start ADM-09 after local acceptance and push of [ADM-08](./admin-first-backlog.md#adm-08--add-admin-paymentrefund-controls-order-summary-and-secure-sharing). CI must pass before merge.
+**ADM-08 passed CI. ADM-09 passed local checks and awaits CI.** Start ADM-10 after local acceptance and push of [ADM-09](./admin-first-backlog.md#adm-09--complete-team-management). CI must pass before merge.
+
+### ADM-09 — Team management
+
+- **Workflow.** The Administrator is read-only. Search Salesmen by username or filter by active, awaiting first sign-in or inactive status. Direct profiles and live invitations reserve seats. A matching verified account is required to join. The Admin can edit the phone, change access, replace or revoke a link, or separately confirm permanent offboarding. See the [server demo](../../../server/README.md#team-demo).
+- **Retry behavior.** A delayed retry can return a profile that another session has already reactivated. The [profile](../../../client/src/features/team/salesman-profile.tsx) now reports the returned status and clears feedback after a later status change. [Router tests](../../../client/src/__tests__/features/Team.test.tsx) and the [API tests](../../../server/src/__tests__/invitations.test.ts) cover replay.
+- **Android emulator.** On a Pixel 7 API 34 emulator with synthetic identities, checks covered the read-only Admin, two-seat limit, uppercase search, phone edit, separate deactivation and offboarding confirmations, expired link replacement and revocation. The share chooser was dismissed without sending. On the final client revision, reactivating a pending profile still required first sign-in. Delayed retry was tested in automation.
+- **Independent verification.** The initial 759-test run, server build, storage and compiled checks and both exports passed. After the delayed-retry correction, workspace typecheck and the full Client and Shared suites passed again. Combined coverage is 760 tests in 71 suites, including 421 Server, 108 Shared and 231 Client tests. A nonfatal VirtualizedList test warning remains.
+- **Hosted checks.** The [manifest](../../../firestore.indexes.json) preserves the previous 55 composite definitions and adds the membership and invitation queries documented in the [Team demo](../../../server/README.md#team-demo). Confirm index readiness, hosted invitation links, actual provider sign-in and device access revocation before release.
 
 ### ADM-08 — Payments, Refunds and Order Summary
 
+- Client, Server and Shared passed [CI at `2928a54`](https://github.com/Kargnin/sales-app/actions/runs/49973193885).
 - **Ledger.** The Admin can record partial or full Payments and Refunds from Order detail. The server acknowledges each entry before the displayed balance changes. Corrections require a reason, preserve the original Payment and close permanently with the first Refund. History resolves recorder names for the Admin.
 - **Summary and sharing.** [Preview and print](../../../client/src/features/orders/order-summary-actions.tsx) fetches a fresh authenticated summary. The printout excludes private history and links and shows “Not a tax invoice”. The status link comes from authorized Order detail. Copy and native sharing require an explicit action. Opening a share sheet does not establish delivery. RET-01 and RET-02 own public Retailer access.
 - **Optional signing.** An unconfigured provider shows a disabled state without requesting an email. An incomplete provider draft permits retry with the original recipient. A cancelled request is terminal. The signing link is separate from the status link. The form and signing link stay out of the query cache and persisted Order draft. [Provider checks](../../../server/README.md#optional-order-signing) remain at REL-01. Tests used controlled provider responses. No live signing request or email was sent.

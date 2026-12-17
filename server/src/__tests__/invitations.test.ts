@@ -3,6 +3,8 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import {
   inviteResponseSchema,
+  RECENT_EXPIRED_INVITATIONS,
+  salesmanSchema,
   teamSchema,
   userSchema,
 } from '@sales-app/shared';
@@ -54,13 +56,126 @@ async function invite(admin: Actor, email: string) {
   return { ...invitation, token: tokenFrom(invitation.inviteUrl) };
 }
 
-async function team(admin: Actor) {
+async function team(admin: Actor, query: object = {}) {
   const { body } = await request(app)
     .get('/api/users')
+    .query(query)
     .set('Cookie', admin.cookie)
     .expect(200);
   return teamSchema.parse(body);
 }
+
+const detail = (actor: Actor, id: string) =>
+  request(app)
+    .get('/api/users/' + id)
+    .set('Cookie', actor.cookie);
+
+describe('Admin Team', () => {
+  it('separates verified, pending and disabled Salesmen and reports whole-team counts on every page', async () => {
+    const admin = await registerAdmin();
+    const disabled = (await direct(admin, nextEmail()).expect(201)).body;
+    await changeStatus(admin, disabled.id, 'inactive').expect(200);
+    const active = await registerSalesman(admin);
+    const pending = (await direct(admin, nextEmail()).expect(201)).body;
+    const first = await team(admin, { limit: 1 });
+    const second = await team(admin, {
+      limit: 1,
+      cursor: first.pagination.nextCursor,
+    });
+    const third = await team(admin, {
+      limit: 1,
+      cursor: second.pagination.nextCursor,
+    });
+    expect(third.pagination.nextCursor).toBeNull();
+    const pages = [first, second, third];
+    expect(pages.map((page) => page.salesmen[0].id).sort()).toEqual(
+      [active.id, disabled.id, pending.id].sort(),
+    );
+    for (const page of pages) {
+      expect(page).toMatchObject({
+        admin: { id: admin.id },
+        counts: { active: 1, pending: 1, inactive: 1 },
+        maxSalesmen: 2,
+        remainingSeats: 0,
+        pagination: { totalCount: 3 },
+      });
+    }
+    for (const [status, id] of [
+      ['active', active.id],
+      ['pending', pending.id],
+      ['inactive', disabled.id],
+    ]) {
+      const filtered = await team(admin, { status });
+      expect(filtered.salesmen.map((member) => member.id)).toEqual([id]);
+      expect(filtered.pagination.totalCount).toBe(1);
+      expect(filtered.counts).toEqual(first.counts);
+    }
+    const search = pending.username.toUpperCase().slice(0, 8);
+    expect((await team(admin, { search, status: 'pending' })).salesmen).toEqual(
+      [pending],
+    );
+    expect((await team(admin, { search, status: 'active' })).salesmen).toEqual(
+      [],
+    );
+    const blocked = await changeStatus(admin, disabled.id, 'active').expect(
+      409,
+    );
+    expect(blocked.body.current).toEqual({ remainingSeats: 0 });
+    await request(app)
+      .get('/api/users')
+      .query({
+        status: 'active',
+        limit: 1,
+        cursor: first.pagination.nextCursor,
+      })
+      .set('Cookie', admin.cookie)
+      .expect(400);
+  });
+
+  it('exposes individual profiles only to their Admin, with phone-only editing and no permanent access after offboarding', async () => {
+    const admin = await registerAdmin();
+    const outsider = await registerAdmin();
+    const seller = await registerSalesman(admin);
+    const { body } = await detail(admin, seller.id).expect(200);
+    const member = salesmanSchema.parse(body);
+    expect(member).toMatchObject({
+      id: seller.id,
+      joinedBy: 'direct',
+      pendingActivation: false,
+    });
+    await detail(seller, seller.id).expect(403);
+    await detail(outsider, seller.id).expect(404);
+    await detail(admin, admin.id).expect(400);
+    await detail(admin, 'bad-id').expect(400);
+    const edit = (fields: object) =>
+      request(app)
+        .patch('/api/users/' + seller.id)
+        .set('Cookie', admin.cookie)
+        .send({ submissionId: randomUUID(), ...fields });
+    for (const phone of ['+91 98765 43210', null]) {
+      await edit({ phone }).expect(200, { ...member, phone });
+      await detail(admin, seller.id).expect(200, { ...member, phone });
+    }
+    for (const fields of [
+      { tenantId: outsider.tenantId },
+      { id: admin.id },
+      { pendingActivation: false },
+      { role: 'admin' },
+      { email: admin.email },
+    ])
+      await edit({ phone: null, ...fields }).expect(400);
+    await post(admin.cookie, '/api/users/' + seller.id + '/offboard', {
+      submissionId: randomUUID(),
+      confirm: true,
+    }).expect(200);
+    await detail(admin, seller.id).expect(404);
+    expect(await team(admin)).toMatchObject({
+      salesmen: [],
+      counts: { active: 0, pending: 0, inactive: 0 },
+      remainingSeats: 2,
+    });
+  });
+});
 
 describe('Verified Salesman invitations', () => {
   it('reconstructs the same current link on retry without storing a bearer token or consuming another seat', async () => {
@@ -187,8 +302,17 @@ describe('Verified Salesman invitations', () => {
       tenantId: admin.tenantId,
       email,
     });
-    expect((await team(admin)).salesmen.map((m) => m.id)).toEqual([member.id]);
-    expect((await team(admin)).invitations).toEqual([]);
+    const joined = await team(admin);
+    expect(joined).toMatchObject({
+      salesmen: [
+        { id: member.id, joinedBy: 'invitation', pendingActivation: false },
+      ],
+      counts: { active: 1, pending: 0, inactive: 0 },
+      invitations: [],
+      remainingSeats: 1,
+    });
+    await detail(admin, member.id).expect(200, joined.salesmen[0]);
+    await manage(admin, id, 'resend').expect(404);
     await post(cookie, '/auth/verify-invite', { token }).expect(410);
     await accept(cookie, token).expect(410);
     // A lost acknowledgement is reconciled through the verified membership.
@@ -240,13 +364,55 @@ describe('Verified Salesman invitations', () => {
       .doc(id)
       .update({ expiresAt: new Date(Date.now() - 1000).toISOString() });
     await accept(cookie, token).expect(410);
-    expect((await team(admin)).invitations).toEqual([]);
+    expect(await team(admin)).toMatchObject({
+      invitations: [],
+      expiredInvitations: [{ id, email }],
+      remainingSeats: 1,
+    });
     const fresh = await invite(admin, nextEmail());
     await manage(admin, id, 'resend').expect(409);
     await manage(admin, fresh.id, 'revoke').expect(200);
     const { body } = await manage(admin, id, 'resend').expect(200);
+    expect(await team(admin)).toMatchObject({
+      invitations: [{ id, email }],
+      expiredInvitations: [],
+      remainingSeats: 0,
+    });
     await tenantRef(admin.tenantId).update({ status: 'closing' });
     await accept(cookie, tokenFrom(body.inviteUrl)).expect(410);
+  });
+
+  it('bounds expired links and supersedes stale addresses on a new invitation or direct profile', async () => {
+    const admin = await registerAdmin();
+    const now = Date.now();
+    const old = Array.from(
+      { length: RECENT_EXPIRED_INVITATIONS + 1 },
+      (_, index) => ({
+        id: randomUUID(),
+        email: nextEmail(),
+        expiresAt: new Date(now - (index + 1) * 1000).toISOString(),
+      }),
+    );
+    const batch = db.batch();
+    for (const item of old)
+      batch.create(db.collection('invitations').doc(item.id), {
+        ...item,
+        tenantId: admin.tenantId,
+        tokenHash: createHash('sha256').update(randomUUID()).digest('hex'),
+      });
+    await batch.commit();
+    const before = await team(admin);
+    expect(before.expiredInvitations).toEqual(
+      old.slice(0, RECENT_EXPIRED_INVITATIONS),
+    );
+    expect(before.remainingSeats).toBe(2);
+    await invite(admin, old[0].email);
+    await direct(admin, old[1].email).expect(201);
+    const after = await team(admin);
+    expect(after.expiredInvitations).toEqual(old.slice(2));
+    expect(after.remainingSeats).toBe(0);
+    await manage(admin, old[0].id, 'revoke').expect(404);
+    await manage(admin, old[1].id, 'resend').expect(404);
   });
 
   it('prevents competing Admin signup and invitation acceptance from binding the same identity twice', async () => {

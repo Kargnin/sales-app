@@ -11,7 +11,7 @@ import { formatCurrency } from "../../lib/format";
 import { orderReference } from "./order-labels";
 import { summaryDate, summaryStatus } from "./order-summary";
 import { PrintOrderSummary } from "./print-order-summary";
-import { ShareOrderLink } from "./share-order-link";
+import { ShareLink } from "../../components/shared/ShareLink";
 
 export function OrderSummaryActions({
   order,
@@ -39,11 +39,7 @@ export function OrderSummaryActions({
             Share only with this retailer. Anyone with the status link can view
             the order and may be able to cancel it.
           </Text>
-          <ShareOrderLink
-            kind="status"
-            url={order.shareUrl}
-            disabled={disabled}
-          />
+          <ShareLink kind="status" url={order.shareUrl} disabled={disabled} />
         </>
       ) : (
         <Text>

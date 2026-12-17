@@ -1,15 +1,21 @@
 import { useState } from "react";
 import { Share, View } from "react-native";
 import { setStringAsync } from "expo-clipboard";
-import { Button } from "../../components/ui/button";
-import { Text } from "../../components/ui/text";
+import { Button } from "../ui/button";
+import { Text } from "../ui/text";
 
-export function ShareOrderLink({
+const copied = {
+  signing: "Signing link copied.",
+  status: "Status link copied.",
+  invitation: "Invitation link copied.",
+};
+
+export function ShareLink({
   kind,
   url,
   disabled,
 }: {
-  kind: "status" | "signing";
+  kind: keyof typeof copied;
   url: string;
   disabled: boolean;
 }) {
@@ -28,10 +34,7 @@ export function ShareOrderLink({
       if (action === "copy") {
         if (web) await navigator.clipboard.writeText(url);
         else if (!(await setStringAsync(url))) throw new Error();
-        setFeedback({
-          message:
-            kind === "signing" ? "Signing link copied." : "Status link copied.",
-        });
+        setFeedback({ message: copied[kind] });
       } else {
         const result = await Share.share({ message: url });
         // Android reports a shared action as soon as the chooser opens.

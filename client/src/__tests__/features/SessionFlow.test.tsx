@@ -1,6 +1,7 @@
 // Keep the app’s Reanimated mock when loading Expo Router’s test helpers.
 import "react-native-reanimated";
 import { act, screen, userEvent, waitFor } from "@testing-library/react-native";
+import { Share } from "react-native";
 import { setStringAsync } from "expo-clipboard";
 import { submissionIdSchema } from "@sales-app/shared";
 import { renderRouter } from "expo-router/testing-library";
@@ -54,6 +55,10 @@ const emptyTeam = {
   admin: owner,
   salesmen: [],
   invitations: [],
+  expiredInvitations: [],
+  counts: { active: 0, inactive: 0, pending: 0 },
+  maxSalesmen: 2,
+  remainingSeats: 2,
   pagination: {
     nextCursor: null,
     currentPage: 1,
@@ -78,6 +83,7 @@ afterEach(() => {
   queryClient.clear();
   fetchMock.mockReset();
   jest.clearAllMocks();
+  jest.restoreAllMocks();
   globalThis.fetch = originalFetch;
   jest.useRealTimers();
 });
@@ -287,8 +293,10 @@ it("allows only the signed-in Admin menu, then sign out removes Team state and r
     .mockResolvedValueOnce(response(emptyTeam));
   await renderRouter("./app", { initialUrl: "/team" });
   expect(await screen.findByText("Administrator")).toBeOnTheScreen();
-  expect(screen.getByText(owner.username)).toBeOnTheScreen();
-  expect(screen.getByText("No Salesmen have joined yet.")).toBeOnTheScreen();
+  expect(await screen.findByText(owner.username)).toBeOnTheScreen();
+  expect(
+    await screen.findByText("No Salesmen have joined yet."),
+  ).toBeOnTheScreen();
   expect(
     queryClient.getQueryData([
       owner.tenantId,
@@ -378,7 +386,7 @@ const invitation = {
 
 it("issues a private email-bound link, handles denied clipboard access, replaces the link and revokes it", async () => {
   const user = userEvent.setup();
-  const team = { ...emptyTeam, invitations: [invitation] };
+  const team = { ...emptyTeam, remainingSeats: 1, invitations: [invitation] };
   const firstLink = "https://app.test/invite#" + invitationToken;
   const replacement = "https://app.test/invite#" + "r".repeat(43);
   fetchMock
@@ -394,7 +402,11 @@ it("issues a private email-bound link, handles denied clipboard access, replaces
     .mockResolvedValueOnce(response(emptyTeam));
   await renderRouter("./app", { initialUrl: "/team" });
   const press = async (name: string) =>
-    user.press(await screen.findByRole("button", { name }));
+    user.press(await screen.findByRole("button", { name, disabled: false }));
+  const share = jest
+    .spyOn(Share, "share")
+    .mockResolvedValue({ action: Share.dismissedAction });
+  await press("Add Salesman");
   await user.type(
     await screen.findByLabelText("Google or Apple account email"),
     "Rep@Example.test",
@@ -405,14 +417,16 @@ it("issues a private email-bound link, handles denied clipboard access, replaces
     email: invitation.email,
   });
   expect(screen.queryByText(firstLink)).not.toBeOnTheScreen();
+  expect(share).not.toHaveBeenCalled();
+  await press("Share invitation link");
+  expect(share).toHaveBeenCalledWith({ message: firstLink });
+  expect(await screen.findByText("Sharing cancelled.")).toBeVisible();
   jest.mocked(setStringAsync).mockResolvedValueOnce(false);
   await press("Copy invitation link");
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    /allow clipboard access/i,
-  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/couldn’t copy/i);
   await press("Copy invitation link");
   expect(setStringAsync).toHaveBeenLastCalledWith(firstLink);
-  expect(await screen.findByText("Link copied")).toBeOnTheScreen();
+  expect(await screen.findByText("Invitation link copied.")).toBeOnTheScreen();
   await press("Done");
   await press("Replace link for " + invitation.email);
   await press("Create replacement link");
@@ -460,6 +474,7 @@ it("keeps failed direct creation editable and distinguishes pending activation f
     email: invitation.email,
     username: "rep",
     pendingActivation: true,
+    joinedBy: "direct",
   };
   fetchMock
     .mockResolvedValueOnce(response(account))
@@ -470,10 +485,18 @@ it("keeps failed direct creation editable and distinguishes pending activation f
       response({
         ...emptyTeam,
         salesmen: [pending],
+        counts: { ...emptyTeam.counts, pending: 1 },
+        remainingSeats: 1,
         pagination: { ...emptyTeam.pagination, totalCount: 1, totalPages: 1 },
       }),
     );
   await renderRouter("./app", { initialUrl: "/team" });
+  await user.press(
+    await screen.findByRole("button", {
+      name: "Add Salesman",
+      disabled: false,
+    }),
+  );
   await user.type(
     await screen.findByLabelText("Google or Apple account email"),
     invitation.email,
@@ -489,6 +512,7 @@ it("keeps failed direct creation editable and distinguishes pending activation f
     pending.username,
   );
   await user.press(submit);
+  await user.press(await screen.findByRole("button", { name: "Done" }));
   expect(await screen.findByText("Awaiting first sign-in")).toBeOnTheScreen();
   expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
     submissionId: expect.any(String),
