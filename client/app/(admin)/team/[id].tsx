@@ -60,6 +60,7 @@ function Details({ id }: { id: string }) {
                     : error.message
                 }
                 onRetry={refetch}
+                retrying={isFetching}
               />
             ) : profile.isPending ? (
               <View

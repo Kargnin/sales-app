@@ -90,6 +90,32 @@ describe("web Visit evidence", () => {
       headers: { "Content-Type": "image/jpeg" },
     });
 
+  it("shows progress and rechecks visit access after an HTTP denial", async () => {
+    const onImageError = jest.fn();
+    let finish!: (reply: Response) => void;
+    request.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await render(
+      <VisitPhoto id={visitDetail.id} online onImageError={onImageError} />,
+    );
+    await press("View photo");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading photo…");
+    await act(() =>
+      finish(
+        new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+      ),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /load the photo/,
+    );
+    expect(screen.queryByRole("status")).not.toBeOnTheScreen();
+    expect(onImageError).toHaveBeenCalledTimes(1);
+    expect(createUrl).not.toHaveBeenCalled();
+  });
+
   it("uses the cookie jar and expected identity and revokes the object URL when hidden", async () => {
     request.mockResolvedValueOnce(jpeg(32));
     await open();

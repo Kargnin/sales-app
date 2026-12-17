@@ -1,5 +1,5 @@
-import { render, screen, userEvent } from "@testing-library/react-native";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, userEvent } from "@testing-library/react-native";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { Share } from "react-native";
 import { setStringAsync } from "expo-clipboard";
 import { printAsync } from "expo-print";
@@ -67,9 +67,46 @@ beforeEach(() => {
 });
 afterEach(() => {
   queryClient.clear();
+  onlineManager.setOnline(true);
   jest.restoreAllMocks();
   jest.resetAllMocks();
   globalThis.fetch = originalFetch;
+});
+
+it("explains why an open preview cannot print offline and hides the summary after a denial", async () => {
+  const user = userEvent.setup();
+  let resolve!: (result: Response) => void;
+  request.mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  await render(
+    <QueryClientProvider client={queryClient}>
+      <OrderSummaryActions order={order} disabled={false} />
+    </QueryClientProvider>,
+  );
+  await user.press(button("Preview and print"));
+  expect(screen.getByLabelText("Loading Order Summary")).toBeVisible();
+  expect(screen.queryByText("Print summary")).not.toBeOnTheScreen();
+  await act(() => resolve(response(summary)));
+  expect(await screen.findByText(summary.disclaimer)).toBeVisible();
+  await act(() => onlineManager.setOnline(false));
+  expect(button("Print summary")).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /Reconnect to update and print/,
+  );
+  request.mockResolvedValueOnce(
+    new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+  );
+  await act(() => onlineManager.setOnline(true));
+  expect(
+    await screen.findByText("This Order Summary is unavailable."),
+  ).toBeVisible();
+  expect(screen.queryByText(summary.disclaimer)).not.toBeOnTheScreen();
+  expect(screen.queryByText("Print summary")).not.toBeOnTheScreen();
+  expect(printAsync).not.toHaveBeenCalled();
+  expect(button("Close")).toBeEnabled();
 });
 
 it.each([

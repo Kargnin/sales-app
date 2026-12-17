@@ -1,4 +1,4 @@
-import { TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -48,7 +48,11 @@ export function PageHeader({
             disabled={refreshing}
             onPress={onRefresh}
           >
-            <Ionicons name="refresh-outline" size={22} />
+            {refreshing ? (
+              <ActivityIndicator />
+            ) : (
+              <Ionicons name="refresh-outline" size={22} />
+            )}
           </TouchableOpacity>
         )}
       </View>

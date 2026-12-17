@@ -64,6 +64,9 @@ export default function TeamScreen() {
   if (error instanceof ApiError && error.status === 403)
     return <AccessDenied />;
   const disabled = !online || isFetching || !!error;
+  const showResults =
+    data &&
+    (data.salesmen.length > 0 || (!disabled && input.trim() === search));
   const full = data?.remainingSeats === 0;
   const members = panel === "members";
 
@@ -122,10 +125,11 @@ export default function TeamScreen() {
                   variant="secondary"
                   className="w-[48px] px-0 bg-transparent"
                   accessibilityLabel="Refresh team"
-                  disabled={!online || isFetching}
+                  loading={isFetching}
+                  disabled={!online}
                   onPress={() => void refetch()}
                 >
-                  <Ionicons name="refresh-outline" size={22} />
+                  {!isFetching && <Ionicons name="refresh-outline" size={22} />}
                 </Button>
               </View>
               {!online ? (
@@ -142,6 +146,7 @@ export default function TeamScreen() {
                       : error.message
                   }
                   onRetry={refetch}
+                  retrying={isFetching}
                 />
               ) : null}
               {panel === "add" ? (
@@ -193,7 +198,7 @@ export default function TeamScreen() {
                   )}
                   {members ? (
                     <SalesmanFilters
-                      data={data}
+                      data={showResults ? data : undefined}
                       input={input}
                       setInput={setInput}
                       status={status}
@@ -236,7 +241,7 @@ export default function TeamScreen() {
                 <View className="h-24 rounded-10 bg-stone-border" />
                 <View className="h-24 rounded-10 bg-stone-border" />
               </View>
-            ) : members && data ? (
+            ) : members && showResults ? (
               <Card>
                 <Text>
                   {pages.cursor
@@ -249,7 +254,7 @@ export default function TeamScreen() {
             ) : null
           }
           ListFooterComponent={
-            members && (data || error) ? (
+            members && (data || error || !online) ? (
               <PageControls pagination={data?.pagination} pages={pages} />
             ) : null
           }

@@ -1,5 +1,9 @@
 import { act, render, screen, userEvent } from "@testing-library/react-native";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import AllShopsScreen from "../../../../app/(admin)/shops/index";
 import ShopDetailScreen from "../../../../app/(admin)/shops/[id]";
 import DashboardScreen from "../../../../app/(admin)/dashboard";
@@ -51,6 +55,7 @@ beforeEach(() => {
         : fetchMock(input, init);
 });
 afterEach(() => {
+  onlineManager.setOnline(true);
   globalThis.fetch = originalFetch;
   fetchMock.mockReset();
 });
@@ -67,6 +72,86 @@ async function renderScreen(element: React.ReactElement) {
   );
   return client;
 }
+
+it("waits for reconnection without a false empty list or approval count and evicts denied shops", async () => {
+  onlineManager.setOnline(false);
+  fetchMock
+    .mockResolvedValueOnce(response({ shops: [store], pagination }))
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+    );
+  const client = await renderScreen(<AllShopsScreen />);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Reconnect to load shops.",
+  );
+  expect(screen.queryByLabelText("Loading shops")).not.toBeOnTheScreen();
+  expect(screen.queryByText("No shops found")).not.toBeOnTheScreen();
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  await act(() => onlineManager.setOnline(true));
+  expect(await screen.findByText(store.name)).toBeVisible();
+  expect(await screen.findByText("Pending approvals (3)")).toBeVisible();
+  await act(() => onlineManager.setOnline(false));
+  expect(screen.getByRole("alert")).toHaveTextContent(/Showing saved shops/);
+  expect(screen.getByText(store.name)).toBeVisible();
+  expect(screen.getByText("Pending approvals")).toBeVisible();
+
+  await act(() => onlineManager.setOnline(true));
+  expect(
+    await screen.findByRole("heading", { name: "Access denied" }),
+  ).toBeVisible();
+  expect(screen.queryByText(store.name)).not.toBeOnTheScreen();
+  expect(
+    client.getQueriesData({
+      queryKey: [shopAdmin.tenantId, shopAdmin.id, "shops"],
+    }),
+  ).toEqual([]);
+});
+
+it("hides an empty Shop result offline and after a failed refresh until retry", async () => {
+  const user = userEvent.setup();
+  fetchMock
+    .mockResolvedValueOnce(
+      response({
+        shops: [],
+        pagination: { ...pagination, totalCount: 0, totalPages: 0 },
+      }),
+    )
+    .mockRejectedValueOnce(new TypeError("offline"))
+    .mockResolvedValueOnce(response({ shops: [store], pagination }));
+  await renderScreen(<AllShopsScreen />);
+  expect(await screen.findByText("No shops found")).toBeVisible();
+  await act(() => onlineManager.setOnline(false));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /Reconnect to refresh shops/,
+  );
+  expect(screen.queryByText("No shops found")).not.toBeOnTheScreen();
+  await act(() => onlineManager.setOnline(true));
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeEnabled();
+  expect(screen.queryByText("No shops found")).not.toBeOnTheScreen();
+  expect(screen.queryByText("0 shops")).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText("Loading shops")).not.toBeOnTheScreen();
+  await user.press(button("Retry"));
+  expect(await screen.findByText(store.name)).toBeVisible();
+});
+
+it("loads an offline shop only after reconnect and disables edits when the saved copy is stale", async () => {
+  onlineManager.setOnline(false);
+  fetchMock.mockResolvedValueOnce(response(store));
+  await renderScreen(<ShopDetailScreen />);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Reconnect to load this shop.",
+  );
+  expect(screen.queryByLabelText("Loading shop")).not.toBeOnTheScreen();
+  await act(() => onlineManager.setOnline(true));
+  expect(await screen.findByText(store.name)).toBeVisible();
+  await act(() => onlineManager.setOnline(false));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /Showing saved shop details/,
+  );
+  expect(button("Edit shop")).toBeDisabled();
+  expect(button("Archive shop")).toBeDisabled();
+});
 
 it("consumes paged shop lists and hides embedded map controls for web", async () => {
   const user = userEvent.setup();

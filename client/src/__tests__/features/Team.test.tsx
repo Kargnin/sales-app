@@ -1,5 +1,6 @@
 import "react-native-reanimated";
-import { screen, userEvent } from "@testing-library/react-native";
+import { act, screen, userEvent } from "@testing-library/react-native";
+import { onlineManager } from "@tanstack/react-query";
 import { renderRouter } from "expo-router/testing-library";
 import { setStringAsync } from "expo-clipboard";
 import type { Salesman, Team } from "@sales-app/shared";
@@ -70,7 +71,103 @@ afterEach(() => {
   queryClient.clear();
   api.mockReset();
   jest.clearAllMocks();
+  onlineManager.setOnline(true);
 });
+
+it("keeps the saved team during a transient failure, locks a slow retry and discards denied pages", async () => {
+  let finish!: (response: Response) => void;
+  api
+    .mockResolvedValueOnce(response(team))
+    .mockRejectedValueOnce(new Error("private transport diagnostics"))
+    .mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+    );
+  await renderRouter("./app", { initialUrl: "/team" });
+  expect(await screen.findByText(member.username)).toBeVisible();
+  await press("Refresh team");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Showing saved/);
+  expect(screen.getByText(member.username)).toBeVisible();
+  await press("Retry");
+  expect(
+    await screen.findByRole("button", { name: "Retry", busy: true }),
+  ).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Refresh team" })).toBeBusy();
+  expect(screen.getByRole("button", { name: "Add Salesman" })).toBeDisabled();
+  await act(() => finish(response({ error: "Denied" }, 403)));
+  expect(
+    await screen.findByRole("heading", { name: "Access denied" }),
+  ).toBeVisible();
+  expect(screen.queryByText(member.username)).not.toBeOnTheScreen();
+  expect(
+    queryClient.getQueriesData({
+      queryKey: [owner.tenantId, owner.id, "employees"],
+    }),
+  ).toEqual([]);
+  await act(() => onlineManager.setOnline(false));
+  expect(screen.queryByText(member.username)).not.toBeOnTheScreen();
+  expect(api).toHaveBeenCalledTimes(3);
+});
+
+it("hides the cached empty team during a failed refresh and restores it after retry", async () => {
+  const empty = {
+    ...team,
+    salesmen: [],
+    counts: { ...team.counts, active: 0 },
+    remainingSeats: 2,
+    pagination: { ...team.pagination, totalCount: 0, totalPages: 0 },
+  };
+  api
+    .mockResolvedValueOnce(response(empty))
+    .mockResolvedValueOnce(response({ error: "Unavailable" }, 503))
+    .mockResolvedValueOnce(response(empty));
+  await renderRouter("./app", { initialUrl: "/team" });
+  const message = "No Salesmen have joined yet.";
+  expect(await screen.findByText(message)).toBeVisible();
+  await press("Refresh team");
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeEnabled();
+  expect(screen.queryByText(message)).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText("Loading team")).not.toBeOnTheScreen();
+  await press("Retry");
+  expect(await screen.findByText(message)).toBeVisible();
+});
+
+it("waits for connectivity before fetching the team instead of reporting an empty list", async () => {
+  onlineManager.setOnline(false);
+  api.mockResolvedValueOnce(response(team));
+  await renderRouter("./app", { initialUrl: "/team" });
+  expect(await screen.findByText("Reconnect to load the team.")).toBeVisible();
+  expect(screen.queryByLabelText("Loading team")).not.toBeOnTheScreen();
+  expect(
+    screen.queryByText("No Salesmen have joined yet."),
+  ).not.toBeOnTheScreen();
+  expect(api).not.toHaveBeenCalled();
+  await act(() => onlineManager.setOnline(true));
+  expect(await screen.findByText(member.username)).toBeVisible();
+});
+
+it.each([403, 404])(
+  "drops cached Team rows after the profile returns %i, even when going back offline",
+  async (status) => {
+    api
+      .mockResolvedValueOnce(response(team))
+      .mockResolvedValueOnce(response(member))
+      .mockResolvedValueOnce(response({ error: "Unavailable" }, status));
+    await renderRouter("./app", { initialUrl: "/team" });
+    await press(/^View profile for Ravi/);
+    await press("Refresh");
+    expect(await screen.findByText(/profile is unavailable/)).toBeVisible();
+    await act(() => onlineManager.setOnline(false));
+    await press("Back to Team");
+    expect(
+      await screen.findByText("Reconnect to load the team."),
+    ).toBeVisible();
+    expect(screen.queryByText(member.username)).not.toBeOnTheScreen();
+    expect(screen.queryByText(member.email)).not.toBeOnTheScreen();
+    expect(api).toHaveBeenCalledTimes(3);
+  },
+);
 
 it("keeps the Admin read-only and resets the Salesman cursor on search and status changes", async () => {
   const cursor = "p".repeat(40);
@@ -137,6 +234,12 @@ it("keeps the Admin read-only and resets the Salesman cursor on search and statu
     status: "pending",
     search: "Other",
   });
+  expect(screen.getByText("0 matching profiles")).toBeVisible();
+  api.mockResolvedValueOnce(response({ error: "Unavailable" }, 503));
+  await press("Refresh team");
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeEnabled();
+  expect(screen.queryByText("0 matching profiles")).not.toBeOnTheScreen();
+  expect(screen.queryByText(/No matching Salesmen/)).not.toBeOnTheScreen();
 });
 
 it("edits only the phone, revokes and restores access, then permanently offboards with separate confirmation", async () => {

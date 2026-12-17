@@ -13,7 +13,6 @@ import { Button } from "../../../src/components/ui/button";
 import { Card } from "../../../src/components/ui/card";
 import { LoadError } from "../../../src/components/shared/LoadError";
 import { useShop, type ShopAction } from "../../../src/hooks/queries/useShops";
-import { useOnline } from "../../../src/hooks/useOnline";
 import { getShopMaps } from "../../../src/features/shops";
 import { openNewOrder } from "../../../src/features/orders/new-order-button";
 import { EditShopForm } from "../../../src/features/shops/edit-shop-form";
@@ -39,9 +38,8 @@ export default function ShopDetailScreen() {
 function Details({ id }: { id: string }) {
   const { shopMaps, mapsError } = getShopMaps();
   const wide = useAdminLayout().contentWidth >= 768;
-  const { detail, change, denied, conflict, focused } = useShop(id);
+  const { detail, change, denied, conflict, focused, online } = useShop(id);
   const { data: shop, isPending, error, refetch } = detail;
-  const online = useOnline();
   const role = useAuthStore((state) => state.user?.role);
   // Keep the version and location revision the Admin actually reviewed.
   const [editing, setEditing] = useState<Shop | null>(null);
@@ -64,7 +62,7 @@ function Details({ id }: { id: string }) {
         }}
       />
     );
-  if (isPending) {
+  if (online && isPending) {
     return (
       <View
         className="flex-1 bg-canvas gap-4 px-4 pt-4"
@@ -103,8 +101,25 @@ function Details({ id }: { id: string }) {
     >
       <Stack.Screen options={{ title: "Shop Details" }} />
       <View className="p-4 gap-4 max-w-4xl self-center w-full">
-        {error && <LoadError message={error.message} onRetry={refetch} />}
-        {!online && <Text role="alert">Reconnect to make changes.</Text>}
+        {!online ? (
+          <Text role="alert">
+            {shop
+              ? "You’re offline. Showing saved shop details. Reconnect to make changes."
+              : "Reconnect to load this shop."}
+          </Text>
+        ) : error ? (
+          <LoadError
+            message={
+              shop
+                ? `Showing saved shop details. ${error.message}`
+                : error.message
+            }
+            onRetry={refetch}
+            retrying={detail.isFetching}
+          />
+        ) : detail.isFetching ? (
+          <Text role="status">Checking the latest shop details…</Text>
+        ) : null}
         {(conflict || (changed && !change.isPending)) && (
           <Text role="alert">
             This shop has changed. Check the latest details before continuing.

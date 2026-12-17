@@ -152,6 +152,20 @@ it("opens the dashboard count, filters pending shops, waits for approval and upd
   expect(await button("Shops awaiting approval, 0")).toBeVisible();
 }, 15_000);
 
+it("hides a stale empty approval queue until a successful retry", async () => {
+  const user = userEvent.setup();
+  record("approved");
+  await renderRouter("./app", { initialUrl: "/shop-approvals" });
+  expect(await screen.findByText("No pending approvals")).toBeVisible();
+  list.mockResolvedValueOnce(reply({ error: "Unavailable" }, 503));
+  await user.press(await button("Refresh"));
+  expect(await button("Retry")).toBeEnabled();
+  expect(screen.queryByText("No pending approvals")).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText("Loading approvals")).not.toBeOnTheScreen();
+  await user.press(await button("Retry"));
+  expect(await screen.findByText("No pending approvals")).toBeVisible();
+});
+
 it("opens the Shop list review, requires a rejection reason and preserves the same request after a lost response", async () => {
   const user = userEvent.setup();
   decide
@@ -170,7 +184,13 @@ it("opens the Shop list review, requires a rejection reason and preserves the sa
   await user.type(input, "  ");
   expect(await button("Confirm rejection")).toBeDisabled();
   await user.type(input, "Incorrect address ");
+  read.mockRejectedValueOnce(new TypeError("offline"));
   await user.press(await button("Confirm rejection"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/shop status/);
+  expect(await button("Confirm rejection")).toBeDisabled();
+  expect(input).toHaveDisplayValue("  Incorrect address ");
+  await user.press(await button("Retry"));
+  expect(decide).toHaveBeenCalledTimes(1);
   expect(await screen.findByText(/Couldn’t confirm the result/)).toBeVisible();
   expect(input).toHaveDisplayValue("  Incorrect address ");
   await user.press(await button("Confirm rejection"));
@@ -286,13 +306,17 @@ it("shows device evidence and earlier history for a resubmission, then withdraws
 it("hides cached review details and actions when the refreshed request is denied", async () => {
   const user = userEvent.setup();
   await renderRouter("./app", { initialUrl: reviewUrl });
-  expect(await button("Approve")).toBeVisible();
+  await user.press(await button("Reject"));
+  await user.paste(screen.getByLabelText("Rejection reason"), "Private draft");
+  await act(() => onlineManager.setOnline(false));
   read.mockResolvedValueOnce(reply({ error: "Forbidden" }, 403));
-  await user.press(await button("Refresh"));
+  await act(() => onlineManager.setOnline(true));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "This shop is unavailable.",
   );
   expect(screen.queryByText(store.name)).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText("Rejection reason")).not.toBeOnTheScreen();
+  expect(decide).not.toHaveBeenCalled();
   await waitFor(() =>
     expect(
       queryClient.getQueriesData({ queryKey: [...scope, "shops", store.id] }),
@@ -342,6 +366,43 @@ it("keeps pending status and cursor on a failed continuation, then refreshes fro
   await user.press(await button("Refresh"));
   expect(await screen.findByText("1 shop awaiting review")).toBeVisible();
   expect(list.mock.calls[3][0].get("page")).toBe("1");
+});
+
+it("can leave an uncached approval page offline and reopen a shop after reconnecting", async () => {
+  const user = userEvent.setup();
+  list.mockResolvedValueOnce(
+    reply({
+      shops: [current.shop],
+      pagination: {
+        ...pagination,
+        totalCount: 11,
+        totalPages: 2,
+        nextCursor: "c".repeat(64),
+      },
+    }),
+  );
+  await renderRouter("./app", { initialUrl: "/shop-approvals" });
+  await button("Next");
+  await act(() => onlineManager.setOnline(false));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /Showing saved approvals/,
+  );
+  await user.press(await button("Next"));
+  expect(
+    await screen.findByText("Reconnect to load pending approvals."),
+  ).toBeVisible();
+  expect(screen.queryByLabelText("Loading approvals")).not.toBeOnTheScreen();
+  expect(list).toHaveBeenCalledTimes(1);
+  await user.press(await button("Back to results"));
+  await user.press(await button("Review " + store.name));
+  expect(
+    await screen.findByText("Reconnect to load the latest shop details."),
+  ).toBeVisible();
+  expect(screen.queryByLabelText("Loading shop review")).not.toBeOnTheScreen();
+  expect(read).not.toHaveBeenCalled();
+  await act(() => onlineManager.setOnline(true));
+  expect(await button("Approve")).toBeEnabled();
+  expect(read).toHaveBeenCalledTimes(1);
 });
 
 it("keeps the acknowledged decision visible and stale pending controls hidden when refreshing history fails", async () => {

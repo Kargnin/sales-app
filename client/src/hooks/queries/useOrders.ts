@@ -10,12 +10,14 @@ import {
 } from "@sales-app/shared";
 import { apiClient } from "../../lib/apiClient";
 import { usePrivateKey } from "../usePrivateKey";
+import { useOnline } from "../useOnline";
 import { useAuthStore } from "../../stores/authStore";
 import type { z } from "zod";
 import { useListQuery } from "./useListQuery";
 
 export function useOrders(params: z.input<typeof orderQuerySchema>) {
   const focused = useIsFocused();
+  const online = useOnline();
   const role = useAuthStore((state) => state.user?.role);
   return useListQuery(
     "orders",
@@ -24,7 +26,8 @@ export function useOrders(params: z.input<typeof orderQuerySchema>) {
     orderListSchema,
     params,
     {
-      enabled: focused && !!role && hasPermission(role, "orders:read-all"),
+      enabled:
+        focused && online && !!role && hasPermission(role, "orders:read-all"),
       staleTime: 0,
     },
   );
@@ -33,10 +36,12 @@ export function useOrders(params: z.input<typeof orderQuerySchema>) {
 export function useOrder(id: string) {
   const key = usePrivateKey("orders");
   const focused = useIsFocused();
+  const online = useOnline();
   const role = useAuthStore((state) => state.user?.role);
   return useQuery({
     queryKey: [...key, id],
-    enabled: focused && !!role && hasPermission(role, "orders:read-all"),
+    enabled:
+      focused && online && !!role && hasPermission(role, "orders:read-all"),
     staleTime: 0,
     queryFn: ({ signal }) => {
       if (!entityIdSchema.safeParse(id).success)
@@ -53,8 +58,10 @@ export function useOrder(id: string) {
 // Mount with the preview so every opening reads current public-safe statuses.
 export function useOrderSummary(id: string) {
   const key = usePrivateKey("orders");
+  const online = useOnline();
   return useQuery({
     queryKey: [...key, id, "summary"],
+    enabled: online,
     staleTime: 0,
     gcTime: 0,
     queryFn: ({ signal }) =>

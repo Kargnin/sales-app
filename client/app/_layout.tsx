@@ -1,6 +1,6 @@
 import "../global.css";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Stack, type ErrorBoundaryProps } from "expo-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -20,6 +20,7 @@ import { queryClient } from "../src/lib/queryClient";
 import { observeWebSession, useAuthStore } from "../src/stores/authStore";
 import { Button } from "../src/components/ui/button";
 import { Text } from "../src/components/ui/text";
+import { LoadError } from "../src/components/shared/LoadError";
 import { CheckingSession } from "../src/components/layout/route-guard";
 import { ClosureRecovery } from "../src/features/settings/closure-recovery";
 
@@ -38,16 +39,20 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 }
 
 export default function RootLayout() {
+  const [attempt, setAttempt] = useState(0);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar style="dark" />
-      <SessionNavigator />
+      <SessionNavigator
+        key={attempt}
+        retry={() => setAttempt((value) => value + 1)}
+      />
     </GestureHandlerRootView>
   );
 }
 
-function SessionNavigator() {
-  const [fontsLoaded] = useFonts({
+function SessionNavigator({ retry }: { retry: () => void }) {
+  const [fontsLoaded, fontError] = useFonts({
     Inter_400: Inter_400Regular,
     Inter_500: Inter_500Medium,
     Inter_600: Inter_600SemiBold,
@@ -65,7 +70,16 @@ function SessionNavigator() {
   }, [hydrate]);
   useEffect(observeWebSession, []);
   useEffect(observeReadLifecycle, []);
+  useEffect(() => {
+    if (fontError) reportError("RenderError", fontError);
+  }, [fontError]);
 
+  if (fontError)
+    return (
+      <View className="flex-1 bg-canvas justify-center items-center px-6">
+        <LoadError message="Couldn’t load the app fonts." onRetry={retry} />
+      </View>
+    );
   if (!fontsLoaded || status === "loading") return <CheckingSession />;
   if (status === "tenantClosing") {
     return (

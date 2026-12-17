@@ -67,15 +67,17 @@ function Inbox({ role }: { role: UserRole }) {
   const { data, error, refetch, isFetching } = list;
   const rows = data?.notifications ?? [];
   if (denied) return <AccessDenied />;
+  const showResults =
+    data && (rows.length > 0 || (online && !error && !isFetching));
   const refresh = () => (pages.cursor ? pages.reset() : void refetch());
-  const disabled = !online || !!error || mark.isPending;
+  const disabled = !online || !!error || isFetching || mark.isPending;
   const retry = mark.isError && mark.variables;
   return (
     <View className="flex-1 bg-canvas">
       <PageHeader
         title="Notifications"
         refreshing={isFetching}
-        onRefresh={refresh}
+        onRefresh={online ? refresh : undefined}
       />
       <View className="flex-1 w-full max-w-2xl self-center px-4">
         <FlatList
@@ -84,30 +86,36 @@ function Inbox({ role }: { role: UserRole }) {
           contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
           data={rows}
           keyExtractor={(item) => item.id}
-          refreshing={list.isRefetching}
-          onRefresh={refresh}
+          refreshing={online && list.isRefetching}
+          onRefresh={online ? refresh : undefined}
           ListHeaderComponent={
             <View className="py-3 gap-3">
               {!online ? (
                 <Text role="alert">
-                  You’re offline. Reconnect to update notifications.
+                  {rows.length
+                    ? "You’re offline. Showing saved notifications."
+                    : data
+                      ? "You’re offline. Reconnect to refresh notifications."
+                      : "Reconnect to load notifications."}
                 </Text>
               ) : error ? (
                 <LoadError
                   message={
-                    data
+                    rows.length
                       ? "Couldn’t refresh. Showing saved notifications."
                       : "Couldn’t load notifications."
                   }
                   onRetry={refetch}
+                  retrying={isFetching}
                 />
               ) : retry ? (
                 <LoadError
                   message="Couldn’t confirm the read status. Try again."
                   onRetry={() => mark.mutate(retry)}
+                  retrying={isFetching}
                 />
               ) : null}
-              {data && (
+              {showResults && (
                 <View className="flex-row flex-wrap items-center justify-between gap-2">
                   <Text variant="label-medium" accessibilityLiveRegion="polite">
                     {data.unreadCount} unread
@@ -129,7 +137,7 @@ function Inbox({ role }: { role: UserRole }) {
             </View>
           }
           ListEmptyComponent={
-            list.isPending ? (
+            online && list.isPending ? (
               <View
                 accessible
                 accessibilityLabel="Loading notifications"
@@ -138,7 +146,7 @@ function Inbox({ role }: { role: UserRole }) {
                 <View className="h-24 bg-stone-border rounded-10" />
                 <View className="h-24 bg-stone-border rounded-10" />
               </View>
-            ) : data ? (
+            ) : showResults ? (
               <Card className="gap-1">
                 <Text color="charcoal" variant="heading-sm">
                   {pages.cursor
@@ -170,11 +178,11 @@ function Inbox({ role }: { role: UserRole }) {
             );
           }}
           ListFooterComponent={
-            (data || error) && (
+            data || error || !online ? (
               <View className="pt-4">
                 <PageControls pages={pages} pagination={data?.pagination} />
               </View>
-            )
+            ) : null
           }
         />
       </View>

@@ -215,6 +215,31 @@ it("renders only the active native map or list and never reads another page to s
   expect(requests).toHaveBeenCalledTimes(1);
 });
 
+it("distinguishes an empty directory from an unfetched page while offline", async () => {
+  const user = userEvent.setup();
+  requests
+    .mockResolvedValueOnce(page())
+    .mockResolvedValueOnce(response({ error: "Unavailable" }, 503));
+  await directory();
+  expect(await screen.findByText("No available shops yet")).toBeVisible();
+  await user.press(button("Refresh shops"));
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeEnabled();
+  expect(screen.queryByText("No available shops yet")).not.toBeOnTheScreen();
+  expect(screen.queryByText("0 shops")).not.toBeOnTheScreen();
+  await act(() => onlineManager.setOnline(false));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "You’re offline. Reconnect to refresh shops.",
+  );
+  expect(screen.queryByText("No available shops yet")).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText("Loading shops")).not.toBeOnTheScreen();
+  await user.press(button("My Submissions"));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "You’re offline. Reconnect to load shops.",
+  );
+  expect(screen.queryByText("No submissions yet")).not.toBeOnTheScreen();
+  expect(requests).toHaveBeenCalledTimes(2);
+});
+
 it("hides actions after network loss, retries and removes cached pages on denial", async () => {
   const user = userEvent.setup();
   requests

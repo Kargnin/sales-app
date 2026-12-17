@@ -1,6 +1,7 @@
 import { useEmployees } from "../../hooks/queries/useEmployees";
 import { ApiError } from "../../lib/apiClient";
 import { useCursorPages } from "../../hooks/useCursorPages";
+import { useOnline } from "../../hooks/useOnline";
 import { PageControls } from "../../components/shared/PageControls";
 import { LoadError } from "../../components/shared/LoadError";
 import { View } from "react-native";
@@ -123,20 +124,42 @@ export function VerificationFilter({ filters, onChange }: Props) {
 
 export function SalesmanFilter({ filters, onChange }: Props) {
   const pages = useCursorPages();
-  const { data, error, refetch, isPending } = useEmployees(pages.position);
+  const online = useOnline();
+  const { data, error, refetch, isFetching } = useEmployees(pages.position);
   const denied = error instanceof ApiError && error.status === 403;
   return (
     <>
       <Text variant="heading-sm" color="charcoal" role="heading">
         Salesman
       </Text>
-      {isPending && <Text role="status">Loading team…</Text>}
-      {error && (
-        <LoadError message="Couldn’t load the team." onRetry={refetch} />
-      )}
+      {denied ? (
+        <Text role="alert">You don’t have access to the team.</Text>
+      ) : !online ? (
+        <Text role="alert">
+          {data?.salesmen.length
+            ? "You’re offline. Showing saved team members."
+            : data
+              ? "You’re offline. Reconnect to refresh the team."
+              : "Reconnect to load the team."}
+        </Text>
+      ) : error ? (
+        <LoadError
+          message={
+            data?.salesmen.length
+              ? "Couldn’t refresh. Showing saved team members."
+              : "Couldn’t load the team."
+          }
+          onRetry={refetch}
+          retrying={isFetching}
+        />
+      ) : isFetching ? (
+        <Text role="status">{data ? "Refreshing team…" : "Loading team…"}</Text>
+      ) : null}
       {data && !denied && (
         <View className="gap-2">
-          {data.salesmen.length === 0 && <Text>No Salesmen on this page.</Text>}
+          {data.salesmen.length === 0 && online && !error && !isFetching && (
+            <Text>No Salesmen on this page.</Text>
+          )}
           {data.salesmen.map(({ id, username, email }) => {
             const selected = filters.salesman?.id === id;
             return (

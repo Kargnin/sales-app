@@ -11,6 +11,7 @@ import { useAdminLayout } from "../../../src/components/layout/use-admin-layout"
 import { PageHeader } from "../../../src/components/layout/page-header";
 import { TabScreen } from "../../../src/components/layout/TabScreen";
 import { LoadError } from "../../../src/components/shared/LoadError";
+import { Button } from "../../../src/components/ui/button";
 import { Text } from "../../../src/components/ui/text";
 import type { LedgerChoice } from "../../../src/features/orders/ledger";
 import { LedgerForm } from "../../../src/features/orders/ledger-form";
@@ -33,6 +34,7 @@ import { useOrderTransition } from "../../../src/hooks/queries/useOrderTransitio
 import { useOnline } from "../../../src/hooks/useOnline";
 import { usePrivateKey } from "../../../src/hooks/usePrivateKey";
 import { ApiError } from "../../../src/lib/apiClient";
+import { UnconfirmedCommandError } from "../../../src/lib/http";
 import { formatCurrency } from "../../../src/lib/format";
 
 function back() {
@@ -112,6 +114,7 @@ function Details({ id }: { id: string }) {
 
   const conflict =
     change.error instanceof ApiError && change.error.status === 409;
+  const unconfirmed = change.error instanceof UnconfirmedCommandError;
   const changed =
     choice && choice.version !== order?.version && !change.isPending;
   // A receipt does not include new permissions. Suppress the old controls
@@ -124,11 +127,42 @@ function Details({ id }: { id: string }) {
   const dialog = {
     pending: change.isPending,
     disabled,
-    error: !online
-      ? "Reconnect to confirm your decision."
-      : error
-        ? "Close and refresh before deciding."
-        : change.error?.message,
+    unconfirmed,
+    feedback: (
+      <>
+        {change.error && !(unconfirmed && (error || !online)) && (
+          <Text selectable role="alert">
+            {unconfirmed && isFetching
+              ? "Couldn’t confirm the result. Check the latest order before trying again."
+              : change.error.message}
+          </Text>
+        )}
+        {!online ? (
+          <Text role="alert">
+            {unconfirmed
+              ? "Couldn’t confirm the result. Reconnect to check the order without submitting again."
+              : "Reconnect to check the order."}
+          </Text>
+        ) : error ? (
+          <>
+            <Text role="alert">
+              {unconfirmed
+                ? "Couldn’t confirm the result. Refresh the order to check without submitting again."
+                : "Couldn’t refresh the order. Check it without submitting again."}
+            </Text>
+            <Button
+              variant="secondary"
+              onPress={() => void refetch()}
+              loading={isFetching}
+            >
+              Refresh order
+            </Button>
+          </>
+        ) : isFetching && !change.isPending ? (
+          <Text role="status">Checking the latest order…</Text>
+        ) : null}
+      </>
+    ),
     onClose: () => setChoice(null),
     onSubmit: (decision: Parameters<typeof change.mutate>[0]) =>
       change.mutate(decision, { onSuccess: () => setChoice(null) }),
@@ -159,7 +193,7 @@ function Details({ id }: { id: string }) {
           title={"Order " + orderReference(id)}
           onBack={back}
           refreshing={isFetching || change.isPending}
-          onRefresh={() => void refetch()}
+          onRefresh={online ? () => void refetch() : undefined}
         />
       }
       contentClassName="w-full max-w-4xl self-center p-4 gap-4"
@@ -189,12 +223,19 @@ function Details({ id }: { id: string }) {
           )}
         </Text>
       )}
-      {(conflict || changed) && (
+      {unconfirmed && (changed || !choice) ? (
         <Text role="alert">
-          The order changed. Review the latest details before deciding again.
+          Couldn’t confirm the result. Check the order history and balance
+          before recording another action.
         </Text>
+      ) : (
+        (conflict || changed) && (
+          <Text role="alert">
+            The order changed. Review the latest details before deciding again.
+          </Text>
+        )
       )}
-      {error && (
+      {online && (error || (stale && !isFetching)) && (
         <LoadError
           message={
             order && !stale
@@ -202,9 +243,10 @@ function Details({ id }: { id: string }) {
               : "Couldn’t load the latest order details."
           }
           onRetry={refetch}
+          retrying={isFetching}
         />
       )}
-      {(isPending || (stale && !error)) && (
+      {online && (isPending || (stale && isFetching && !error)) && (
         <View
           accessible
           accessibilityLabel="Loading order details"

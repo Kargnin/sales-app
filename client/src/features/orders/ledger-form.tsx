@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import {
   correctPaymentBodySchema,
@@ -35,7 +35,8 @@ export function LedgerForm({
   choice,
   pending,
   disabled,
-  error,
+  feedback,
+  unconfirmed,
   onClose,
   onSubmit,
 }: {
@@ -43,7 +44,8 @@ export function LedgerForm({
   choice: LedgerChoice;
   pending: boolean;
   disabled: boolean;
-  error?: string;
+  feedback: ReactNode;
+  unconfirmed: boolean;
   onClose: () => void;
   onSubmit: (decision: LedgerDecision) => void;
 }) {
@@ -64,6 +66,8 @@ export function LedgerForm({
       ? amount !== payment.effectiveAmount &&
         reasonSchema.safeParse(reason).success
       : !!method);
+
+  const locked = pending || unconfirmed;
 
   function submit() {
     if (disabled || pending || !valid || !amount) return;
@@ -133,7 +137,7 @@ export function LedgerForm({
             <Button
               variant="secondary"
               className="px-4"
-              disabled={pending}
+              disabled={locked}
               onPress={() => setValue(limit)}
             >
               {refund ? "Refund in full" : "Paid in full"}
@@ -146,7 +150,7 @@ export function LedgerForm({
         required
         keyboardType="decimal-pad"
         value={value}
-        editable={!pending}
+        editable={!locked}
         onChangeText={setValue}
         error={
           !amount
@@ -160,7 +164,7 @@ export function LedgerForm({
           required
           multiline
           value={reason}
-          editable={!pending}
+          editable={!locked}
           maxLength={reasonSchema.maxLength ?? undefined}
           onChangeText={setReason}
         />
@@ -179,9 +183,9 @@ export function LedgerForm({
                   role="radio"
                   accessibilityState={{
                     checked: option === method,
-                    disabled: pending,
+                    disabled: locked,
                   }}
-                  disabled={pending}
+                  disabled={locked}
                   variant={option === method ? "primary" : "secondary"}
                   className="grow px-3"
                   onPress={() => setMethod(option)}
@@ -194,24 +198,20 @@ export function LedgerForm({
           <FormInput
             label="Reference (optional)"
             value={reference}
-            editable={!pending}
+            editable={!locked}
             maxLength={referenceSchema.unwrap().maxLength ?? undefined}
             onChangeText={setReference}
           />
           <FormInput
             label="Notes (optional)"
             value={notes}
-            editable={!pending}
+            editable={!locked}
             maxLength={notesSchema.unwrap().maxLength ?? undefined}
             onChangeText={setNotes}
           />
         </>
       )}
-      {error && (
-        <Text selectable role="alert">
-          {error}
-        </Text>
-      )}
+      {feedback}
       <View className="flex-row flex-wrap gap-2 justify-end">
         <Button
           variant="secondary"

@@ -74,12 +74,35 @@ function Review({ id }: { id: string }) {
   const actionable =
     visit && !stale && (visit.canReview || visit.canForceClose);
 
+  const confirming = visit && confirmation && !changed && !conflict;
+  const feedback = !online ? (
+    <Text role="alert">
+      {visit && !stale
+        ? "You’re offline. Showing saved details. Reconnect to review this visit."
+        : "Reconnect to load the latest visit details."}
+    </Text>
+  ) : error || (stale && !isFetching) ? (
+    <LoadError
+      message={
+        confirming
+          ? "Couldn’t refresh the visit status. Retry checks the status without submitting a decision."
+          : visit && !stale
+            ? "Couldn’t refresh. Showing saved visit details."
+            : "Couldn’t load the latest visit details."
+      }
+      onRetry={refetch}
+      retrying={isFetching}
+    />
+  ) : confirming && isFetching ? (
+    <Text role="status">Checking visit status…</Text>
+  ) : null;
+
   return (
     <View className="flex-1 bg-canvas">
       <PageHeader
         title="Visit details"
         refreshing={isFetching}
-        onRefresh={() => void refetch()}
+        onRefresh={online ? refetch : undefined}
       />
       <ScrollView
         key={String(!!(receipt || conflict || changed))}
@@ -110,21 +133,8 @@ function Review({ id }: { id: string }) {
               deciding.
             </Text>
           )}
-          {!online ? (
-            <Text role="alert">
-              You’re offline. Reconnect to review this visit.
-            </Text>
-          ) : error ? (
-            <LoadError
-              message={
-                visit && !stale
-                  ? "Couldn’t refresh. Showing saved visit details."
-                  : "Couldn’t load the latest visit details."
-              }
-              onRetry={refetch}
-            />
-          ) : null}
-          {(detail.isPending || stale) && online && !error && (
+          {!confirming && feedback}
+          {online && isFetching && (detail.isPending || stale) ? (
             <View
               accessible
               accessibilityLabel="Loading visit details"
@@ -133,7 +143,7 @@ function Review({ id }: { id: string }) {
               <View className="bg-stone-border h-48 rounded-10" />
               <View className="bg-stone-border h-64 rounded-10" />
             </View>
-          )}
+          ) : null}
           {stale &&
             "orders" in receipt &&
             receipt.orders.map((order) => (
@@ -213,18 +223,17 @@ function Review({ id }: { id: string }) {
           </View>
         </View>
       )}
-      {visit && confirmation && !changed && !conflict && (
+      {confirming && (
         <VisitConfirmation
           visit={visit}
           action={confirmation.action}
           pending={decision.isPending}
           disabled={disabled}
-          error={
-            !online
-              ? "Reconnect to confirm this decision."
-              : error
-                ? "Close and refresh before deciding."
-                : decision.error?.message
+          feedback={
+            feedback ??
+            (decision.error && (
+              <Text role="alert">{decision.error.message}</Text>
+            ))
           }
           onClose={close}
           onSubmit={(reason) =>

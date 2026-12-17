@@ -12,6 +12,7 @@ import {
 import { PageControls } from "../../../src/components/shared/PageControls";
 import { usePrefetchProduct } from "../../../src/hooks/queries/useProduct";
 import { useProducts } from "../../../src/hooks/queries/useProducts";
+import { useOnline } from "../../../src/hooks/useOnline";
 import { ProductCard } from "../../../src/features/products/ProductCard";
 import {
   FilterToolbar,
@@ -23,18 +24,22 @@ import { ApiError } from "../../../src/lib/apiClient";
 export default function ProductCatalogScreen() {
   const { columns, contentWidth } = useAdminLayout();
   const prefetch = usePrefetchProduct();
+  const online = useOnline();
   const pages = useCursorPages();
   const { input, setInput, search } = useListSearch(pages.reset);
   const [sort, setSort] = useState<NameSort>("name_asc");
   const [includeArchived, setIncludeArchived] = useState(false);
-  const { data, isPending, error, refetch, isRefetching } = useProducts({
-    ...pages.position,
-    search,
-    sort: sort === "name_desc" ? sort : undefined,
-    includeArchived: includeArchived ? "true" : undefined,
-  });
+  const { data, isPending, error, refetch, isRefetching, isFetching } =
+    useProducts({
+      ...pages.position,
+      search,
+      sort: sort === "name_desc" ? sort : undefined,
+      includeArchived: includeArchived ? "true" : undefined,
+    });
   if (error instanceof ApiError && error.status === 403)
     return <AccessDenied />;
+  const showResults =
+    data && (data.products.length > 0 || (online && !error && !isFetching));
 
   return (
     <View className="flex-1 bg-canvas">
@@ -61,7 +66,7 @@ export default function ProductCatalogScreen() {
             className="flex-1"
             accessibilityLiveRegion="polite"
           >
-            {data &&
+            {showResults &&
               `${data.pagination.totalCount} ${data.pagination.totalCount === 1 ? "product" : "products"}`}
             {includeArchived && " · Including archived"}
             {sort === "name_desc" && " · Z–A"}
@@ -84,22 +89,33 @@ export default function ProductCatalogScreen() {
           numColumns={columns}
           data={data?.products}
           keyExtractor={(item) => item.id}
-          refreshing={isRefetching}
-          onRefresh={refetch}
+          refreshing={online && isRefetching}
+          onRefresh={online ? refetch : undefined}
           ListHeaderComponent={
-            error && (
+            !online ? (
+              <Text role="alert" className="p-2">
+                {data?.products.length
+                  ? "You’re offline. Showing saved products."
+                  : data
+                    ? "You’re offline. Reconnect to refresh products."
+                    : "Reconnect to load the catalog."}
+              </Text>
+            ) : error ? (
               <LoadError
                 message={
-                  data
+                  data?.products.length
                     ? "Couldn’t refresh the catalog. Showing saved products."
                     : error.message
                 }
                 onRetry={refetch}
+                retrying={isFetching}
               />
-            )
+            ) : isRefetching && process.env.EXPO_OS === "web" ? (
+              <Text role="status">Refreshing catalog…</Text>
+            ) : null
           }
           ListEmptyComponent={
-            isPending ? (
+            isPending && online ? (
               <View
                 accessible
                 accessibilityLabel="Loading products"
@@ -108,7 +124,7 @@ export default function ProductCatalogScreen() {
                 <View className="h-24 bg-stone-border rounded-10" />
                 <View className="h-24 bg-stone-border rounded-10" />
               </View>
-            ) : data ? (
+            ) : showResults ? (
               <Text className="p-4 text-center">
                 {pages.cursor
                   ? "No more products. Go back to the previous page."
@@ -139,11 +155,11 @@ export default function ProductCatalogScreen() {
             </View>
           )}
           ListFooterComponent={
-            (data || error) && (
+            data || error || !online ? (
               <View className="px-1.5 pt-3">
                 <PageControls pagination={data?.pagination} pages={pages} />
               </View>
-            )
+            ) : null
           }
         />
       </View>

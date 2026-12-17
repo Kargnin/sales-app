@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { useOnline } from "../useOnline";
 import { useIsFocused } from "expo-router";
 import {
@@ -20,24 +19,29 @@ import {
 import { apiClient, ApiError } from "../../lib/apiClient";
 import { useAuthStore } from "../../stores/authStore";
 import { usePrivateKey } from "../usePrivateKey";
-import { useListQuery } from "./useListQuery";
+import { useDiscardDeniedData, useListQuery } from "./useListQuery";
 import type { useCursorPages } from "../useCursorPages";
 
 const endpoint = "/api/notifications";
 const isOnline = () => onlineManager.isOnline();
+const isForbidden = (error: unknown) =>
+  error instanceof ApiError && error.status === 403;
 
 export function useNotificationCount() {
   const key = usePrivateKey("notifications");
   const focused = useIsFocused();
-  return useQuery({
+  const online = useOnline();
+  const count = useQuery({
     queryKey: [...key, "unread-count"],
-    enabled: focused && !!key[0] && !!key[1],
+    enabled: focused && online && !!key[0] && !!key[1],
     staleTime: 0,
     queryFn: ({ signal }) =>
       apiClient(endpoint + "/unread-count", notificationCountSchema, {
         signal,
       }),
   });
+  useDiscardDeniedData("notifications", isForbidden(count.error));
+  return count;
 }
 
 type MarkRead = { id: string } | Pick<NotificationList, "readThrough">;
@@ -53,7 +57,7 @@ export function useNotifications(pages: ReturnType<typeof useCursorPages>) {
     notificationQuerySchema,
     notificationListSchema,
     pages.position,
-    { enabled: focused, staleTime: 0 },
+    { enabled: focused && online, staleTime: 0 },
   );
 
   const mark = useMutation({
@@ -91,15 +95,14 @@ export function useNotifications(pages: ReturnType<typeof useCursorPages>) {
       if ("readThrough" in intent && pages.cursor) pages.reset();
     },
     // Even a lost response may have committed one or more batches.
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
+    onSettled: (_, error) => {
+      if (!isForbidden(error))
+        return client.invalidateQueries({ queryKey: key });
+    },
   });
 
-  const denied = [list.error, mark.error].some(
-    (error) => error instanceof ApiError && error.status === 403,
-  );
-  useEffect(() => {
-    if (denied) client.removeQueries({ queryKey: key });
-  }, [client, denied, key]);
+  useDiscardDeniedData("notifications", isForbidden(mark.error));
+  const denied = isForbidden(list.error) || isForbidden(mark.error);
 
   // An older page can be fetched after newer, unseen events have arrived.
   const first = pages.cursor

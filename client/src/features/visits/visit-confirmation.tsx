@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import {
   visitForceCloseCommandSchema,
@@ -36,7 +36,7 @@ export function VisitConfirmation({
   action,
   pending,
   disabled,
-  error,
+  feedback,
   onClose,
   onSubmit,
 }: {
@@ -44,7 +44,7 @@ export function VisitConfirmation({
   action: VisitAction;
   pending: boolean;
   disabled: boolean;
-  error?: string;
+  feedback: ReactNode;
   onClose: () => void;
   onSubmit: (reason: string) => void;
 }) {
@@ -83,7 +83,7 @@ export function VisitConfirmation({
         editable={!pending}
         maxLength={schema.maxLength ?? undefined}
       />
-      {error && <Text role="alert">{error}</Text>}
+      {feedback}
       <View className="flex-row flex-wrap justify-end gap-2">
         <Button
           variant="secondary"

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import {
   orderTransitionSchemas,
@@ -67,7 +67,8 @@ export function OrderConfirmation({
   action,
   pending,
   disabled,
-  error,
+  feedback,
+  unconfirmed,
   onClose,
   onSubmit,
 }: {
@@ -75,7 +76,8 @@ export function OrderConfirmation({
   action: OrderTransitionAction;
   pending: boolean;
   disabled: boolean;
-  error?: string;
+  feedback: ReactNode;
+  unconfirmed: boolean;
   onClose: () => void;
   onSubmit: (decision: OrderDecision) => void;
 }) {
@@ -90,6 +92,8 @@ export function OrderConfirmation({
   const valid =
     (!needsReason || reasonSchema.safeParse(reason).success) &&
     (!correct || (target && confirmed));
+
+  const locked = pending || unconfirmed;
 
   function confirm() {
     if (disabled || pending || !valid) return;
@@ -147,9 +151,9 @@ export function OrderConfirmation({
                   role="radio"
                   accessibilityState={{
                     checked: target === stage,
-                    disabled: pending,
+                    disabled: locked,
                   }}
-                  disabled={pending}
+                  disabled={locked}
                   variant={target === stage ? "primary" : "secondary"}
                   className="basis-[45%] grow px-2"
                   onPress={() => {
@@ -169,7 +173,7 @@ export function OrderConfirmation({
           required
           multiline
           value={reason}
-          editable={!pending}
+          editable={!locked}
           maxLength={reasonSchema.maxLength ?? undefined}
           onChangeText={setReason}
         />
@@ -177,8 +181,8 @@ export function OrderConfirmation({
       {correct && target && (
         <Pressable
           role="checkbox"
-          accessibilityState={{ checked: confirmed, disabled: pending }}
-          disabled={pending}
+          accessibilityState={{ checked: confirmed, disabled: locked }}
+          disabled={locked}
           onPress={() => setConfirmed(!confirmed)}
           className="min-h-[48px] flex-row items-center gap-3 active:opacity-70"
         >
@@ -190,7 +194,7 @@ export function OrderConfirmation({
           </Text>
         </Pressable>
       )}
-      {error && <Text role="alert">{error}</Text>}
+      {feedback}
       <View
         className={compact ? "gap-2" : "flex-row flex-wrap justify-end gap-2"}
       >

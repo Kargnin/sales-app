@@ -4,12 +4,14 @@ import { Ionicons } from "@expo/vector-icons";
 import { Button } from "../../components/ui/button";
 import { Text } from "../../components/ui/text";
 import { GOOGLE_LOCAL } from "../../lib/constants";
+import { useOnline } from "../../hooks/useOnline";
 import { useAuthStore } from "../../stores/authStore";
 import { AuthScreen } from "./auth-screen";
 import {
   discardInvitation,
   finishRedirect,
   prepareRedirect,
+  storageError,
 } from "./invitation";
 
 const providers = (
@@ -29,6 +31,7 @@ export function LoginForm({
   cancelled: boolean;
 }) {
   const login = useAuthStore((state) => state.login);
+  const online = useOnline();
   const authError = useAuthStore((state) => state.authError);
   const [pending, setPending] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(
@@ -36,17 +39,21 @@ export function LoginForm({
   );
 
   async function signIn(provider: Provider) {
+    if (!prepareRedirect()) {
+      setError(storageError);
+      return;
+    }
     setError(null);
     setPending(provider);
     try {
-      prepareRedirect();
       await login(provider);
     } catch (reason) {
-      finishRedirect();
       setError(
-        reason instanceof Error
-          ? reason.message
-          : "Please try signing in again.",
+        !finishRedirect()
+          ? storageError
+          : reason instanceof Error
+            ? reason.message
+            : "Please try signing in again.",
       );
     } finally {
       setPending(null);
@@ -64,6 +71,7 @@ export function LoginForm({
       }
     >
       <View className="gap-3">
+        {!online && <Text role="alert">Reconnect to sign in.</Text>}
         {(error || authError) && (
           <Text role="alert" className="text-center">
             {error || authError}
@@ -79,7 +87,7 @@ export function LoginForm({
                 : "border border-midnight"
             }
             accessibilityLabel={`Continue with ${name}`}
-            disabled={pending !== null}
+            disabled={!online || pending !== null}
             loading={pending === id}
             onPress={() => signIn(id)}
           >

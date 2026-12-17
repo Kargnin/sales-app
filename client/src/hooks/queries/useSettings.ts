@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useIsFocused } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -15,6 +15,7 @@ import { useAuthStore } from "../../stores/authStore";
 import { useCommand } from "../useCommand";
 import { useOnline } from "../useOnline";
 import { usePrivateKey } from "../usePrivateKey";
+import { useDiscardDeniedData } from "./useListQuery";
 
 const me = "/api/users/me";
 const tenantSettings = "/api/tenant/settings";
@@ -28,7 +29,8 @@ export function useSettings() {
   const submitProfile = useCommand(accountKey);
   const submitRevoke = useCommand(accountKey);
   const submitTimeout = useCommand(settingsKey);
-  const enabled = focused && online && !!accountKey[1];
+  const [blocked, setBlocked] = useState(false);
+  const enabled = focused && online && !!accountKey[1] && !blocked;
   const ownProfile = (user: User) =>
     user.id === accountKey[1] &&
     user.tenantId === accountKey[0] &&
@@ -108,11 +110,19 @@ export function useSettings() {
   const denied = [account.error, settings.error].some(
     (error) => error instanceof ApiError && error.status === 403,
   );
+  useDiscardDeniedData("account-security", denied);
+  useDiscardDeniedData("tenant-settings", denied);
+  // Removing denied queries also removes the error. Keep this screen blocked
+  // until the Admin leaves instead of immediately issuing the same reads.
+  useEffect(() => {
+    if (!focused) setBlocked(false);
+    else if (denied) setBlocked(true);
+  }, [denied, focused]);
   return {
     account,
     settings,
     online,
-    denied,
+    denied: denied || blocked,
     savePhone,
     saveTimeout,
     revokeOthers,

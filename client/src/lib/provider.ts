@@ -23,7 +23,12 @@ const client = createAuthClient({
 });
 
 export async function getProviderCookie() {
-  return Platform.OS === "web" ? undefined : client.getCookie();
+  if (Platform.OS === "web") return;
+  try {
+    return await client.getCookie();
+  } catch {
+    throw new Error("Couldn’t read your sign-in on this device. Try again.");
+  }
 }
 
 // A server-rejected session cannot grant access on this device again.
@@ -54,7 +59,7 @@ export async function signInProvider(
   if (result.error) throw new Error("Sign-in failed. Please try again.");
   if (web) return "redirect";
   // Expo's browser plugin returns normally on cancel, without a session cookie.
-  if (!(await client.getCookie()).includes("better-auth.session_token=")) {
+  if (!(await getProviderCookie())?.includes("better-auth.session_token=")) {
     throw new Error(
       "Sign-in was cancelled or couldn’t be completed. Please try again.",
     );

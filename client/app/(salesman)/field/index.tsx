@@ -52,6 +52,9 @@ export default function FieldShops() {
 
   const { error, refetch, isFetching } = list;
   const data = searching ? undefined : list.data;
+  const showResults =
+    data && (data.shops.length > 0 || (online && !error && !isFetching));
+  const loading = online && (searching || list.isPending);
   const openShop = (shop: Shop) =>
     router.push({
       pathname: "/field/shops/[shopId]",
@@ -98,9 +101,12 @@ export default function FieldShops() {
           className="w-[48px] px-0 bg-transparent active:bg-stone-border"
           accessibilityLabel="Refresh shops"
           disabled={!online || isFetching || searching}
+          loading={online && isFetching}
           onPress={() => refetch()}
         >
-          <Ionicons name="refresh-outline" size={22} />
+          {!(online && isFetching) && (
+            <Ionicons name="refresh-outline" size={22} />
+          )}
         </Button>
         <InboxBell />
       </TabHeader>
@@ -160,17 +166,22 @@ export default function FieldShops() {
         </FilterToolbar>
         {!online ? (
           <Text role="alert" className="px-4 pb-3">
-            You’re offline. Reconnect to refresh shops.
+            {data?.shops.length
+              ? "You’re offline. Showing saved shops."
+              : data
+                ? "You’re offline. Reconnect to refresh shops."
+                : "You’re offline. Reconnect to load shops."}
           </Text>
         ) : error && !searching ? (
           <View className="px-4 pb-3">
             <LoadError
               message={
-                data
+                data?.shops.length
                   ? "Couldn’t refresh. Showing saved shops."
                   : "Couldn’t load shops. Check your connection and retry."
               }
               onRetry={refetch}
+              retrying={isFetching}
             />
           </View>
         ) : null}
@@ -181,13 +192,13 @@ export default function FieldShops() {
         )}
         <View className="flex-row items-center gap-2 px-4 pb-2">
           <View className="flex-1">
-            {data && (
+            {showResults && (
               <Text accessibilityLiveRegion="polite">
                 {data.pagination.totalCount}{" "}
                 {data.pagination.totalCount === 1 ? "shop" : "shops"}
                 {approvalStatus && " · " + approvalLabels[approvalStatus]}
                 {sort === "name_desc" && " · Z–A"}
-                {isFetching && " · Refreshing…"}
+                {online && isFetching && " · Refreshing…"}
               </Text>
             )}
           </View>
@@ -204,7 +215,7 @@ export default function FieldShops() {
             </Button>
           )}
         </View>
-        {!data && (!online || (error && !searching)) ? (
+        {!showResults && !loading ? (
           <View className="px-4">{pageControls}</View>
         ) : map && shopMaps && data?.shops.length ? (
           <shopMaps.ShopMapView
@@ -219,8 +230,8 @@ export default function FieldShops() {
             columns={1}
             wide={false}
             shops={data?.shops ?? []}
-            isLoading={!data}
-            isRefetching={list.isRefetching}
+            isLoading={loading}
+            isRefetching={online && list.isRefetching}
             onRefresh={() => {
               if (online && !searching) void refetch();
             }}

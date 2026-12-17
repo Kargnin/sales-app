@@ -16,6 +16,7 @@ import {
 } from "@sales-app/shared";
 import { apiClient, ApiError } from "../../lib/apiClient";
 import { useCommand } from "../useCommand";
+import { useOnline } from "../useOnline";
 import { readProductSnapshot } from "../../lib/firebaseReads";
 import { decodeProductSnapshot } from "../../lib/productSnapshot";
 import { withSession, useAuthStore } from "../../stores/authStore";
@@ -59,28 +60,32 @@ function productQuery(key: ProductKey, id: string, archived = false) {
       if (!user) throw new Error("Please sign in.");
       // Archived records have no published Firebase projection. The Admin
       // endpoint is selected explicitly and never retries a denied SDK read.
-      if (archived) {
-        if (!hasPermission(user.role, "products:read-archived")) return null;
-        try {
+      try {
+        if (archived) {
+          if (!hasPermission(user.role, "products:read-archived")) return null;
           return await apiClient(
             `/api/products/${id}`,
             scopedProduct(key, id),
             { signal },
           );
-        } catch (error) {
-          if (isDenied(error)) return null;
-          throw error;
         }
+        const snapshot = await withSession(() => readProductSnapshot(user, id));
+        return snapshot === null ? null : decodeProductSnapshot(snapshot);
+      } catch (error) {
+        if (isDenied(error)) return null;
+        throw error;
       }
-      const snapshot = await withSession(() => readProductSnapshot(user, id));
-      return snapshot === null ? null : decodeProductSnapshot(snapshot);
     },
   };
 }
 
 export function useProduct(id: string, archived = false) {
   const key = usePrivateKey("products");
-  return useQuery({ ...productQuery(key, id, archived), enabled: !!key[1] });
+  const online = useOnline();
+  return useQuery({
+    ...productQuery(key, id, archived),
+    enabled: !!key[1] && online,
+  });
 }
 
 export function usePrefetchProduct() {

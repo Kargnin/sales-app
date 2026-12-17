@@ -192,6 +192,28 @@ it("returns to the field from an inbox deep link and disables changes while offl
   expect(await button("Available Shops")).toBeSelected();
 });
 
+it("hides the unread badge and waits to read an uncached inbox until reconnect", async () => {
+  const user = userEvent.setup();
+  session.mockReturnValue(salesman);
+  await renderRouter("./app", { initialUrl: "/field" });
+  await button("Notifications, 1 unread");
+  await act(() => onlineManager.setOnline(false));
+  const bell = await button("Notifications, unread count unavailable");
+  expect(bell).not.toHaveTextContent(/1$/);
+  await user.press(bell);
+  expect(
+    await screen.findByText("Reconnect to load notifications."),
+  ).toBeVisible();
+  expect(
+    screen.queryByLabelText("Loading notifications"),
+  ).not.toBeOnTheScreen();
+  expect(screen.queryByText("No notifications yet")).not.toBeOnTheScreen();
+  expect(list).not.toHaveBeenCalled();
+  await act(() => onlineManager.setOnline(true));
+  expect(await screen.findByText(notice.message)).toBeVisible();
+  expect(list).toHaveBeenCalledTimes(1);
+});
+
 it("blocks the inbox while verifying identity and discards saved notices when access is denied", async () => {
   const user = userEvent.setup();
   session.mockReturnValue(salesman);
@@ -294,7 +316,12 @@ it("keeps an unread row pending until the server acknowledges and never replays 
   await act(() => onlineManager.setOnline(true));
   await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   expect(patch).not.toHaveBeenCalled();
-  await user.press(await button("Mark as read"));
+  await user.press(
+    await screen.findByRole("button", {
+      name: "Mark as read",
+      disabled: false,
+    }),
+  );
   expect(patch).toHaveBeenCalledWith(
     "/api/notifications/" + notice.id + "/read",
     undefined,
@@ -454,6 +481,14 @@ it("distinguishes loading, first-load failure and empty results, then refreshes 
   await act(() => finish(reply({ error: "Unavailable" }, 503)));
   await user.press(await button("Retry"));
   expect(await screen.findByText("No notifications yet")).toBeVisible();
+  list.mockResolvedValueOnce(reply({ error: "Unavailable" }, 503));
   await user.press(await button("Refresh"));
+  expect(await button("Retry")).toBeEnabled();
+  expect(screen.queryByText("No notifications yet")).not.toBeOnTheScreen();
+  expect(screen.queryByText("0 unread")).not.toBeOnTheScreen();
+  expect(
+    screen.queryByLabelText("Loading notifications"),
+  ).not.toBeOnTheScreen();
+  await user.press(await button("Retry"));
   expect(await screen.findByText(notice.message)).toBeVisible();
 });

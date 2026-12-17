@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Keyboard, KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { useNavigation } from "expo-router";
 import { useForm } from "react-hook-form";
@@ -19,6 +20,7 @@ import { ApiError, setApiErrors } from "../../lib/apiClient";
 interface ProductFormProps {
   original?: Product;
   changed?: boolean;
+  refreshNotice?: ReactNode;
   onSaved: (product: Product) => void;
   onCancel: () => void;
 }
@@ -26,6 +28,7 @@ interface ProductFormProps {
 export function ProductForm({
   original,
   changed,
+  refreshNotice,
   onSaved,
   onCancel,
 }: ProductFormProps) {
@@ -122,6 +125,7 @@ export function ProductForm({
             />
           </Card>
           {!online && <Text role="alert">Reconnect to save this product.</Text>}
+          {refreshNotice}
           {changed ? (
             <Text role="alert">
               This product changed. Discard your edits to review the latest

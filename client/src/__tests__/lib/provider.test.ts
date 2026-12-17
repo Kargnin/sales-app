@@ -57,6 +57,17 @@ it("does not expose SDK diagnostics when provider login fails", async () => {
   );
 });
 
+it("hides secure storage diagnostics during sign-in and authenticated requests", async () => {
+  client.signIn.social.mockResolvedValue({ error: null });
+  client.getCookie.mockRejectedValue(new Error("private storage diagnostics"));
+  await expect(signInProvider("apple")).rejects.toThrow(
+    "Couldn’t read your sign-in",
+  );
+  await expect(getProviderCookie()).rejects.toThrow(
+    "Couldn’t read your sign-in",
+  );
+});
+
 it("keeps the same native session cookie for retry until sign-out is acknowledged", async () => {
   const original = globalThis.fetch;
   const send = jest

@@ -12,7 +12,12 @@ import {
 } from "@sales-app/shared";
 import { queryClient } from "../../../lib/queryClient";
 import { useAuthStore } from "../../../stores/authStore";
-import { pendingReview, shopAdmin, store } from "../../../test/shop-fixtures";
+import {
+  bakery,
+  pendingReview,
+  shopAdmin,
+  store,
+} from "../../../test/shop-fixtures";
 
 jest.mock("expo-network", () => ({
   addNetworkStateListener: () => ({ remove: jest.fn() }),
@@ -30,11 +35,8 @@ const salesman = {
   id: "8c757778-1dd5-4dd6-bb14-78d96a790bf5",
   role: "salesman",
 } as const;
-const own = {
-  ...store,
-  registeredByUserId: salesman.id,
-  rejectionReason: null,
-};
+const registered = { ...store, registeredByUserId: salesman.id };
+const own = { ...registered, rejectionReason: null };
 const reason = "Correct the phone number";
 const rejected = {
   ...own,
@@ -44,12 +46,14 @@ const rejected = {
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
 const originalFetch = globalThis.fetch;
+let available = store;
 const read = jest.fn();
 const write = jest.fn();
 const button = (name: string | RegExp) => screen.findByRole("button", { name });
 const contacts = /^(Call |WhatsApp |Directions to )/;
 
 beforeEach(() => {
+  available = store;
   jest.spyOn(Linking, "openURL").mockResolvedValue(true);
   read.mockImplementation(() => reply(store));
   globalThis.fetch = jest.fn(
@@ -61,7 +65,10 @@ beforeEach(() => {
       if (pathname === "/api/notifications/unread-count")
         return reply({ unreadCount: 0 });
       if (pathname === "/api/shops")
-        return reply({ shops: [store], pagination: pendingReview.pagination });
+        return reply({
+          shops: [available],
+          pagination: pendingReview.pagination,
+        });
       if (pathname === "/api/notifications")
         return reply({
           notifications: [
@@ -209,6 +216,44 @@ it("rejects someone else’s submission even when the response has a valid shape
   expect(screen.queryByText(store.primaryPhone)).not.toBeOnTheScreen();
 });
 
+it("drops an archived shop from both directories and details before returning offline", async () => {
+  const user = userEvent.setup();
+  const scope = [salesman.tenantId, salesman.id];
+  const otherPage = [...scope, "shops", { page: 1, search: "Corner" }];
+  const pagination = pendingReview.pagination;
+  available = registered;
+  read
+    .mockResolvedValueOnce(reply(registered))
+    .mockResolvedValueOnce(reply({ shops: [own], pagination }))
+    .mockResolvedValueOnce(reply(own))
+    .mockResolvedValueOnce(reply({ error: "Shop not found" }, 404));
+  await renderRouter("./app", { initialUrl: "/field" });
+  queryClient.setQueryData(otherPage, { shops: [bakery], pagination });
+  await user.press(await button(/^Shop Shree/));
+  await screen.findByText("Reference location");
+  await user.press(await button("Back"));
+  await user.press(await button("My Submissions"));
+  await user.press(await button(/^Shop Shree/));
+  await screen.findByText("Reference location");
+  await user.press(await button("Refresh"));
+  expect(await screen.findByText("This shop is unavailable.")).toBeVisible();
+  await act(() => onlineManager.setOnline(false));
+  await user.press(await button("Back"));
+  expect(await button("My Submissions")).toBeSelected();
+  expect(screen.queryByText(store.name)).not.toBeOnTheScreen();
+  await user.press(await button("Available Shops"));
+  expect(screen.queryByText(store.primaryPhone)).not.toBeOnTheScreen();
+  for (const resource of ["shops", "shop-submissions"]) {
+    expect(
+      queryClient.getQueryData([...scope, resource, store.id]),
+    ).toBeUndefined();
+  }
+  expect(queryClient.getQueryData(otherPage)).toEqual({
+    shops: [bakery],
+    pagination,
+  });
+});
+
 it("blocks Admin deep links before reading and lets the user sign out", async () => {
   const user = userEvent.setup();
   jest.mocked(globalThis.fetch).mockResolvedValueOnce(reply(shopAdmin));
@@ -234,7 +279,6 @@ it("drops private Shop details on session expiry", async () => {
 
 const newRoute = "/field/shops/new";
 const submissionUrl = initialUrl + "?source=submissions";
-const registered = { ...store, registeredByUserId: salesman.id };
 
 it("opens field registration, retries High GPS after denial and resolves a lost receipt once", async () => {
   const user = userEvent.setup();

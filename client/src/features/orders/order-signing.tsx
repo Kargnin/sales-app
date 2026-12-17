@@ -16,6 +16,7 @@ import {
 } from "../../hooks/queries/useOrderSigning";
 import { orderDate } from "./order-labels";
 import { ShareLink } from "../../components/shared/ShareLink";
+import { ApiError } from "../../lib/apiClient";
 
 const labels = {
   disabled: "Documenso signing isn’t enabled.",
@@ -45,6 +46,8 @@ export function OrderSigning({
 
 function SigningCard({ id, disabled }: { id: string; disabled: boolean }) {
   const query = useSignatureStatus(id, disabled);
+  const denied =
+    query.error instanceof ApiError && [403, 404].includes(query.error.status);
   return (
     <Card className="gap-3">
       <Text variant="heading-sm" role="heading" color="charcoal">
@@ -52,6 +55,10 @@ function SigningCard({ id, disabled }: { id: string; disabled: boolean }) {
       </Text>
       {query.isFetching ? (
         <Text role="status">Checking signature status…</Text>
+      ) : denied ? (
+        <Text role="alert">
+          You no longer have access to signing for this order.
+        </Text>
       ) : query.isError ? (
         <>
           <Text role="alert">
@@ -95,7 +102,9 @@ function SigningActions({
   );
   const status = url ? "pending" : result.status;
   const canRequest =
-    !blocked && (status === "not_requested" || status === "draft");
+    !blocked &&
+    (!error || editing) &&
+    (status === "not_requested" || status === "draft");
 
   return (
     <>
@@ -123,7 +132,10 @@ function SigningActions({
             disabled={disabled}
             retry={!!error}
             onRequest={getLink}
-            onClose={error ? refresh : () => setEditing(false)}
+            onClose={() => {
+              setEditing(false);
+              if (error && !disabled) refresh();
+            }}
           />
         ) : (
           <Button
@@ -190,7 +202,7 @@ function RecipientForm({
         autoCapitalize="none"
         autoComplete="off"
         autoCorrect={false}
-        editable={!busy}
+        editable={!busy && !retry}
       />
       <Text>
         No email is sent. Share the link with the shop owner yourself.

@@ -121,6 +121,7 @@ it("reuses the same intent on explicit retry after an interrupted request and ne
   await act(reject);
   expect(await screen.findByText(/Retry with the same email/)).toBeVisible();
   expect(field()).toHaveDisplayValue(recipientEmail);
+  expect(field()).toBeDisabled();
   await screen.rerender(panel(true));
   expect(button("Retry request")).toBeDisabled();
   await screen.rerender(panel());
@@ -129,6 +130,16 @@ it("reuses the same intent on explicit retry after an interrupted request and ne
   await user.press(button("Retry request"));
   expect(await screen.findByText("Awaiting signature")).toBeVisible();
   expect(request.mock.calls[1][1].body).toBe(request.mock.calls[2][1].body);
+});
+
+it("distinguishes denied signing access from a temporary status failure", async () => {
+  request.mockResolvedValueOnce(response({ error: signingUrl }, 403));
+  await render(panel());
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /no longer have access/,
+  );
+  expect(screen.queryByText(signingUrl)).not.toBeOnTheScreen();
+  expect(screen.queryByRole("button")).not.toBeOnTheScreen();
 });
 
 it("checks the original request after a conflict, then retrieves a pending link without another POST", async () => {

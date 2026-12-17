@@ -206,10 +206,14 @@ it("distinguishes loading from an empty business, with working destinations at z
   );
   await open();
   expect(await screen.findByLabelText("Loading recent orders")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Refresh dashboard" })).toBeBusy();
   expect(screen.queryByText("No orders yet")).not.toBeOnTheScreen();
   expect(await screen.findByText("No visits yet")).toBeVisible();
   await act(() => release(reply({ orders: [], pagination: empty })));
   expect(await screen.findByText("No orders yet")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Refresh dashboard" }),
+  ).toBeEnabled();
   expect(screen.getByText("₹0.00")).toBeVisible();
   for (const name of [
     "Shops awaiting approval, 0",
@@ -241,6 +245,30 @@ it("retains saved rows on a network failure, retries just that section and marks
   expect(
     screen.getByRole("button", { name: "Refresh dashboard" }),
   ).toBeDisabled();
+});
+
+it("shows recent orders and visits as empty only after a successful check", async () => {
+  orders.mockImplementation(() => reply({ orders: [], pagination: empty }));
+  visits.mockImplementation(() => reply({ visits: [], pagination: empty }));
+  await open();
+  expect(await screen.findByText("No orders yet")).toBeVisible();
+  expect(await screen.findByText("No visits yet")).toBeVisible();
+
+  orders.mockReturnValueOnce(reply({ error: "Orders unavailable" }, 503));
+  visits.mockReturnValueOnce(reply({ error: "Visits unavailable" }, 503));
+  await press("Refresh dashboard");
+  expect(await screen.findByText("Orders unavailable")).toBeVisible();
+  expect(await screen.findByText("Visits unavailable")).toBeVisible();
+  expect(screen.queryByText(/No (orders|visits) yet/)).not.toBeOnTheScreen();
+  expect(screen.queryByText(/Showing saved/)).not.toBeOnTheScreen();
+  expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(2);
+
+  await press("Refresh dashboard");
+  expect(await screen.findByText("No orders yet")).toBeVisible();
+  expect(await screen.findByText("No visits yet")).toBeVisible();
+  await act(() => onlineManager.setOnline(false));
+  expect(screen.getByRole("alert")).toHaveTextContent(/offline/i);
+  expect(screen.queryByText(/No (orders|visits) yet/)).not.toBeOnTheScreen();
 });
 
 it("clears private totals and recent rows after a denied refresh", async () => {

@@ -14,6 +14,7 @@ import { Button } from "../../../src/components/ui/button";
 import { useAdminLayout } from "../../../src/components/layout/use-admin-layout";
 import { useDashboardMetrics } from "../../../src/hooks/queries/useDashboardMetrics";
 import { useShops } from "../../../src/hooks/queries/useShops";
+import { useOnline } from "../../../src/hooks/useOnline";
 import {
   ShopCard,
   ShopGridView,
@@ -33,6 +34,7 @@ import { openNewOrder } from "../../../src/features/orders/new-order-button";
 
 export default function AllShopsScreen() {
   const focused = useIsFocused();
+  const online = useOnline();
   const { columns, contentWidth } = useAdminLayout();
   const { shopMaps, mapsError } = getShopMaps();
   const pages = useCursorPages();
@@ -52,8 +54,12 @@ export default function AllShopsScreen() {
     { enabled: focused, staleTime: 0 },
   );
   const metrics = useDashboardMetrics();
-  const count = metrics.error ? undefined : metrics.data?.pendingApprovals;
+  const showResults =
+    data && (data.shops.length > 0 || (online && !error && !isRefetching));
+  const count =
+    online && !metrics.error ? metrics.data?.pendingApprovals : undefined;
   const refresh = () => {
+    if (!online) return;
     void refetch();
     void metrics.refetch();
   };
@@ -136,24 +142,41 @@ export default function AllShopsScreen() {
             />
           )}
         </FilterToolbar>
-        {error && (
+        {!online ? (
+          <Text role="alert" className="px-4 mb-2">
+            {data?.shops.length
+              ? "You’re offline. Showing saved shops."
+              : data
+                ? "You’re offline. Reconnect to refresh shops."
+                : "Reconnect to load shops."}
+          </Text>
+        ) : error ? (
           <View className="px-4 mb-2">
             <LoadError
               message={
-                data
+                data?.shops.length
                   ? "Couldn’t refresh shops. Showing saved shops."
                   : "Failed to load shops. Check your connection and retry."
               }
               onRetry={refresh}
+              retrying={isRefetching}
             />
           </View>
-        )}
+        ) : metrics.error ? (
+          <View className="px-4 mb-2">
+            <LoadError
+              message="Couldn’t update the pending approval count."
+              onRetry={metrics.refetch}
+              retrying={metrics.isFetching}
+            />
+          </View>
+        ) : null}
         {mapsError && (
           <Text role="alert" className="px-4 mb-2">
             {mapsError}
           </Text>
         )}
-        {data && (
+        {showResults && (
           <Text
             variant="caption"
             className="px-4 mb-1"
@@ -164,12 +187,20 @@ export default function AllShopsScreen() {
             {includeArchived && " · Including archived"}
             {approvalStatus && " · " + approvalLabels[approvalStatus]}
             {sort === "name_desc" && " · Z–A"}
+            {online && isRefetching && " · Refreshing…"}
           </Text>
         )}
-        {!data && error && <View className="px-4">{pageControls}</View>}
+        {!showResults && (!online || error) && (
+          <View className="px-4">{pageControls}</View>
+        )}
+        {online && isRefetching && !showResults && !error && (
+          <Text role="status" className="px-4 pb-2">
+            Refreshing shops…
+          </Text>
+        )}
       </View>
       {focused &&
-        (data || isPending) &&
+        (showResults || (online && isPending)) &&
         (shopMaps && viewMode === "map" && data?.shops.length ? (
           <shopMaps.ShopMapView
             key={JSON.stringify([
@@ -191,7 +222,7 @@ export default function AllShopsScreen() {
               wide={contentWidth >= 768}
               shops={data?.shops ?? []}
               isLoading={isPending}
-              isRefetching={isRefetching}
+              isRefetching={online && isRefetching}
               onRefresh={refresh}
               empty={{
                 title: "No shops found",

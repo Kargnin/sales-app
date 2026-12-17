@@ -14,13 +14,15 @@ import type { z } from "zod";
 import { apiClient, ApiError } from "../../lib/apiClient";
 import { useAuthStore } from "../../stores/authStore";
 import { useCommand } from "../useCommand";
+import { useOnline } from "../useOnline";
 import { usePrivateKey } from "../usePrivateKey";
 import { useListQuery } from "./useListQuery";
 
 function useVisitAccess() {
   const role = useAuthStore((state) => state.user?.role);
   const focused = useIsFocused();
-  return focused && !!role && hasPermission(role, "visits:read-all");
+  const online = useOnline();
+  return online && focused && !!role && hasPermission(role, "visits:read-all");
 }
 
 export function useVisits(params: z.input<typeof visitQuerySchema>) {

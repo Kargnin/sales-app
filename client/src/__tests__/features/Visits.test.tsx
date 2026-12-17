@@ -34,6 +34,7 @@ const path = "/visits/" + id;
 const endpoint = "/api" + path;
 const originalFetch = globalThis.fetch;
 const session = jest.fn(),
+  team = jest.fn(),
   list = jest.fn(),
   detail = jest.fn(),
   photo = jest.fn(),
@@ -73,13 +74,14 @@ let visit: AdminVisitDetail;
 beforeEach(() => {
   visit = visitDetail;
   session.mockReturnValue(shopAdmin);
+  team.mockImplementation(() => reply(visitTeam));
   list.mockImplementation(() => reply({ visits: [visitRow], pagination }));
   detail.mockImplementation(() => reply(visit));
   globalThis.fetch = jest.fn(
     async (input: RequestInfo | URL, config?: RequestInit) => {
       const { pathname, searchParams } = new URL(String(input));
       if (pathname === "/api/users/me") return reply(session());
-      if (pathname === "/api/users") return reply(visitTeam);
+      if (pathname === "/api/users") return team();
       if (pathname === "/api/shops")
         return reply({ shops: [store], pagination });
       if (pathname === "/api/shops/" + store.id) return reply(store);
@@ -130,7 +132,9 @@ afterEach(() => {
   onlineManager.setOnline(true);
   globalThis.fetch = originalFetch;
   jest.restoreAllMocks();
-  [session, list, detail, photo, command].forEach((mock) => mock.mockReset());
+  [session, team, list, detail, photo, command].forEach((mock) =>
+    mock.mockReset(),
+  );
 });
 const open = (initialUrl = path) => renderRouter("./app", { initialUrl });
 
@@ -220,6 +224,76 @@ it("keeps stale rows visible on refresh error, then shows an empty queue after r
   expect(button(/View visit at/)).toBeVisible();
   await press("Retry");
   expect(await screen.findByText("No visits awaiting review")).toBeVisible();
+  list.mockResolvedValueOnce(reply({ error: "Unavailable" }, 503));
+  await press("Refresh");
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeEnabled();
+  expect(screen.queryByText("No visits awaiting review")).not.toBeOnTheScreen();
+  expect(screen.queryByText(/0 visits ready for review/)).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText("Loading visits")).not.toBeOnTheScreen();
+  await press("Retry");
+  expect(
+    await screen.findByRole("button", { name: /View visit at/ }),
+  ).toBeVisible();
+});
+
+it("only labels the Salesman filter empty after a successful load", async () => {
+  let finish!: (response: Response) => void;
+  team
+    .mockResolvedValueOnce(
+      reply({
+        ...visitTeam,
+        salesmen: [],
+        counts: { ...visitTeam.counts, active: 0 },
+        remainingSeats: 2,
+        pagination: { ...pagination, totalCount: 0, totalPages: 0 },
+      }),
+    )
+    .mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+    );
+  await open("/visits");
+  await press("Filter visits");
+  const message = "No Salesmen on this page.";
+  expect(await screen.findByText(message)).toBeVisible();
+  await act(() => onlineManager.setOnline(false));
+  expect(
+    await screen.findByText(/Reconnect to refresh the team/),
+  ).toBeVisible();
+  expect(screen.queryByText(message)).not.toBeOnTheScreen();
+  await act(() => onlineManager.setOnline(true));
+  expect(await screen.findByText("Refreshing team…")).toBeVisible();
+  expect(screen.queryByText(message)).not.toBeOnTheScreen();
+  await act(() => finish(reply({ error: "Unavailable" }, 503)));
+  expect(await screen.findByText("Couldn’t load the team.")).toBeVisible();
+  expect(screen.queryByText(message)).not.toBeOnTheScreen();
+  await press("Retry");
+  expect(
+    await screen.findByRole("button", { name: /Ravi · ravi/ }),
+  ).toBeEnabled();
+});
+
+it("shows offline states for uncached team filters and visit details, then checks access on reconnect", async () => {
+  await open("/visits");
+  await screen.findByRole("button", { name: /View visit at/ });
+  await act(() => onlineManager.setOnline(false));
+  await press("Filter visits");
+  expect(await screen.findByText("Reconnect to load the team.")).toBeVisible();
+  expect(screen.queryByText("Loading team…")).not.toBeOnTheScreen();
+  await press("Apply filters");
+  expect(screen.getByRole("alert")).toHaveTextContent(/Showing saved visits/);
+  await press(/View visit at/);
+  expect(
+    await screen.findByText("Reconnect to load the latest visit details."),
+  ).toBeVisible();
+  expect(
+    screen.queryByLabelText("Loading visit details"),
+  ).not.toBeOnTheScreen();
+  expect(detail).not.toHaveBeenCalled();
+  await act(() => onlineManager.setOnline(true));
+  expect(await screen.findByText("Spoke to the manager.")).toBeVisible();
+  expect(detail).toHaveBeenCalledTimes(1);
 });
 
 it("opens only the Admin notification intent and links the exact reference, both readings and the Order", async () => {
@@ -438,7 +512,13 @@ it("preserves an unacknowledged force-close reason on retry and shows a late sub
   await press("Force-close session");
   expect(button("Confirm force-close")).toBeDisabled();
   await user.paste(screen.getByLabelText("Reason"), reason);
+  detail.mockRejectedValueOnce(new TypeError("offline"));
   await press("Confirm force-close");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/visit status/);
+  expect(button("Confirm force-close")).toBeDisabled();
+  expect(screen.getByLabelText("Reason")).toHaveDisplayValue(reason);
+  await press("Retry");
+  expect(command).toHaveBeenCalledTimes(1);
   expect(await screen.findByText(/Couldn’t confirm the result/)).toBeVisible();
   expect(screen.getByLabelText("Reason")).toHaveDisplayValue(reason);
   await press("Confirm force-close");

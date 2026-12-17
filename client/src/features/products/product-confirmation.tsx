@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Product } from "@sales-app/shared";
@@ -10,6 +11,7 @@ export function ProductConfirmation({
   product,
   pending,
   disabled,
+  refreshNotice,
   error,
   onConfirm,
   onCancel,
@@ -17,6 +19,7 @@ export function ProductConfirmation({
   product: Product;
   pending: boolean;
   disabled: boolean;
+  refreshNotice: ReactNode;
   error?: string;
   onConfirm: () => void;
   onCancel: () => void;
@@ -44,6 +47,7 @@ export function ProductConfirmation({
               : "This product will be removed from new orders. Submitted orders won’t change."}
           </Text>
           {error && <Text role="alert">{error}</Text>}
+          {refreshNotice}
           <View className="flex-row flex-wrap justify-end gap-2">
             <Button
               variant="secondary"

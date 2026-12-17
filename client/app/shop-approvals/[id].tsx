@@ -92,12 +92,35 @@ function Review({ id }: { id: string }) {
     </Card>
   );
 
+  const confirming = confirmation && shop && !conflict && !changed;
+  const feedback = !online ? (
+    <Text role="alert">
+      {data && !stale
+        ? "You’re offline. Showing saved details. Reconnect to review this shop."
+        : "Reconnect to load the latest shop details."}
+    </Text>
+  ) : error || (stale && !isFetching) ? (
+    <LoadError
+      message={
+        confirming
+          ? "Couldn’t refresh the shop status. Retry checks the status without submitting a decision."
+          : data && !stale
+            ? "Couldn’t refresh. Showing saved details."
+            : "Couldn’t load the latest shop details."
+      }
+      onRetry={refetch}
+      retrying={isFetching}
+    />
+  ) : confirming && isFetching ? (
+    <Text role="status">Checking shop status…</Text>
+  ) : null;
+
   return (
     <View className="flex-1 bg-canvas">
       <PageHeader
         title="Review shop"
         refreshing={isFetching}
-        onRefresh={refresh}
+        onRefresh={online ? refresh : undefined}
       />
       <ScrollView
         className="flex-1"
@@ -125,22 +148,8 @@ function Review({ id }: { id: string }) {
               This shop changed. Check the latest details before deciding.
             </Text>
           )}
-          {!online && (
-            <Text role="alert">
-              You’re offline. Reconnect to review this shop.
-            </Text>
-          )}
-          {error && (
-            <LoadError
-              message={
-                data && !stale
-                  ? "Couldn’t refresh. Showing saved details."
-                  : "Couldn’t load the latest shop details."
-              }
-              onRetry={refetch}
-            />
-          )}
-          {(review.isPending || (stale && !error)) && (
+          {!confirming && feedback}
+          {online && isFetching && (review.isPending || stale) ? (
             <View
               accessible
               accessibilityLabel="Loading shop review"
@@ -149,7 +158,7 @@ function Review({ id }: { id: string }) {
               <View className="bg-stone-border h-48 rounded-10" />
               <View className="bg-stone-border h-64 rounded-10" />
             </View>
-          )}
+          ) : null}
           {data && shop && !stale && (
             <View className={wide ? "flex-row gap-4" : "gap-4"}>
               <View className={wide ? "flex-1 gap-4" : "gap-4"}>
@@ -161,7 +170,7 @@ function Review({ id }: { id: string }) {
               </View>
             </View>
           )}
-          {!data && error && <PageControls pages={pages} />}
+          {!data && (!online || error) && <PageControls pages={pages} />}
         </View>
       </ScrollView>
       {pending && !stale && (
@@ -188,18 +197,17 @@ function Review({ id }: { id: string }) {
           </View>
         </View>
       )}
-      {confirmation && shop && !conflict && !changed && (
+      {confirming && (
         <DecisionConfirmation
           name={shop.name}
           rejecting={confirmation.action === "reject"}
           pending={decision.isPending}
           disabled={disabled}
-          error={
-            !online
-              ? "Reconnect to confirm this decision."
-              : error
-                ? "Close and refresh before deciding."
-                : decision.error?.message
+          feedback={
+            feedback ??
+            (decision.error && (
+              <Text role="alert">{decision.error.message}</Text>
+            ))
           }
           onCancel={close}
           onConfirm={confirm}

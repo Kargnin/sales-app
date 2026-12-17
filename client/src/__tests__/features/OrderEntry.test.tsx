@@ -293,6 +293,87 @@ it("blocks an unavailable preselected shop", async () => {
   expect(await screen.findByText(store.name)).toBeOnTheScreen();
 });
 
+it("distinguishes offline selection from loading and keeps the draft when products fail to refresh", async () => {
+  onlineManager.setOnline(false);
+  await open();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Reconnect to load shops.",
+  );
+  expect(screen.queryByLabelText("Loading shops")).not.toBeOnTheScreen();
+  expect(screen.queryByText(/No approved shops/)).not.toBeOnTheScreen();
+  await act(() => onlineManager.setOnline(true));
+  await press(/^Select Shree/);
+  await press("Phone");
+  await press("Increase Neem soap");
+  const queryKey = [shopAdmin.tenantId, shopAdmin.id, "products"];
+  api.mockRejectedValueOnce(new TypeError("Network error"));
+  await act(() => queryClient.invalidateQueries({ queryKey }));
+  expect(await screen.findByText(/Showing saved products/)).toBeVisible();
+  expect(screen.getByLabelText("Quantity for Neem soap")).toHaveDisplayValue(
+    "1",
+  );
+  let resolve!: (result: Response) => void;
+  api.mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  await press("Retry");
+  expect(button("Retry")).toBeBusy();
+  await act(() =>
+    resolve(
+      response({ products: [product], pagination: pendingReview.pagination }),
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("alert")).not.toBeOnTheScreen(),
+  );
+  expect(button("Review order")).toBeEnabled();
+  expect(screen.getByLabelText("Quantity for Neem soap")).toHaveDisplayValue(
+    "1",
+  );
+  expect(posts).toHaveLength(0);
+});
+
+it.each([
+  { resource: "shops", empty: /No approved shops/ },
+  { resource: "products", empty: /No active products/ },
+])(
+  "hides cached empty $resource in order selection when offline",
+  async ({ resource, empty }) => {
+    if (resource === "products") api.mockResolvedValueOnce(response(store));
+    api.mockResolvedValueOnce(
+      response({
+        [resource]: [],
+        pagination: {
+          ...pendingReview.pagination,
+          totalCount: 0,
+          totalPages: 0,
+        },
+      }),
+    );
+    await open(resource === "products" ? store.id : undefined);
+    expect(await screen.findByText(empty)).toBeVisible();
+    await act(() => onlineManager.setOnline(false));
+    expect(screen.queryByText(empty)).not.toBeOnTheScreen();
+    expect(
+      screen.getByText(`You’re offline. Reconnect to refresh ${resource}.`),
+    ).toBeVisible();
+  },
+);
+
+it("asks to reconnect instead of waiting indefinitely for a preselected shop", async () => {
+  onlineManager.setOnline(false);
+  await open(store.id);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /Reconnect to verify this shop/,
+  );
+  expect(screen.queryByText("Checking shop…")).not.toBeOnTheScreen();
+  await act(() => onlineManager.setOnline(true));
+  expect(await screen.findByText(product.name)).toBeVisible();
+  expect(posts).toHaveLength(0);
+});
+
 it("reprices a version conflict, keeping the quantities for a new explicit confirmation", async () => {
   await review();
   latest = { ...product, version: 3, sellingPrice: "19.75" };

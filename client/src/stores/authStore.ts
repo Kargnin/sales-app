@@ -51,11 +51,15 @@ function clearPrivateData() {
   queryClient.clear();
   clearVisitPhotoCache();
   useUIStore.getState().closeDrawer();
-  return closeFirebaseReads();
+  return closeFirebaseReads().catch(() => {
+    throw new Error(
+      "Couldn’t close the previous session on this device. Try again.",
+    );
+  });
 }
 
 async function expire(message: string | null) {
-  generation++;
+  const attempt = ++generation;
   useAuthStore.setState({
     status: "signedOut",
     user: null,
@@ -63,7 +67,19 @@ async function expire(message: string | null) {
     closure: null,
     authError: message,
   });
-  await Promise.all([clearPrivateData(), clearProviderCookie()]);
+  try {
+    await Promise.all([clearPrivateData(), clearProviderCookie()]);
+  } catch {
+    if (attempt === generation)
+      useAuthStore.setState({
+        authError: [
+          message,
+          "Couldn’t clear the previous sign-in on this device.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      });
+  }
 }
 
 function accountChanged() {
@@ -178,7 +194,7 @@ async function loadIdentity(
         user: null,
         identityId: expectedId ?? null,
         closure: null,
-        authError: null,
+        authError: error instanceof Error ? error.message : null,
       });
     }
   }
@@ -407,12 +423,20 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       closure: null,
       authError: null,
     });
-    await clearPrivateData();
-    await loadIdentity(
-      attempt,
-      false,
-      status === "offline" && identityId ? identityId : undefined,
-    );
+    const expectedId =
+      status === "offline" && identityId ? identityId : undefined;
+    try {
+      await clearPrivateData();
+    } catch (error) {
+      if (attempt === generation)
+        set({
+          status: "offline",
+          identityId: expectedId ?? null,
+          authError: error instanceof Error ? error.message : null,
+        });
+      return;
+    }
+    await loadIdentity(attempt, false, expectedId);
   },
 }));
 

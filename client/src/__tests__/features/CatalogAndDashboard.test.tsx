@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
+import { Share } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import {
   createProductCommandSchema,
@@ -29,6 +30,7 @@ import DashboardScreen from "../../../app/(admin)/dashboard";
 import { useAuthStore } from "../../stores/authStore";
 import { useOrders } from "../../hooks/queries/useOrders";
 import { readProductSnapshot } from "../../lib/firebaseReads";
+import { ApiError } from "../../lib/apiClient";
 
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), setParams: jest.fn() },
@@ -186,6 +188,20 @@ it("retries an uncertain archive once with the same receipt and invalidates ever
   await user.press(button("Confirm archive"));
   expect(await screen.findByText(/Couldn’t confirm/)).toBeOnTheScreen();
   expect(router.setParams).not.toHaveBeenCalled();
+  jest
+    .mocked(readProductSnapshot)
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({ id: product.id, data: () => product });
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: [...scope, product.id] }),
+  );
+  expect(
+    await screen.findByText(/Couldn’t refresh this product/),
+  ).toBeVisible();
+  expect(button("Confirm archive")).toBeDisabled();
+  await user.press(button("Retry"));
+  await waitFor(() => expect(button("Confirm archive")).toBeEnabled());
+  expect(fetchMock).toHaveBeenCalledTimes(1);
   await user.press(button("Confirm archive"));
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(fetchMock.mock.calls[1][0]).toBe(
@@ -586,6 +602,104 @@ it("keeps an old catalog on a network error and refreshes it on retry", async ()
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
 });
 
+it.each([
+  {
+    resource: "products",
+    Screen: ProductCatalogScreen,
+    empty: /No active products/,
+  },
+  { resource: "orders", Screen: OrdersScreen, empty: /No orders yet/ },
+])(
+  "hides cached zero counts and empty results for $resource after a failed refresh",
+  async ({ resource, Screen, empty }) => {
+    const page = {
+      [resource]: [],
+      pagination: { ...pagination, totalCount: 0, totalPages: 0 },
+    };
+    const queryKey = [admin.tenantId, admin.id, resource];
+    respond(page);
+    respond({ error: "Try again in a moment." }, 503);
+    respond(page);
+    await render(<Screen />, { wrapper: Wrapper });
+    expect(await screen.findByText(empty)).toBeVisible();
+    await act(() => queryClient.invalidateQueries({ queryKey }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Try again in a moment.",
+    );
+    expect(screen.queryByText(empty)).not.toBeOnTheScreen();
+    expect(screen.queryByText(`0 ${resource}`)).not.toBeOnTheScreen();
+    await userEvent.setup().press(button("Retry"));
+    expect(await screen.findByText(empty)).toBeVisible();
+    expect(screen.getByText(`0 ${resource}`)).toBeVisible();
+    await act(() => onlineManager.setOnline(false));
+    expect(screen.queryByText(empty)).not.toBeOnTheScreen();
+    expect(screen.queryByText(`0 ${resource}`)).not.toBeOnTheScreen();
+  },
+);
+
+it("shows no false loading or empty catalog while offline and hides cached pages on denial", async () => {
+  const queryKey = [admin.tenantId, admin.id, "products"];
+  onlineManager.setOnline(false);
+  await render(<ProductCatalogScreen />, { wrapper: Wrapper });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /Reconnect to load the catalog/,
+  );
+  expect(screen.queryByLabelText("Loading products")).not.toBeOnTheScreen();
+  expect(screen.queryByText(/No active products/)).not.toBeOnTheScreen();
+  expect(fetchMock).not.toHaveBeenCalled();
+  let resolve!: (result: Response) => void;
+  fetchMock.mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  await act(() => onlineManager.setOnline(true));
+  expect(await screen.findByLabelText("Loading products")).toBeVisible();
+  await act(() =>
+    resolve(new Response(JSON.stringify({ products: [product], pagination }))),
+  );
+  const first = await screen.findByRole("button", { name: "Soap, ₹25.50" });
+  await act(() => onlineManager.setOnline(false));
+  expect(screen.getByRole("alert")).toHaveTextContent(/Showing saved products/);
+  expect(first).toBeVisible();
+  await act(() => queryClient.invalidateQueries({ queryKey }));
+  respond({ error: "Forbidden" }, 403);
+  await act(() => onlineManager.setOnline(true));
+  expect(await screen.findByText("Access denied")).toBeVisible();
+  expect(screen.queryByText(product.name)).not.toBeOnTheScreen();
+  expect(queryClient.getQueriesData({ queryKey })).toHaveLength(0);
+});
+
+it("prevents repeat taps while opening product sharing, then lets the user retry", async () => {
+  const user = userEvent.setup();
+  jest.mocked(useLocalSearchParams).mockReturnValue({ id: product.id });
+  jest
+    .mocked(readProductSnapshot)
+    .mockResolvedValueOnce({ id: product.id, data: () => product });
+  let reject!: () => void;
+  const share = jest
+    .spyOn(Share, "share")
+    .mockReturnValueOnce(
+      new Promise((_, fail) => {
+        reject = () => fail(new Error("Private native diagnostic"));
+      }),
+    )
+    .mockResolvedValueOnce({ action: Share.sharedAction });
+  await render(<ProductDetailScreen />, { wrapper: Wrapper });
+  await user.press(
+    await screen.findByRole("button", { name: "Share Product" }),
+  );
+  expect(button("Share Product")).toBeBusy();
+  expect(button("Share Product")).toBeDisabled();
+  await act(reject);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Couldn’t share this product/,
+  );
+  await user.press(button("Share Product"));
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  expect(share).toHaveBeenCalledTimes(2);
+});
+
 it("preserves status, date and search filters when continuing Orders by cursor", async () => {
   respond({ orders: [], pagination });
   const hook = await renderHook(
@@ -597,10 +711,10 @@ it("preserves status, date and search filters when continuing Orders by cursor",
         from: "2026-12-01T00:00:00Z",
         until: "2026-12-02T00:00:00Z",
         search: " A&B ",
-      }),
+      }).isSuccess,
     { wrapper: Wrapper },
   );
-  await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+  await waitFor(() => expect(hook.result.current).toBe(true));
   const query = new URL(fetchMock.mock.calls[0][0]).searchParams;
   expect(Object.fromEntries(query.entries())).toEqual({
     cursor,
@@ -674,17 +788,20 @@ it("retains edits through a temporary outage but closes the form when access is 
   jest
     .mocked(readProductSnapshot)
     .mockRejectedValueOnce(new Error("Offline"))
-    .mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(new ApiError(403, { error: "Access denied" }))
     .mockResolvedValueOnce({ id: product.id, data: () => product });
   await render(<ProductDetailScreen />, { wrapper: Wrapper });
   await user.press(screen.getByRole("button", { name: "Edit Product" }));
   await user.type(screen.getByLabelText("Product name"), " XL");
   await act(() => queryClient.invalidateQueries({ queryKey: key }));
-  expect(screen.getByLabelText("Product name")).toHaveDisplayValue("Soap XL");
-  await act(() => queryClient.invalidateQueries({ queryKey: key }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "This product is no longer available.",
+    /Couldn’t refresh this product/,
   );
+  expect(screen.getByLabelText("Product name")).toHaveDisplayValue("Soap XL");
+  await user.press(button("Retry"));
+  expect(
+    await screen.findByText("This product is no longer available."),
+  ).toBeVisible();
   expect(screen.queryByLabelText("Product name")).not.toBeOnTheScreen();
   await user.press(screen.getByRole("button", { name: "Retry" }));
   expect(

@@ -73,9 +73,22 @@ export function useFieldShop(id: string, submission: boolean) {
     (error) => error instanceof ApiError && [403, 404].includes(error.status),
   );
   useEffect(() => {
-    if (denied)
-      client.removeQueries({ queryKey: [tenantId, userId, resource, id] });
-  }, [client, denied, tenantId, userId, resource, id]);
+    if (!denied) return;
+    // An archived shop can be cached in both directories. Discard affected
+    // pages with their server counts and cursors, keeping unrelated pages.
+    for (const directory of ["shops", "shop-submissions"]) {
+      const entries = client.getQueriesData<Shop | { shops: Shop[] }>({
+        queryKey: [tenantId, userId, directory],
+      });
+      for (const [queryKey, data] of entries) {
+        if (
+          queryKey[3] === id ||
+          (data && "shops" in data && data.shops.some((shop) => shop.id === id))
+        )
+          client.removeQueries({ queryKey, exact: true });
+      }
+    }
+  }, [client, denied, tenantId, userId, id]);
   const conflict =
     change.error instanceof ApiError && change.error.status === 409;
   return { detail, change, conflict, denied, online, focused };

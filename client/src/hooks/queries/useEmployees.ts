@@ -12,12 +12,14 @@ import {
 } from "@sales-app/shared";
 import { apiClient, ApiError } from "../../lib/apiClient";
 import { useCommand } from "../useCommand";
+import { useOnline } from "../useOnline";
 import { usePrivateKey } from "../usePrivateKey";
 import type { z } from "zod";
 import { useListQuery } from "./useListQuery";
 
 export function useEmployees(params: z.input<typeof teamQuerySchema>) {
   const focused = useIsFocused();
+  const online = useOnline();
   const [tenantId, owner] = usePrivateKey("employees");
   return useListQuery(
     "employees",
@@ -32,7 +34,7 @@ export function useEmployees(params: z.input<typeof teamQuerySchema>) {
         ),
     ),
     params,
-    { enabled: focused, staleTime: 0 },
+    { enabled: focused && online, staleTime: 0 },
   );
 }
 
@@ -51,6 +53,7 @@ export function useSalesman(id: string) {
   const key = usePrivateKey("salesman");
   const queryKey = [...key, id];
   const focused = useIsFocused();
+  const online = useOnline();
   const client = useQueryClient();
   const refresh = useRefreshTeam();
   const submit = useCommand(key);
@@ -60,15 +63,17 @@ export function useSalesman(id: string) {
   );
   const profile = useQuery({
     queryKey,
-    enabled: focused && !!key[1],
+    enabled: focused && online && !!key[1],
     staleTime: 0,
     queryFn: async ({ signal }) => {
       if (!entityIdSchema.safeParse(id).success || id === key[1]) return null;
       try {
         return await apiClient(endpoint, schema, { signal });
       } catch (error) {
-        if (error instanceof ApiError && [403, 404].includes(error.status))
+        if (error instanceof ApiError && [403, 404].includes(error.status)) {
+          refresh();
           return null;
+        }
         throw error;
       }
     },

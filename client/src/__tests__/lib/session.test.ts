@@ -55,6 +55,30 @@ async function hydrate() {
   jest.clearAllMocks();
 }
 
+it("allows retry after session cleanup fails and never exposes storage diagnostics", async () => {
+  jest
+    .mocked(closeFirebaseReads)
+    .mockRejectedValueOnce(new Error("private SDK error"));
+  await auth().hydrate();
+  expect(auth()).toMatchObject({
+    status: "offline",
+    user: null,
+    authError: expect.stringContaining("Couldn’t close the previous session"),
+  });
+  expect(fetchMock).not.toHaveBeenCalled();
+  fetchMock.mockResolvedValueOnce(expired());
+  jest
+    .mocked(clearProviderCookie)
+    .mockRejectedValueOnce(new Error("private cookie diagnostics"));
+  await auth().hydrate();
+  expect(auth()).toMatchObject({
+    status: "signedOut",
+    user: null,
+    authError: "Couldn’t clear the previous sign-in on this device.",
+  });
+  await hydrate();
+});
+
 it("preserves the provider cookie on transport failure and retries without a new sign-in", async () => {
   fetchMock.mockRejectedValueOnce(new TypeError("Network error"));
   await auth().hydrate();

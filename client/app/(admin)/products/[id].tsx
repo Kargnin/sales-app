@@ -37,10 +37,25 @@ function Details({ id, archived }: { id: string; archived: boolean }) {
   const change = useProductTransition(id);
   const online = useOnline();
   const role = useAuthStore((state) => state.user?.role);
+  const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState(false);
   // Keep edits and confirmations tied to the version the Admin reviewed.
   const [original, setOriginal] = useState<Product | null>(null);
   const [confirmation, setConfirmation] = useState<Product | null>(null);
+
+  const loadError =
+    product === null
+      ? "This product is no longer available."
+      : product && error
+        ? "Couldn’t refresh this product. Showing saved details."
+        : error?.message;
+  const refreshNotice =
+    online &&
+    (loadError ? (
+      <LoadError message={loadError} onRetry={refetch} retrying={isFetching} />
+    ) : product && isFetching ? (
+      <Text role="status">Refreshing product…</Text>
+    ) : null);
 
   if (product === null) {
     if (original) setOriginal(null);
@@ -52,6 +67,7 @@ function Details({ id, archived }: { id: string; archived: boolean }) {
         <ProductForm
           original={original}
           changed={original.version !== product?.version}
+          refreshNotice={refreshNotice}
           onSaved={() => setOriginal(null)}
           onCancel={() => setOriginal(null)}
         />
@@ -60,6 +76,7 @@ function Details({ id, archived }: { id: string; archived: boolean }) {
   }
 
   async function share(item: Product) {
+    setSharing(true);
     setShareError(false);
     try {
       await Share.share({
@@ -67,6 +84,8 @@ function Details({ id, archived }: { id: string; archived: boolean }) {
       });
     } catch {
       setShareError(true);
+    } finally {
+      setSharing(false);
     }
   }
 
@@ -76,32 +95,25 @@ function Details({ id, archived }: { id: string; archived: boolean }) {
     change.error.status === 409 &&
     change.error.current !== undefined;
   const changed = confirmation && confirmation.version !== product?.version;
+  const confirming = confirmation && !changed && !conflict;
   return (
     <TabScreen contentClassName="w-full max-w-xl self-center p-4 gap-4">
       <Stack.Screen options={{ title: "Product Details" }} />
-      {isPending && (
+      {online && isPending && (
         <View
           accessible
           accessibilityLabel="Loading product"
           className="bg-stone-border rounded-10 h-32"
         />
       )}
-      {product === null ? (
-        <LoadError
-          message="This product is no longer available."
-          onRetry={refetch}
-        />
+      {!online ? (
+        <Text role="alert">
+          {product
+            ? "You’re offline. Showing saved product details."
+            : "Reconnect to load this product."}
+        </Text>
       ) : (
-        error && (
-          <LoadError
-            message={
-              product
-                ? "Couldn’t refresh this product. Showing saved details."
-                : error.message
-            }
-            onRetry={refetch}
-          />
-        )
+        !confirming && refreshNotice
       )}
       {product && role && (
         <>
@@ -110,7 +122,6 @@ function Details({ id, archived }: { id: string; archived: boolean }) {
               This product changed. Check the latest details before continuing.
             </Text>
           )}
-          {!online && <Text role="alert">Reconnect to make changes.</Text>}
           <Card className="gap-2">
             <Text role="heading" variant="heading" color="charcoal">
               {product.name}
@@ -140,7 +151,12 @@ function Details({ id, archived }: { id: string; archived: boolean }) {
             </Button>
           )}
           {process.env.EXPO_OS !== "web" && !product.archivedAt && (
-            <Button variant="secondary" onPress={() => share(product)}>
+            <Button
+              variant="secondary"
+              disabled={disabled}
+              loading={sharing}
+              onPress={() => share(product)}
+            >
               Share Product
             </Button>
           )}
@@ -164,17 +180,14 @@ function Details({ id, archived }: { id: string; archived: boolean }) {
               {product.archivedAt ? "Restore product" : "Archive product"}
             </Button>
           )}
-          {confirmation && !changed && !conflict && (
+          {confirming && (
             <ProductConfirmation
               product={confirmation}
               disabled={disabled}
               pending={change.isPending}
+              refreshNotice={refreshNotice}
               error={
-                !online
-                  ? "Reconnect before continuing."
-                  : error
-                    ? "Close and refresh before continuing."
-                    : change.error?.message
+                !online ? "Reconnect before continuing." : change.error?.message
               }
               onCancel={() => setConfirmation(null)}
               onConfirm={() =>

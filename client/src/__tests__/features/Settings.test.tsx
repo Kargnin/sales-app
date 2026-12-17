@@ -126,6 +126,20 @@ it("hides cached settings and closure after a denied refresh", async () => {
   expect(
     screen.queryByRole("button", { name: "Close business" }),
   ).not.toBeOnTheScreen();
+  for (const resource of ["account-security", "tenant-settings"]) {
+    expect(
+      queryClient.getQueryData([shopAdmin.tenantId, shopAdmin.id, resource]),
+    ).toBeUndefined();
+  }
+  await act(() => onlineManager.setOnline(false));
+  expect(screen.queryByLabelText(timeoutLabel)).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText(phoneLabel)).not.toBeOnTheScreen();
+  expect(
+    screen.queryByRole("button", { name: "Close business" }),
+  ).not.toBeOnTheScreen();
+  await act(() => onlineManager.setOnline(true));
+  expect(screen.getByRole("heading", { name: "Access denied" })).toBeVisible();
+  expect(readSettings).toHaveBeenCalledTimes(2);
 });
 
 it("shows only the linked provider, validates the phone, and preserves the Order draft through retry", async () => {

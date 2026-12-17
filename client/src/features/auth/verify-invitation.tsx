@@ -52,7 +52,9 @@ export function VerifyInvitation({ token }: { token: string }) {
       subtitle={
         expired
           ? "Ask your Admin for a new invitation link."
-          : "Only the account your Admin invited can join."
+          : wrongAccount
+            ? "Only the account your Admin invited can join."
+            : "We couldn’t verify your invitation. Try again."
       }
     >
       <Text role="alert">{error.message}</Text>

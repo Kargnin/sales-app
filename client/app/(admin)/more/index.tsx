@@ -51,14 +51,16 @@ export default function SettingsScreen() {
           </Text>
           <Button
             accessibilityLabel="Refresh settings"
+            variant="secondary"
             className="w-[48px] px-0 bg-transparent active:bg-stone-border"
-            disabled={!online || refreshing}
+            loading={refreshing}
+            disabled={!online}
             onPress={() => {
               void account.refetch();
               void settings.refetch();
             }}
           >
-            <Ionicons name="refresh-outline" size={22} />
+            {!refreshing && <Ionicons name="refresh-outline" size={22} />}
           </Button>
         </View>
         {!online && (
@@ -76,6 +78,7 @@ export default function SettingsScreen() {
                     : account.error.message
                 }
                 onRetry={account.refetch}
+                retrying={account.isFetching}
               />
             )}
             {online && account.isPending && (
@@ -109,6 +112,7 @@ export default function SettingsScreen() {
                     : settings.error.message
                 }
                 onRetry={settings.refetch}
+                retrying={settings.isFetching}
               />
             )}
             {online && settings.isPending && (

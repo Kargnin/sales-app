@@ -18,14 +18,21 @@ export default function DashboardScreen() {
     useDashboard();
   if (denied) return <AccessDenied />;
 
-  function errorFor({ data, error, refetch }: UseQueryResult, label: string) {
+  function errorFor(
+    { data, error, refetch, isFetching }: UseQueryResult,
+    label: string,
+    items?: readonly unknown[],
+  ) {
     if (!online || !error) return null;
     return (
       <LoadError
         message={
-          data ? `Couldn’t refresh. Showing saved ${label}.` : error.message
+          data && items?.length !== 0
+            ? `Couldn’t refresh. Showing saved ${label}.`
+            : error.message
         }
         onRetry={refetch}
+        retrying={isFetching}
       />
     );
   }
@@ -44,11 +51,14 @@ export default function DashboardScreen() {
         <Button
           variant="secondary"
           accessibilityLabel="Refresh dashboard"
-          disabled={!online || refreshing}
+          loading={online && refreshing}
+          disabled={!online}
           onPress={refresh}
           className="w-[48px] px-0 bg-transparent active:bg-stone-border"
         >
-          <Ionicons name="refresh-outline" size={22} />
+          {!(online && refreshing) && (
+            <Ionicons name="refresh-outline" size={22} />
+          )}
         </Button>
         <NewOrderButton />
       </View>
@@ -69,6 +79,7 @@ export default function DashboardScreen() {
           kind="orders"
           items={orders.data?.orders}
           loading={online && orders.isPending}
+          current={online && orders.isSuccess && !orders.isFetching}
           onViewAll={() => {
             useUIStore.getState().resetOrderList();
             router.push("/(admin)/orders");
@@ -80,18 +91,19 @@ export default function DashboardScreen() {
             )
           }
         >
-          {errorFor(orders, "orders")}
+          {errorFor(orders, "orders", orders.data?.orders)}
         </RecentActivity>
         <RecentActivity
           kind="visits"
           items={visits.data?.visits}
           loading={online && visits.isPending}
+          current={online && visits.isSuccess && !visits.isFetching}
           onViewAll={() => router.push("/visits")}
           onOpen={(id) =>
             router.push({ pathname: "/visits/[id]", params: { id } })
           }
         >
-          {errorFor(visits, "visits")}
+          {errorFor(visits, "visits", visits.data?.visits)}
         </RecentActivity>
       </View>
     </TabScreen>

@@ -18,6 +18,7 @@ import { PageControls } from "../../components/shared/PageControls";
 import { useCursorPages, useListSearch } from "../../hooks/useCursorPages";
 import { useShops } from "../../hooks/queries/useShops";
 import { useProducts } from "../../hooks/queries/useProducts";
+import { useOnline } from "../../hooks/useOnline";
 import { formatCurrency } from "../../lib/format";
 import { ApiError } from "../../lib/apiClient";
 
@@ -39,6 +40,7 @@ function SelectionList<T extends { id: string }>({
   query: {
     data?: { pagination: Pagination };
     isPending: boolean;
+    isFetching: boolean;
     error: Error | null;
     refetch: () => void;
   };
@@ -47,7 +49,8 @@ function SelectionList<T extends { id: string }>({
   header?: ReactNode;
 }) {
   const { pages, input, setInput, search } = controls;
-  const { data, isPending, error, refetch } = query;
+  const { data, isPending, isFetching, error, refetch } = query;
+  const online = useOnline();
   const list = useRef<FlatList<T>>(null);
   useEffect(() => {
     list.current?.scrollToOffset({ offset: 0, animated: false });
@@ -89,11 +92,33 @@ function SelectionList<T extends { id: string }>({
               </Button>
             )}
           </View>
-          {error && <LoadError message={error.message} onRetry={refetch} />}
+          {denied ? (
+            <Text role="alert">{`You don’t have access to these ${kind}.`}</Text>
+          ) : !online ? (
+            <Text role="alert">
+              {entries?.length
+                ? `You’re offline. Showing saved ${kind}.`
+                : data
+                  ? `You’re offline. Reconnect to refresh ${kind}.`
+                  : `Reconnect to load ${kind}.`}
+            </Text>
+          ) : error ? (
+            <LoadError
+              message={
+                entries?.length
+                  ? `Couldn’t refresh. Showing saved ${kind}.`
+                  : error.message
+              }
+              onRetry={refetch}
+              retrying={isFetching}
+            />
+          ) : data && isFetching ? (
+            <Text role="status">{`Refreshing ${kind}…`}</Text>
+          ) : null}
         </View>
       }
       ListEmptyComponent={
-        isPending ? (
+        isPending && online ? (
           <View
             accessible
             accessibilityLabel={`Loading ${kind}`}
@@ -102,7 +127,7 @@ function SelectionList<T extends { id: string }>({
             <View className="h-20 rounded-10 bg-stone-border" />
             <View className="h-20 rounded-10 bg-stone-border" />
           </View>
-        ) : !error ? (
+        ) : data && online && !error && !isFetching ? (
           <Text className="p-4 text-center">
             {search
               ? `No ${kind} start with that name. Try a different search.`
@@ -114,7 +139,9 @@ function SelectionList<T extends { id: string }>({
       }
       renderItem={({ item }) => <>{render(item)}</>}
       ListFooterComponent={
-        <PageControls pages={pages} pagination={data?.pagination} />
+        denied ? null : (
+          <PageControls pages={pages} pagination={data?.pagination} />
+        )
       }
     />
   );

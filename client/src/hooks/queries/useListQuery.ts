@@ -1,8 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PageQuery } from "@sales-app/shared";
 import type { z } from "zod";
-import { apiClient } from "../../lib/apiClient";
+import { ApiError, apiClient } from "../../lib/apiClient";
 import { usePrivateKey } from "../usePrivateKey";
+
+// A denied resource must not reappear from another cached page or filter.
+export function useDiscardDeniedData(resource: string, denied: boolean) {
+  const [tenantId, userId] = usePrivateKey(resource);
+  const client = useQueryClient();
+  useEffect(() => {
+    if (denied)
+      client.removeQueries({ queryKey: [tenantId, userId, resource] });
+  }, [client, denied, tenantId, userId, resource]);
+}
 
 export function useListQuery<
   Params extends z.ZodType<PageQuery, z.ZodTypeDef, unknown>,
@@ -16,7 +27,7 @@ export function useListQuery<
   options?: { enabled?: boolean; staleTime?: number },
 ) {
   const key = usePrivateKey(resource);
-  return useQuery({
+  const list = useQuery({
     queryKey: [...key, params],
     ...options,
     enabled: !!key[0] && !!key[1] && options?.enabled !== false,
@@ -34,4 +45,9 @@ export function useListQuery<
       return apiClient(`${endpoint}?${query}`, responseSchema, { signal });
     },
   });
+  useDiscardDeniedData(
+    resource,
+    list.error instanceof ApiError && list.error.status === 403,
+  );
+  return list;
 }

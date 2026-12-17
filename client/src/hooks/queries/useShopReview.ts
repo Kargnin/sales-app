@@ -27,7 +27,7 @@ export function useShopReview(id: string, cursor?: string) {
   const endpoint = `/api/shops/${id}`;
   const review = useQuery({
     queryKey: [...key, id, "review", cursor],
-    enabled: focused && !!key[0] && !!key[1],
+    enabled: focused && online && !!key[0] && !!key[1],
     staleTime: 0,
     queryFn: ({ signal }) =>
       apiClient(

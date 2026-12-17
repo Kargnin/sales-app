@@ -118,7 +118,9 @@ function Details({
         <View className="w-full max-w-2xl self-center gap-4 p-4">
           {!online ? (
             <Text role="alert">
-              You’re offline. Reconnect to check shop details.
+              {shop
+                ? "You’re offline. Showing saved shop details."
+                : "You’re offline. Reconnect to check shop details."}
             </Text>
           ) : error ? (
             <LoadError
@@ -128,6 +130,7 @@ function Details({
                   : "Couldn’t load this shop. Check your connection and retry."
               }
               onRetry={refetch}
+              retrying={isFetching}
             />
           ) : !shop ? (
             <View

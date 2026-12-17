@@ -13,6 +13,7 @@ import { sessionLabels, verificationLabel } from "../visits/visit-labels";
 export function RecentActivity({
   kind,
   loading,
+  current,
   items,
   onViewAll,
   onOpen,
@@ -20,6 +21,7 @@ export function RecentActivity({
 }: {
   kind: "orders" | "visits";
   loading: boolean;
+  current: boolean;
   items: (OrderListItem | VisitListItem)[] | undefined;
   onOpen: (id: string) => void;
   onViewAll: () => void;
@@ -51,7 +53,7 @@ export function RecentActivity({
         />
       )}
       {children}
-      {items?.length === 0 && (
+      {current && items?.length === 0 && (
         <Card className="gap-2">
           <Text variant="label-medium" color="midnight">
             No {kind} yet

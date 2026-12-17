@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { shopTransitionSchemas } from "@sales-app/shared";
@@ -11,7 +11,7 @@ export function DecisionConfirmation({
   name,
   rejecting,
   pending,
-  error,
+  feedback,
   disabled,
   onCancel,
   onConfirm,
@@ -19,7 +19,7 @@ export function DecisionConfirmation({
   name: string;
   rejecting: boolean;
   pending: boolean;
-  error?: string;
+  feedback: ReactNode;
   disabled: boolean;
   onCancel: () => void;
   onConfirm: (reason: string) => void;
@@ -76,7 +76,7 @@ export function DecisionConfirmation({
                 </Text>
               </View>
             )}
-            {error && <Text role="alert">{error}</Text>}
+            {feedback}
             <View className="flex-row flex-wrap justify-end gap-2">
               <Button
                 variant="secondary"

@@ -2,6 +2,7 @@
 import "react-native-reanimated";
 import { act, screen, userEvent, waitFor } from "@testing-library/react-native";
 import { Share } from "react-native";
+import { onlineManager } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { submissionIdSchema } from "@sales-app/shared";
 import { renderRouter } from "expo-router/testing-library";
@@ -85,8 +86,84 @@ afterEach(() => {
   fetchMock.mockReset();
   jest.clearAllMocks();
   jest.restoreAllMocks();
+  onlineManager.setOnline(true);
   globalThis.fetch = originalFetch;
   jest.useRealTimers();
+});
+
+it("keeps the signup draft offline without queuing sign-in or registration", async () => {
+  const user = userEvent.setup();
+  fetchMock
+    .mockResolvedValueOnce(signedOut())
+    .mockResolvedValueOnce(unregistered());
+  await renderRouter("./app", { initialUrl: "/login" });
+  const login = await screen.findByRole("button", {
+    name: "Continue with Google",
+  });
+  await act(() => onlineManager.setOnline(false));
+  expect(login).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("Reconnect to sign in.");
+  await act(() => onlineManager.setOnline(true));
+  await user.press(login);
+  await user.type(await screen.findByLabelText("Business name"), "Soap Co");
+  await user.type(screen.getByLabelText("Username"), "Admin");
+  await act(() => onlineManager.setOnline(false));
+  expect(
+    screen.getByRole("button", { name: "Create business" }),
+  ).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Reconnect to finish signing up.",
+  );
+  await act(() => onlineManager.setOnline(true));
+  expect(screen.getByLabelText("Business name")).toHaveDisplayValue("Soap Co");
+  expect(screen.getByRole("button", { name: "Create business" })).toBeEnabled();
+  expect(signInProvider).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it("offers a retry when fonts fail instead of leaving the session spinner indefinitely", async () => {
+  jest
+    .spyOn(require("expo-font"), "loadAsync")
+    .mockRejectedValueOnce(new Error("private path"));
+  fetchMock.mockImplementation(() => Promise.resolve(signedOut()));
+  await renderRouter("./app", { initialUrl: "/login" });
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn’t load the app fonts.",
+  );
+  expect(screen.queryByText("Checking your session")).not.toBeOnTheScreen();
+  await userEvent.setup().press(screen.getByRole("button", { name: "Retry" }));
+  expect(
+    await screen.findByRole("button", { name: "Continue with Google" }),
+  ).toBeEnabled();
+});
+
+it("reports an unexpected Admin render failure without displaying diagnostics and retries the route", async () => {
+  const privateError = new Error("private render detail");
+  const filters = jest
+    .spyOn(require("../../features/team/salesman"), "SalesmanFilters")
+    .mockImplementation(() => {
+      throw privateError;
+    });
+  const report = jest.spyOn(require("../../lib/telemetry"), "reportError");
+  const originalError = console.error;
+  const log = jest.spyOn(console, "error").mockImplementation((...args) => {
+    if (!args.includes(privateError)) originalError(...args);
+  });
+  fetchMock.mockImplementation(async (url) =>
+    response(url.endsWith("/api/users/me") ? account : emptyTeam),
+  );
+  await renderRouter("./app", { initialUrl: "/team" });
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn’t display this screen.",
+  );
+  expect(screen.queryByText(/private render detail/)).not.toBeOnTheScreen();
+  expect(report).toHaveBeenCalledWith("RenderError", privateError);
+  filters.mockRestore();
+  log.mockRestore();
+  await userEvent
+    .setup()
+    .press(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("No Salesmen have joined yet.")).toBeVisible();
 });
 
 it("hides the private routes while disconnected and opens the authenticated route after retry", async () => {

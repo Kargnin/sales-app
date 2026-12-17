@@ -10,6 +10,7 @@ import { Button } from "../../components/ui/button";
 import { Text } from "../../components/ui/text";
 import { useAuthStore } from "../../stores/authStore";
 import { setApiErrors } from "../../lib/apiClient";
+import { useOnline } from "../../hooks/useOnline";
 import { AuthScreen } from "./auth-screen";
 import { discardInvitation } from "./invitation";
 
@@ -21,6 +22,7 @@ export function SignupForm({
   const register = useAuthStore((state) => state.register);
   const registerSalesman = useAuthStore((state) => state.registerSalesman);
   const logout = useAuthStore((state) => state.logout);
+  const online = useOnline();
   const schema = invitation ? registerSalesmanSchema : registerBusinessSchema;
   const {
     control,
@@ -89,7 +91,8 @@ export function SignupForm({
         editable={!isSubmitting}
       />
       {errors.root?.message && <Text role="alert">{errors.root.message}</Text>}
-      <Button loading={isSubmitting} onPress={submit}>
+      {!online && <Text role="alert">Reconnect to finish signing up.</Text>}
+      <Button loading={isSubmitting} disabled={!online} onPress={submit}>
         {invitation ? "Accept invitation" : "Create business"}
       </Button>
       <Button variant="secondary" disabled={isSubmitting} onPress={logout}>

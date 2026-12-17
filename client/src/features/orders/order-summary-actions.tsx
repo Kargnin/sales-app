@@ -8,6 +8,8 @@ import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
 import { useOrderSummary } from "../../hooks/queries/useOrders";
+import { useOnline } from "../../hooks/useOnline";
+import { ApiError } from "../../lib/apiClient";
 import { canShareOrderStatusLink } from "../../lib/constants";
 import { formatCurrency } from "../../lib/format";
 import { orderReference } from "./order-labels";
@@ -69,7 +71,9 @@ function Preview({
   onClose: () => void;
 }) {
   const { top, bottom } = useSafeAreaInsets();
+  const online = useOnline();
   const { data, isFetching, error, refetch } = useOrderSummary(id);
+  const denied = error instanceof ApiError && [403, 404].includes(error.status);
   return (
     <Modal
       statusBarTranslucent
@@ -85,19 +89,35 @@ function Preview({
             Close
           </Button>
           {data && !error && (
-            <PrintOrderSummary order={data} disabled={disabled || isFetching} />
+            <PrintOrderSummary
+              order={data}
+              disabled={!online || disabled || isFetching}
+            />
           )}
         </View>
         <ScrollView contentInsetAdjustmentBehavior="automatic">
           <View className="w-full max-w-2xl self-center px-4 pb-6 gap-3">
-            {error ? (
+            {denied ? (
+              <Text role="alert">This Order Summary is unavailable.</Text>
+            ) : !online ? (
+              <Text role="alert">
+                Reconnect to update and print the Order Summary.
+              </Text>
+            ) : error ? (
               <LoadError
                 message="Couldn’t load the latest Order Summary."
                 onRetry={refetch}
+                retrying={isFetching}
               />
-            ) : data ? (
-              <OrderSummaryPreview order={data} />
-            ) : (
+            ) : data && isFetching ? (
+              <Text role="status">Refreshing Order Summary…</Text>
+            ) : data && disabled ? (
+              <Text role="status">
+                Check the latest order details before printing.
+              </Text>
+            ) : null}
+            {data && !error && <OrderSummaryPreview order={data} />}
+            {online && !data && !error && (
               <View
                 accessible
                 accessibilityLabel="Loading Order Summary"

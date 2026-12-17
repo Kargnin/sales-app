@@ -4,7 +4,7 @@ import { Image, type ImageSource } from "expo-image";
 import { useIsFocused } from "expo-router";
 import { Button } from "../../components/ui/button";
 import { Text } from "../../components/ui/text";
-import { requestVisitPhoto } from "../../lib/http";
+import { ApiError, requestVisitPhoto } from "../../lib/http";
 import { useAuthStore, withSession } from "../../stores/authStore";
 
 type PhotoProps = {
@@ -43,17 +43,25 @@ function PhotoPreview({ id, online, onImageError }: PhotoProps) {
           setSource({ uri: objectUrl });
         }
       })
-      .catch(() => {
-        if (!signal.aborted) setState("failed");
+      .catch((error) => {
+        if (signal.aborted) return;
+        setState("failed");
+        if (error instanceof ApiError && [403, 404].includes(error.status))
+          onImageError();
       });
     return () => {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [id, visible]);
+  }, [id, visible, onImageError]);
 
   return (
     <>
+      {state === "loading" && (
+        <Text role="status" accessibilityLiveRegion="polite">
+          Loading photo…
+        </Text>
+      )}
       {visible && source && (
         <View className="w-full h-80 overflow-hidden rounded-10 bg-surface-recessed">
           <Image

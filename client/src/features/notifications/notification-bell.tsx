@@ -7,11 +7,12 @@ import { useOnline } from "../../hooks/useOnline";
 import { useNotificationCount } from "../../hooks/queries/useNotifications";
 
 export function InboxBell() {
-  const { data, error } = useNotificationCount();
+  const { data, error, isFetching } = useNotificationCount();
   const online = useOnline();
   return (
     <NotificationBell
-      count={data?.unreadCount}
+      count={isFetching ? undefined : data?.unreadCount}
+      loading={online && isFetching}
       unavailable={!online || !!error}
     />
   );
@@ -20,9 +21,11 @@ export function InboxBell() {
 export function NotificationBell({
   count,
   unavailable,
+  loading,
 }: {
   count?: number;
   unavailable: boolean;
+  loading: boolean;
 }) {
   const label = unavailable
     ? "Notifications, unread count unavailable"
@@ -35,6 +38,7 @@ export function NotificationBell({
       className="h-[48px] w-[48px] items-center justify-center rounded-full border border-stone-border bg-surface"
       activeOpacity={0.7}
       accessibilityRole="button"
+      accessibilityState={{ busy: loading }}
       accessibilityLabel={label}
     >
       <Ionicons

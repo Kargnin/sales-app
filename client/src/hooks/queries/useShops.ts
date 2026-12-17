@@ -12,6 +12,7 @@ import {
   shopSubmissionListSchema,
 } from "@sales-app/shared";
 import { apiClient, ApiError } from "../../lib/apiClient";
+import { useOnline } from "../useOnline";
 import { usePrivateKey } from "../usePrivateKey";
 import type { z } from "zod";
 import { useListQuery } from "./useListQuery";
@@ -20,13 +21,17 @@ export function useShops(
   params: z.input<typeof shopQuerySchema>,
   options?: { enabled: boolean; staleTime: number },
 ) {
+  const online = useOnline();
+  const [tenantId] = usePrivateKey("shops");
   return useListQuery(
     "shops",
     "/api/shops",
     shopQuerySchema,
-    shopListSchema,
+    shopListSchema.refine(({ shops }) =>
+      shops.every((shop) => shop.tenantId === tenantId),
+    ),
     params,
-    options,
+    { ...options, enabled: online && options?.enabled !== false },
   );
 }
 
@@ -38,7 +43,6 @@ export function useFieldShops(
   // The same page and search have different projections in the two views.
   const resource = submissions ? "shop-submissions" : "shops";
   const [tenantId, userId] = usePrivateKey(resource);
-  const client = useQueryClient();
   const schema = submissions
     ? shopSubmissionListSchema.refine(({ shops }) =>
         shops.every(
@@ -60,10 +64,6 @@ export function useFieldShops(
     { enabled, staleTime: 0 },
   );
   const denied = list.error instanceof ApiError && list.error.status === 403;
-  useEffect(() => {
-    if (denied)
-      client.removeQueries({ queryKey: [tenantId, userId, resource] });
-  }, [client, denied, tenantId, userId, resource]);
   return { list, denied };
 }
 
@@ -77,6 +77,7 @@ export function useShop(id: string) {
   const key = usePrivateKey("shops");
   const client = useQueryClient();
   const focused = useIsFocused();
+  const online = useOnline();
   const submit = useCommand(key);
   const endpoint = `/api/shops/${id}`;
   const schema = shopSchema.refine(
@@ -84,7 +85,7 @@ export function useShop(id: string) {
   );
   const detail = useQuery({
     queryKey: [...key, id],
-    enabled: focused && !!key[0] && !!key[1],
+    enabled: focused && online && !!key[0] && !!key[1],
     staleTime: 0,
     queryFn: ({ signal }) => apiClient(endpoint, schema, { signal }),
   });
@@ -133,5 +134,5 @@ export function useShop(id: string) {
     change.error instanceof ApiError &&
     change.error.status === 409 &&
     change.error.current !== undefined;
-  return { detail, change, denied, conflict, focused };
+  return { detail, change, denied, conflict, focused, online };
 }

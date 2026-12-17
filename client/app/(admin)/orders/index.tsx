@@ -49,6 +49,8 @@ function OrdersList() {
   };
   if (error instanceof ApiError && error.status === 403)
     return <AccessDenied />;
+  const showResults =
+    data && (data.orders.length > 0 || (online && !error && !isFetching));
 
   return (
     <View className="flex-1 bg-canvas">
@@ -72,8 +74,8 @@ function OrdersList() {
           }}
           data={data?.orders}
           keyExtractor={(order) => order.id}
-          refreshing={isRefetching}
-          onRefresh={refetch}
+          refreshing={online && isRefetching}
+          onRefresh={online ? refetch : undefined}
           ListHeaderComponent={
             <View className="gap-3 pb-3">
               <View className="flex-row flex-wrap items-center justify-between gap-2">
@@ -83,17 +85,20 @@ function OrdersList() {
                   className="flex-1 min-w-24"
                   accessibilityLiveRegion="polite"
                 >
-                  {data &&
+                  {showResults &&
                     `${data.pagination.totalCount} ${data.pagination.totalCount === 1 ? "order" : "orders"}`}
                 </Text>
                 <Button
                   variant="secondary"
                   accessibilityLabel="Refresh orders"
-                  disabled={!online || isFetching}
+                  loading={online && isFetching}
+                  disabled={!online}
                   onPress={() => void refetch()}
                   className="w-[48px] px-0 bg-transparent"
                 >
-                  <Ionicons name="refresh-outline" size={22} />
+                  {!(online && isFetching) && (
+                    <Ionicons name="refresh-outline" size={22} />
+                  )}
                 </Button>
                 <NewOrderButton />
               </View>
@@ -123,18 +128,21 @@ function OrdersList() {
               </View>
               {!online ? (
                 <Text role="alert">
-                  {data
+                  {data?.orders.length
                     ? "You’re offline. Showing saved orders."
-                    : "Reconnect to load orders."}
+                    : data
+                      ? "You’re offline. Reconnect to refresh orders."
+                      : "Reconnect to load orders."}
                 </Text>
               ) : error ? (
                 <LoadError
                   message={
-                    data
+                    data?.orders.length
                       ? "Couldn’t refresh. Showing saved orders."
                       : error.message
                   }
                   onRetry={refetch}
+                  retrying={isFetching}
                 />
               ) : null}
             </View>
@@ -149,7 +157,7 @@ function OrdersList() {
                 <View className="h-24 bg-stone-border rounded-10" />
                 <View className="h-24 bg-stone-border rounded-10" />
               </View>
-            ) : data ? (
+            ) : showResults ? (
               <Card className="gap-2">
                 <Text variant="heading-sm" color="charcoal">
                   {pages.cursor
@@ -182,11 +190,11 @@ function OrdersList() {
             />
           )}
           ListFooterComponent={
-            (data || error) && (
+            data || error || !online ? (
               <View className="pt-4">
                 <PageControls pagination={data?.pagination} pages={pages} />
               </View>
-            )
+            ) : null
           }
         />
       </View>

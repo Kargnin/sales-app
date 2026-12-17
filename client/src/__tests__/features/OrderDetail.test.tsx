@@ -482,6 +482,68 @@ it("preserves an unacknowledged reason and reuses the same command only on expli
   expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
 });
 
+it("rechecks a lost payment in the form before retrying the original submission", async () => {
+  const user = await openOrder();
+  await user.press(button("Record payment"));
+  await user.press(screen.getByRole("radio", { name: "UPI" }));
+  await replaceAmount(user, "100");
+  await user.type(screen.getByLabelText("Reference (optional)"), "R1");
+  post.mockRejectedValueOnce(new Error("Response lost"));
+  get.mockRejectedValueOnce(new Error("Offline"));
+  await user.press(button("Save payment"));
+
+  expect(
+    await screen.findByText(
+      /Couldn’t confirm the result.*without submitting again/,
+    ),
+  ).toBeVisible();
+  expect(
+    screen.queryByText(/Couldn’t refresh the order/),
+  ).not.toBeOnTheScreen();
+  expect(button("Save payment")).toBeDisabled();
+  expect(screen.getByRole("radio", { name: "Cash" })).toBeDisabled();
+  let resolve!: (response: Response) => void;
+  get.mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  await user.press(button("Refresh order"));
+  expect(button("Refresh order")).toBeBusy();
+  expect(button("Save payment")).toBeDisabled();
+  await act(() => resolve(response(current)));
+  await waitFor(() => expect(button("Save payment")).toBeEnabled());
+  expect(screen.getByLabelText("Amount (INR)")).toHaveDisplayValue("100");
+  expect(screen.getByLabelText("Reference (optional)")).toHaveDisplayValue(
+    "R1",
+  );
+  expect(post).toHaveBeenCalledTimes(1);
+
+  record(partial);
+  await user.press(button("Save payment"));
+  expect(await screen.findByText(/Payment recorded/)).toBeVisible();
+  await screen.findByRole("button", { name: "Request signature" });
+  expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
+});
+
+it("calls out an unconfirmed payment when a fresh balance arrives after a lost response", async () => {
+  const user = await openOrder();
+  await user.press(button("Record payment"));
+  await user.press(screen.getByRole("radio", { name: "UPI" }));
+  await replaceAmount(user, "100");
+  current = { ...current, ...partial };
+  post.mockRejectedValueOnce(new Error("Response lost"));
+  await user.press(button("Save payment"));
+  expect(
+    await screen.findByText(/Check the order history and balance/),
+  ).toBeVisible();
+  await screen.findByRole("button", { name: "Request signature" });
+  expect(screen.getByText("Collected · ₹100.00")).toBeVisible();
+  expect(screen.queryByText("Save payment")).not.toBeOnTheScreen();
+  expect(screen.queryByText(/Payment recorded/)).not.toBeOnTheScreen();
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
 it("dismisses stale decisions on conflict, hides stale permissions through refresh failure and lets the Admin retry", async () => {
   const user = await openOrder();
   await user.press(button("Start preparing"));
@@ -498,6 +560,25 @@ it("dismisses stale decisions on conflict, hides stale permissions through refre
   };
   await user.press(await screen.findByRole("button", { name: "Retry" }));
   expect(await screen.findByText("Mark ready for dispatch")).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it("stops loading and offers a read-only retry when a conflict refresh returns the old version", async () => {
+  const user = await openOrder();
+  await user.press(button("Start preparing"));
+  post.mockResolvedValueOnce(response({ error: "Order changed" }, 409));
+  await user.press(button("Confirm preparation"));
+  expect(
+    await screen.findByText(/Couldn’t load the latest order/),
+  ).toBeVisible();
+  expect(
+    screen.queryByLabelText("Loading order details"),
+  ).not.toBeOnTheScreen();
+  expect(screen.queryByText("Start preparing")).not.toBeOnTheScreen();
+  current = { ...current, version: 2 };
+  await user.press(button("Retry"));
+  expect(await screen.findByText("Start preparing")).toBeVisible();
+  await screen.findByRole("button", { name: "Request signature" });
   expect(post).toHaveBeenCalledTimes(1);
 });
 

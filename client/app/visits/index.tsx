@@ -48,6 +48,8 @@ export default function VisitHistory() {
     });
   if (error instanceof ApiError && error.status === 403)
     return <AccessDenied />;
+  const showResults =
+    data && (data.visits.length > 0 || (online && !error && !isFetching));
   const total = data?.pagination.totalCount;
   const refresh = () => (pages.cursor ? pages.reset() : void refetch());
   return (
@@ -55,7 +57,7 @@ export default function VisitHistory() {
       <PageHeader
         title="Visit history"
         refreshing={isFetching}
-        onRefresh={refresh}
+        onRefresh={online ? refresh : undefined}
       />
       <View className="flex-1 w-full max-w-4xl self-center">
         <ListToolbar
@@ -89,12 +91,12 @@ export default function VisitHistory() {
           }}
           data={data?.visits}
           keyExtractor={(item) => item.id}
-          refreshing={isRefetching}
-          onRefresh={refresh}
+          refreshing={online && isRefetching}
+          onRefresh={online ? refresh : undefined}
           ListHeaderComponent={
             <View className="gap-3">
               <HistoryShortcuts {...options} />
-              {total !== undefined && (
+              {showResults && total !== undefined && (
                 <Text
                   role="heading"
                   variant="heading-sm"
@@ -107,18 +109,21 @@ export default function VisitHistory() {
               )}
               {!online ? (
                 <Text role="alert">
-                  {data
+                  {data?.visits.length
                     ? "You’re offline. Showing saved visits."
-                    : "Reconnect to load visits."}
+                    : data
+                      ? "You’re offline. Reconnect to refresh visits."
+                      : "Reconnect to load visits."}
                 </Text>
               ) : error ? (
                 <LoadError
                   message={
-                    data
+                    data?.visits.length
                       ? "Couldn’t refresh. Showing saved visits."
                       : error.message
                   }
                   onRetry={refetch}
+                  retrying={isFetching}
                 />
               ) : null}
             </View>
@@ -144,7 +149,7 @@ export default function VisitHistory() {
                 <View className="bg-stone-border h-24 rounded-10" />
                 <View className="bg-stone-border h-24 rounded-10" />
               </View>
-            ) : data ? (
+            ) : showResults ? (
               <Card className="gap-2">
                 <Text variant="heading-sm" color="charcoal">
                   {pages.cursor
@@ -166,9 +171,9 @@ export default function VisitHistory() {
             ) : null
           }
           ListFooterComponent={
-            (data || error) && (
+            data || error || !online ? (
               <PageControls pages={pages} pagination={data?.pagination} />
-            )
+            ) : null
           }
         />
       </View>

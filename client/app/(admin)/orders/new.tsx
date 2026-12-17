@@ -270,14 +270,17 @@ function Products({
   if (denied || detail.error || !shop || !isAvailableShop(shop)) {
     return (
       <View className="gap-3 p-4">
-        {detail.isPending ? (
-          <Text role="status">Checking shop…</Text>
-        ) : denied || (shop && !isAvailableShop(shop)) ? (
+        {denied || (shop && !isAvailableShop(shop)) ? (
           <Text role="alert">This shop is unavailable for orders.</Text>
+        ) : !online ? (
+          <Text role="alert">Reconnect to verify this shop.</Text>
+        ) : detail.isPending ? (
+          <Text role="status">Checking shop…</Text>
         ) : (
           <LoadError
             message="Couldn’t verify this shop."
             onRetry={detail.refetch}
+            retrying={detail.isFetching}
           />
         )}
         {switchShop}
@@ -301,6 +304,9 @@ function Products({
               </View>
               {switchShop}
             </View>
+            {detail.isFetching && online && (
+              <Text role="status">Checking shop…</Text>
+            )}
             <Text variant="label-medium">How did you receive this order?</Text>
             <View className="flex-row gap-2">
               {(["phone", "in_person"] as const).map((method) => (

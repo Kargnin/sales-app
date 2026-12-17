@@ -1,9 +1,11 @@
 import { create } from "zustand";
+import { Platform } from "react-native";
 import { verifyInviteSchema } from "@sales-app/shared";
 
 // Keep links out of query keys, API paths and provider callback URLs. A web
 // redirect replaces this page, so hand off the token only within this tab.
 const storageKey = "sales.pendingInvitation";
+export const storageError = "Allow site storage in your browser and try again.";
 export const useInvitation = create<{ token: string | null }>(() => ({
   token: null,
 }));
@@ -19,15 +21,25 @@ export function discardInvitation() {
 }
 
 export function prepareRedirect() {
-  if (process.env.EXPO_OS !== "web") return;
+  if (Platform.OS !== "web") return true;
   const { token } = useInvitation.getState();
-  if (token) sessionStorage.setItem(storageKey, token);
-  else sessionStorage.removeItem(storageKey);
+  try {
+    if (token) sessionStorage.setItem(storageKey, token);
+    else sessionStorage.removeItem(storageKey);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function finishRedirect() {
-  if (process.env.EXPO_OS !== "web") return;
-  const token = sessionStorage.getItem(storageKey);
-  sessionStorage.removeItem(storageKey);
-  if (token) receiveInvitation(token);
+  if (Platform.OS !== "web") return true;
+  try {
+    const token = sessionStorage.getItem(storageKey);
+    sessionStorage.removeItem(storageKey);
+    if (token) receiveInvitation(token);
+    return true;
+  } catch {
+    return false;
+  }
 }
