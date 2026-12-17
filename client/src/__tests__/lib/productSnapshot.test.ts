@@ -41,6 +41,10 @@ it.each([
   ["numeric price", { ...product, sellingPrice: 25.5 }],
   ["different tenant", { ...product, tenantId: otherId }],
   ["different document ID", { ...product, id: otherId }],
+  [
+    "archived product",
+    { ...product, archivedAt: user.createdAt, archivedByUserId: user.id },
+  ],
   ["private catalog record", { ...product, nameKey: "soap" }],
   ["unexpected credential", { ...product, token: "private" }],
 ] as const)("rejects invalid snapshots with %s", (_, data) => {

@@ -9,6 +9,14 @@
       ]
     },
     {
+      "collectionGroup": "products",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "archivedAt", "order": "ASCENDING" },
+        { "fieldPath": "nameKey", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "shops",
       "queryScope": "COLLECTION",
       "fields": [

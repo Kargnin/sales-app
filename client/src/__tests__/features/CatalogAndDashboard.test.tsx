@@ -8,9 +8,10 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import {
   createProductCommandSchema,
+  productTransitionSchemas,
   updateProductCommandSchema,
   type Product,
   type OrderListItem,
@@ -30,6 +31,7 @@ import { useOrders } from "../../hooks/queries/useOrders";
 import { readProductSnapshot } from "../../lib/firebaseReads";
 
 jest.mock("expo-router", () => ({
+  router: { push: jest.fn(), setParams: jest.fn() },
   useIsFocused: () => true,
   Stack: { Screen: () => null },
   useNavigation: () => ({ addListener: () => jest.fn() }),
@@ -61,6 +63,13 @@ const product: Product = {
   archivedByUserId: null,
 };
 const cursor = "c".repeat(80);
+const archived: Product = {
+  ...product,
+  version: product.version + 1,
+  archivedAt: admin.createdAt,
+  archivedByUserId: admin.id,
+};
+const button = (name: string) => screen.getByRole("button", { name });
 const pagination = {
   nextCursor: null,
   currentPage: 1,
@@ -94,6 +103,7 @@ beforeEach(async () => {
   fetchMock.mockClear();
 });
 afterEach(() => {
+  jest.clearAllMocks();
   queryClient.clear();
   onlineManager.setOnline(true);
   jest.mocked(readProductSnapshot).mockReset();
@@ -101,6 +111,168 @@ afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
   globalThis.fetch = originalFetch;
+});
+
+it("resets the cursor for catalog sorting and includes archived records only on request", async () => {
+  const user = userEvent.setup();
+  respond({
+    products: [product],
+    pagination: {
+      ...pagination,
+      totalPages: 2,
+      totalCount: 11,
+      nextCursor: cursor,
+    },
+  });
+  respond({
+    products: [product],
+    pagination: {
+      ...pagination,
+      totalPages: 2,
+      totalCount: 11,
+      currentPage: 2,
+    },
+  });
+  respond({ products: [product], pagination });
+  respond({ products: [archived], pagination });
+  await render(<ProductCatalogScreen />, { wrapper: Wrapper });
+  await user.press(await screen.findByRole("button", { name: "Next" }));
+  expect(await screen.findByText("Page 2 of 2")).toBeOnTheScreen();
+  await user.press(button("Filter and sort options"));
+  expect(screen.queryByText("Filter by approval")).not.toBeOnTheScreen();
+  await user.press(button("Sort by Name (Z-A)"));
+  expect(fetchMock.mock.calls[2][0]).toContain(
+    "?page=1&limit=10&sort=name_desc",
+  );
+  await user.press(button("Include archived"));
+  await user.press(button("Apply filters"));
+  const row = await screen.findByRole("button", {
+    name: "Soap, ₹25.50, Archived",
+  });
+  expect(fetchMock.mock.calls[3][0]).toContain(
+    "?page=1&limit=10&sort=name_desc&includeArchived=true",
+  );
+  await user.press(row);
+  expect(readProductSnapshot).not.toHaveBeenCalled();
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: "/(admin)/products/[id]",
+    params: { id: product.id, archived: "true" },
+  });
+});
+
+it("retries an uncertain archive once with the same receipt and invalidates every catalog page", async () => {
+  const user = userEvent.setup();
+  const scope = [admin.tenantId, admin.id, "products"];
+  const keys = [
+    [...scope, { page: 1 }],
+    [...scope, { cursor, includeArchived: "true" }],
+  ];
+  keys.forEach((key) =>
+    queryClient.setQueryData(key, { products: [product], pagination }),
+  );
+  jest.mocked(useLocalSearchParams).mockReturnValue({ id: product.id });
+  jest
+    .mocked(readProductSnapshot)
+    .mockResolvedValueOnce({ id: product.id, data: () => product });
+  fetchMock.mockRejectedValueOnce(new Error("response lost"));
+  respond(archived);
+  await render(<ProductDetailScreen />, { wrapper: Wrapper });
+  await user.press(
+    await screen.findByRole("button", { name: "Archive product" }),
+  );
+  await user.press(button("Cancel"));
+  expect(fetchMock).not.toHaveBeenCalled();
+  await user.press(button("Archive product"));
+  await user.press(button("Confirm archive"));
+  expect(await screen.findByText(/Couldn’t confirm/)).toBeOnTheScreen();
+  expect(router.setParams).not.toHaveBeenCalled();
+  await user.press(button("Confirm archive"));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.calls[1][0]).toBe(
+    `https://api.test/api/products/${product.id}/archive`,
+  );
+  const first = productTransitionSchemas.archive.parse(
+    JSON.parse(fetchMock.mock.calls[0][1].body),
+  );
+  expect(first.expectedVersion).toBe(product.version);
+  expect(fetchMock.mock.calls[1][1].method).toBe("POST");
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual(first);
+  expect(router.setParams).toHaveBeenCalledWith({ archived: "true" });
+  expect(queryClient.getQueryData([...scope, product.id])).toBeNull();
+  expect(queryClient.getQueryData([...scope, product.id, "archived"])).toEqual(
+    archived,
+  );
+  keys.forEach((key) =>
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true),
+  );
+});
+
+it("reads the Admin archive over HTTP and keeps a name conflict archived through retry", async () => {
+  const user = userEvent.setup();
+  const id = archived.id;
+  const key = [admin.tenantId, admin.id, "products", id];
+  const restored = { ...product, version: archived.version + 1 };
+  jest.mocked(useLocalSearchParams).mockReturnValue({ id, archived: "true" });
+  respond(archived);
+  respond({ error: "An active product already uses this name" }, 409);
+  respond(restored);
+  await render(<ProductDetailScreen />, { wrapper: Wrapper });
+  await user.press(
+    await screen.findByRole("button", { name: "Restore product" }),
+  );
+  expect(fetchMock.mock.calls[0][0]).toBe(
+    `https://api.test/api/products/${id}`,
+  );
+  expect(
+    screen.queryByRole("button", { name: "Edit Product" }),
+  ).not.toBeOnTheScreen();
+  await user.press(button("Confirm restore"));
+  expect(
+    await screen.findByText("An active product already uses this name"),
+  ).toBeOnTheScreen();
+  expect(queryClient.getQueryData([...key, "archived"])).toEqual(archived);
+  expect(router.setParams).not.toHaveBeenCalled();
+  await user.press(button("Confirm restore"));
+  expect(fetchMock.mock.calls[2][0]).toBe(
+    `https://api.test/api/products/${id}/restore`,
+  );
+  expect(
+    productTransitionSchemas.restore.parse(
+      JSON.parse(fetchMock.mock.calls[2][1].body),
+    ),
+  ).toEqual({
+    expectedVersion: archived.version,
+    submissionId: expect.any(String),
+  });
+  expect(readProductSnapshot).not.toHaveBeenCalled();
+  expect(queryClient.getQueryData(key)).toEqual(restored);
+  expect(queryClient.getQueryData([...key, "archived"])).toBeUndefined();
+  expect(router.setParams).toHaveBeenCalledWith({ archived: undefined });
+});
+
+it("rejects a changed archive confirmation and asks the Admin to review the new price", async () => {
+  const user = userEvent.setup();
+  jest.mocked(useLocalSearchParams).mockReturnValue({ id: product.id });
+  jest
+    .mocked(readProductSnapshot)
+    .mockResolvedValueOnce({ id: product.id, data: () => product });
+  respond(
+    {
+      error: "Product has changed",
+      current: { ...product, sellingPrice: "29.00", version: 4 },
+    },
+    409,
+  );
+  await render(<ProductDetailScreen />, { wrapper: Wrapper });
+  await user.press(
+    await screen.findByRole("button", { name: "Archive product" }),
+  );
+  await user.press(button("Confirm archive"));
+  expect(await screen.findByText(/Check the latest details/)).toBeOnTheScreen();
+  expect(screen.getByText("₹29.00")).toBeOnTheScreen();
+  expect(
+    screen.queryByRole("button", { name: "Confirm archive" }),
+  ).not.toBeOnTheScreen();
 });
 
 it("coalesces rapid saves, starts a fresh command after acknowledgement and never queues writes", async () => {

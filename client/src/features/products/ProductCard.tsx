@@ -18,13 +18,22 @@ export function ProductCard({ product, onIntent, onPress }: ProductCardProps) {
       onPressIn={onIntent}
       onFocus={onIntent}
       onPress={onPress}
-      accessibilityLabel={`${product.name}, ${price}`}
+      accessibilityLabel={`${product.name}, ${price}${product.archivedAt ? ", Archived" : ""}`}
       accessibilityRole="button"
     >
       <Card className="grow justify-between gap-3 p-4">
         <Text variant="label-medium" color="charcoal" numberOfLines={3}>
           {product.name}
         </Text>
+        {product.archivedAt && (
+          <Text
+            variant="caption"
+            color="charcoal"
+            className="self-start rounded-pill bg-stone-border px-2 py-1"
+          >
+            Archived
+          </Text>
+        )}
         <Text variant="heading-sm" color="midnight">
           {price}
         </Text>

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   productSchema,
+  productTransitionSchemas,
   referenceLocationSchema,
   shopHistoryEntrySchema,
   shopReferenceLocationRevisionSchema,
   shopTransitionSchemas,
+  updateProductCommandSchema,
   updateShopCommandSchema,
   visitEvidenceCaptureSchema,
   visitEvidenceSchema,
@@ -23,6 +25,38 @@ const device = {
 };
 
 describe('Catalog wire contracts', () => {
+  it('accepts only a submission and reviewed version on Product archive and restore', () => {
+    const body = { submissionId: id, expectedVersion: 2 };
+    for (const [action, schema] of Object.entries(productTransitionSchemas)) {
+      expect(schema.parse(body)).toEqual(body);
+      for (const fields of [
+        { submissionId: undefined },
+        { expectedVersion: 0 },
+        { expectedVersion: undefined },
+        { action },
+        { archivedAt: capturedAt },
+        { archivedByUserId: id },
+        { tenantId: id },
+        { name: 'New name' },
+        { sellingPrice: '12' },
+      ])
+        expect(schema.safeParse({ ...body, ...fields }).success).toBe(false);
+    }
+    for (const fields of [
+      { archivedAt: capturedAt },
+      { archivedByUserId: id },
+      { taxRate: '18' },
+      { stockQuantity: 1 },
+    ])
+      expect(
+        updateProductCommandSchema.safeParse({
+          ...body,
+          name: 'Soap',
+          ...fields,
+        }).success,
+      ).toBe(false);
+  });
+
   it('requires the submission and current version on every named Shop transition', () => {
     const input = { submissionId: id, expectedVersion: 1 };
     for (const [action, schema] of Object.entries(shopTransitionSchemas)) {
@@ -151,6 +185,12 @@ describe('Catalog wire contracts', () => {
     ).toBe(false);
     expect(
       productSchema.safeParse({ ...product, nameKey: 'soap' }).success,
+    ).toBe(false);
+    expect(
+      productSchema.safeParse({ ...product, archivedAt: capturedAt }).success,
+    ).toBe(false);
+    expect(
+      productSchema.safeParse({ ...product, archivedByUserId: id }).success,
     ).toBe(false);
   });
 

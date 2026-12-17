@@ -15,6 +15,7 @@ export function decodeProductSnapshot(snapshot: ProductSnapshot): Product {
   if (
     !result.success ||
     result.data.id !== snapshot.id ||
+    result.data.archivedAt !== null ||
     result.data.tenantId !== user.tenantId
   ) {
     throw new Error("Invalid product snapshot.");

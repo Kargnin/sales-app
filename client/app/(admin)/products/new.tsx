@@ -7,16 +7,22 @@ import { ProductForm } from "../../../src/features/products/ProductForm";
 export default function NewProductScreen() {
   const router = useRouter();
   const [created, setCreated] = useState<Product | null>(null);
+  const close = () => router.dismissTo("/(admin)/products");
 
   if (created) {
     return (
       <ProductAddedSuccess
-        productName={created.name}
-        productId={created.id}
-        onAnimationComplete={() => {
-          router.dismissTo("/(admin)/products");
-          router.push(`/(admin)/products/${created.id}`);
-        }}
+        product={created}
+        onView={() =>
+          router.replace({
+            pathname: "/(admin)/products/[id]",
+            params: {
+              id: created.id,
+              ...(created.archivedAt && { archived: "true" }),
+            },
+          })
+        }
+        onClose={close}
       />
     );
   }
@@ -24,10 +30,7 @@ export default function NewProductScreen() {
   return (
     <>
       <Stack.Screen options={{ headerShown: true, title: "Add New Product" }} />
-      <ProductForm
-        onSaved={setCreated}
-        onCancel={() => router.dismissTo("/(admin)/products")}
-      />
+      <ProductForm onSaved={setCreated} onCancel={close} />
     </>
   );
 }

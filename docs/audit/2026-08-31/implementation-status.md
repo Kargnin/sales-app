@@ -2,16 +2,24 @@
 
 ## Current status — 17 December 2026
 
-**ADM-03 passed CI. ADM-04 passed independent local checks and awaits CI.** Start ADM-05 after local acceptance and push of [ADM-04](./admin-first-backlog.md#adm-04--finish-shop-create-edit-detail-list-native-map-and-archive-ux). CI must pass before merge.
+**ADM-04 passed CI. ADM-05 passed independent local checks and awaits CI.** Start ADM-06 after local acceptance and push of [ADM-05](./admin-first-backlog.md#adm-05--complete-product-catalog-setup). CI must pass before merge.
+
+### ADM-05 — Product catalog
+
+- **Workflow.** Admins create and edit a Product using its name and exact INR selling price. Search, name sort and the archive filter apply across pages. Archive releases the active name and removes the Firebase projection. Admins can read archived details through the API. Restore requires a unique active name and republishes the Product without changing submitted Orders. See the [catalog demo](../../../server/README.md#product-catalog).
+- **Independent checks.** All 648 tests across 63 suites passed, including 178 Client tests. Workspace typecheck, server build, emulator and storage checks, compiled startup and shutdown, Android and web exports passed. Synthetic provider sessions exercised archive, duplicate-name rejection, rename and restore, stale edits, and interrupted reads. Android testing included 130% text. Web checks covered narrow and desktop layouts, keyboard navigation and edits from ₹125.50 to ₹0.01.
+- **Local sign-in.** The explicit [Google-only USB profile](../../../client/README.md#google-only-usb-test) uses the local API and demo emulators. Verification checked the redirect configuration without completing a real Google sign-in. Normal development and production still require both Google and Apple.
+- **Before release.** All 55 hosted composite definitions matched the [manifest](../../../firestore.indexes.json). The previous 54 were ready and the new descending Product name index was building at the last check. Confirm index readiness and hosted queries. Live providers and physical Android checks remain open.
 
 ### ADM-04 — Shop administration and location evidence
 
+- Client, Server and Shared passed [CI at `e609fb1`](https://github.com/Kargnin/sales-app/actions/runs/49957938232).
 - **Admin workflow.** The virtualized list uses server search, approval filters, optional archived results and name sorting across pages. Edit details, clear the address or explicitly replace the location. Archive and restore preserve approval and history. Web accepts manual coordinates and opens Maps externally. The native map shows the current page and lets the Admin select and move a manual pin.
 - **Location confirmation.** The [server](../../../server/README.md#shop-location-confirmation) checks the reviewed version and immutable revision. A precise High or Highest current reading with an explicit non-mocked signal and positive reported accuracy up to 30 metres can become trusted. Replacing it always creates a pending, untrusted revision. The earlier Visit keeps its original revision.
 - **Independent checks.** All 620 tests across 61 suites passed without skips, including 352 Server, 96 Shared and 172 Client tests. A clean install passed workspace typecheck, server build, compiled startup and shutdown, Docker storage, and Android and web exports. A nonfatal VirtualizedList test warning remains. Isolated API checks confirmed trust at 30 m and an untrusted result at 30.001 m, stale and cross-Tenant rejection, unchanged Visit history, address clearing, archive, restore and both sort directions.
 - **Android emulator.** A debug-signed build rendered Google Maps tiles with three synthetic Shops. The walkthrough covered switching views, GPS denial and retry, normalized phone numbers, address clearing, editing a pin, location confirmation, archive and restore. A qualifying synthetic 12 m reading became trusted only after confirmation. Replacing it with a pin left revision 2 untrusted. A failed refresh kept the cached cards visible.
 - **ADM-13 follow-up.** The Android numeric keyboard can obscure **Continue** until dismissed. After a failed refresh, Retry recovered the saved list. The pending count needed another pull.
-- **Release checks.** All 54 hosted composite definitions matched the [manifest](../../../firestore.indexes.json). The previous 49 were ready and five new descending Shop sort indexes were building at the last check. Verify readiness and hosted queries before release. Test GPS accuracy, permissions, mock reporting and map authorization on physical hardware with release signing.
+- **Release checks.** The five descending Shop sort indexes were ready by ADM-05. Verify hosted queries before release. Test GPS accuracy, permissions, mock reporting and map authorization on physical hardware with release signing.
 
 ### ADM-03 — Shop approval queue and review
 

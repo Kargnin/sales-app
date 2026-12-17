@@ -12,8 +12,9 @@ import {
   updateProductSchema,
   type CreateProductInput,
   type Product,
+  type ProductTransitionAction,
 } from "@sales-app/shared";
-import { ApiError } from "../../lib/apiClient";
+import { apiClient, ApiError } from "../../lib/apiClient";
 import { useCommand } from "../useCommand";
 import { readProductSnapshot } from "../../lib/firebaseReads";
 import { decodeProductSnapshot } from "../../lib/productSnapshot";
@@ -34,23 +35,52 @@ function currentReader(key: ProductKey) {
     return user;
 }
 
-function productQuery(key: ProductKey, id: string) {
+function scopedProduct(key: ProductKey, id?: string) {
+  return productSchema.refine(
+    (product) => product.tenantId === key[0] && (!id || product.id === id),
+  );
+}
+
+function isDenied(error: unknown) {
+  return error instanceof ApiError && [403, 404].includes(error.status);
+}
+
+function detailKey(key: ProductKey, id: string, archived: boolean) {
+  return archived ? [...key, id, "archived"] : [...key, id];
+}
+
+function productQuery(key: ProductKey, id: string, archived = false) {
   return {
-    queryKey: [...key, id],
-    queryFn: async () => {
+    queryKey: detailKey(key, id, archived),
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
       if (!entityIdSchema.safeParse(id).success)
         throw new Error("Invalid product link.");
       const user = currentReader(key);
       if (!user) throw new Error("Please sign in.");
+      // Archived records have no published Firebase projection. The Admin
+      // endpoint is selected explicitly and never retries a denied SDK read.
+      if (archived) {
+        if (!hasPermission(user.role, "products:read-archived")) return null;
+        try {
+          return await apiClient(
+            `/api/products/${id}`,
+            scopedProduct(key, id),
+            { signal },
+          );
+        } catch (error) {
+          if (isDenied(error)) return null;
+          throw error;
+        }
+      }
       const snapshot = await withSession(() => readProductSnapshot(user, id));
       return snapshot === null ? null : decodeProductSnapshot(snapshot);
     },
   };
 }
 
-export function useProduct(id: string) {
+export function useProduct(id: string, archived = false) {
   const key = usePrivateKey("products");
-  return useQuery({ ...productQuery(key, id), enabled: !!key[1] });
+  return useQuery({ ...productQuery(key, id, archived), enabled: !!key[1] });
 }
 
 export function usePrefetchProduct() {
@@ -71,33 +101,73 @@ export function usePrefetchProduct() {
   };
 }
 
-export function useSaveProduct(original?: Product) {
+function useProductCommand(id?: string) {
   const key = usePrivateKey("products");
   const client = useQueryClient();
   const submit = useCommand(key);
+  const schema = scopedProduct(key, id);
+  function onSettled(saved: Product | undefined, error: Error | null) {
+    if (!currentReader(key)) return;
+    const conflict = error instanceof ApiError && error.status === 409;
+    if (!saved && !conflict && !isDenied(error)) return;
 
+    const current =
+      saved ?? (conflict && id && schema.safeParse(error.current).data);
+    if (current) {
+      // Keep the acknowledged version through a failed refresh, and never
+      // store an archived record under the active SDK key.
+      const active = detailKey(key, current.id, false);
+      void client.cancelQueries({ queryKey: active });
+      client.setQueryData(active, current.archivedAt ? null : current);
+      const archived = detailKey(key, current.id, true);
+      if (current.archivedAt) client.setQueryData(archived, current);
+      else client.removeQueries({ queryKey: archived });
+    } else if (id && isDenied(error)) {
+      client.setQueriesData({ queryKey: [...key, id] }, () => null);
+    }
+    // Every page, sort order, search and archive filter may have changed.
+    void client.invalidateQueries({
+      queryKey: key,
+      predicate: (query) => typeof query.queryKey[3] === "object",
+    });
+  }
+  return { submit, schema, onSettled };
+}
+
+export function useSaveProduct(original?: Product) {
+  const { submit, schema, onSettled } = useProductCommand(original?.id);
   return useMutation({
     mutationFn: (values: CreateProductInput) =>
       original
-        ? submit(`/api/products/${original.id}`, productSchema, {
+        ? submit(`/api/products/${original.id}`, schema, {
             method: "PATCH",
             body: updateProductSchema.parse({
               ...values,
               expectedVersion: original.version,
             }),
           })
-        : submit("/api/products", productSchema, {
+        : submit("/api/products", schema, {
             method: "POST",
             body: values,
           }),
-    onSuccess: (product) => {
-      client.setQueryData([...key, product.id], product);
-      void client.invalidateQueries({ queryKey: key });
-    },
-    onError: (error) => {
-      if (error instanceof ApiError && error.status === 409 && original) {
-        void client.invalidateQueries({ queryKey: key });
-      }
-    },
+    onSettled,
+  });
+}
+
+export function useProductTransition(id: string) {
+  const { submit, schema, onSettled } = useProductCommand(id);
+  return useMutation({
+    mutationFn: ({
+      action,
+      expectedVersion,
+    }: {
+      action: ProductTransitionAction;
+      expectedVersion: number;
+    }) =>
+      submit(`/api/products/${id}/${action}`, schema, {
+        method: "POST",
+        body: { expectedVersion },
+      }),
+    onSettled,
   });
 }

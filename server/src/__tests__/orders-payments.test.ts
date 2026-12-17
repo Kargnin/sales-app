@@ -13,7 +13,7 @@ import {
   type Actor,
 } from './helpers/fixtures.js';
 import { app } from './helpers/http.js';
-import { products, shops, tenantRef } from '../db/schema.js';
+import { shops, tenantRef } from '../db/schema.js';
 import {
   correctPayment,
   orders,
@@ -195,10 +195,11 @@ describe('Order persistence, Retailer access and payments', () => {
     });
     it('cannot use an archived Product', async () => {
       const other = await createProduct(admin, 'Archived');
-      await products(admin.tenantId).doc(other.id).update({
-        archivedAt: new Date().toISOString(),
-        archivedByUserId: admin.id,
-      });
+      await request(app)
+        .post('/api/products/' + other.id + '/archive')
+        .set('Cookie', admin.cookie)
+        .send({ submissionId: randomUUID(), expectedVersion: other.version })
+        .expect(200);
       await submit(orderBody(shopId, other.id)).expect(400);
     });
     it.each([0, -1, 1.5])('rejects invalid quantity %s', async (qty) => {
@@ -303,9 +304,20 @@ describe('Order persistence, Retailer access and payments', () => {
           sellingPrice: '35.00',
         })
         .expect(200);
-      await products(admin.tenantId).doc(product.id).update({
-        archivedAt: new Date().toISOString(),
-        archivedByUserId: admin.id,
+      for (const [action, expectedVersion] of [
+        ['archive', 2],
+        ['restore', 3],
+      ])
+        await request(app)
+          .post('/api/products/' + product.id + '/' + action)
+          .set('Cookie', admin.cookie)
+          .send({ submissionId: randomUUID(), expectedVersion })
+          .expect(200);
+      const next = await createOrder(salesman, shopId, product.id, 3);
+      expect(next.items[0]).toMatchObject({
+        productNameSnapshot: 'New Name',
+        unitSellingPrice: '35.00',
+        subtotal: '105.00',
       });
       const { body } = await publicOrder(publicTokenFrom(order)).expect(200);
       expect(body.items).toEqual([

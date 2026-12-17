@@ -148,16 +148,17 @@ The full Visit rules remain those in DEC-005, DEC-006, and DEC-011; this contrac
 
 ## API boundaries
 
-All commands are online-only, authenticated and Tenant-scoped. Reject client-supplied server fields. The client adds a UUID `submissionId` to the JSON body of Product and Shop create and edit commands and Shop approval, rejection, resubmission, location confirmation, archive and restore commands. This is request metadata, separate from the user-writable fields. Retry an unchanged attempt with the same ID. Reusing a committed ID with a different actor, command, resource or validated payload within that Tenant returns HTTP 409.
+All commands are online-only, authenticated and Tenant-scoped. Reject client-supplied server fields. The client adds a UUID `submissionId` to the JSON body of every Product and Shop command. This is request metadata, separate from the user-writable fields. Retry an unchanged attempt with the same ID. Reusing a committed ID with a different actor, command, resource or validated payload within that Tenant returns HTTP 409.
 
 ### Product
 
 - `POST /api/products` — Admin. The body contains `submissionId`, `name` and `sellingPrice`.
 - `PATCH /api/products/:id` — Admin. Submit `submissionId`, `expectedVersion` and one or both user fields.
-- `POST /api/products/:id/archive` and `/restore` — Admin named lifecycle commands.
-- `GET /api/products` and `/:id` — same-Tenant Admin and Salesman; Salesmen receive active Products, while Admin may explicitly include archived Products and lifecycle metadata.
+- `POST /api/products/:id/archive` and `/restore` — Admin. Submit only `submissionId` and `expectedVersion`. Each successful transition increments the version and appends an immutable lifecycle event. A name conflict on restore returns HTTP 409 and leaves the Product archived.
+- `GET /api/products` — same-Tenant Admin and Salesman. Search by name prefix and sort by `name_asc` (default) or `name_desc` across the [bounded list](../../../server/README.md#bounded-list-reads). Only Admin can include archived entries with `includeArchived=true`.
+- `GET /api/products/:id` — same-Tenant Admin and Salesman for active Products. Archived detail is available only to the Admin through this API. [Firebase reads](../../../server/README.md#firebase-product-read-contract) expose only active Products.
 
-An archived Product cannot be edited or selected for a new Order until restored.
+An archived Product cannot be edited or selected for a new Order until restored. See the [executable contracts](../../../packages/shared/src/schemas/product.schemas.ts) and [catalog demo](../../../server/README.md#product-catalog).
 
 ### Shop
 

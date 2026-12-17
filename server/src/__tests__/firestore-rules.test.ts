@@ -121,6 +121,34 @@ describe('Firestore Security Rules', () => {
     ).toBe(403);
   });
 
+  it('removes the SDK projection for both roles during archive and republishes only the restored version', async () => {
+    const salesman = await grant(await registerSalesman(admin));
+    const transition = (action: string, expectedVersion: number) =>
+      request(app)
+        .post('/api/products/' + product.id + '/' + action)
+        .set('Cookie', admin.cookie)
+        .send({ submissionId: randomUUID(), expectedVersion })
+        .expect(200);
+    await transition('archive', 1);
+    expect((await db.doc(path).get()).exists).toBe(false);
+    for (const headers of [access.headers, salesman.headers]) {
+      expect((await read(headers)).status).toBe(403);
+      expect(
+        (await fetch(`${docs}/${tenant}/products/${product.id}`, { headers }))
+          .status,
+      ).toBe(403);
+    }
+    const { body } = await transition('restore', 2);
+    expect((await db.doc(path).get()).data()).toEqual(
+      productSchema.parse(body),
+    );
+    for (const headers of [access.headers, salesman.headers]) {
+      const result = await read(headers);
+      expect(result.status).toBe(200);
+      expect((await result.json()).fields.version.integerValue).toBe('3');
+    }
+  });
+
   it('denies unsigned requests and Firebase identities without a read grant', async () => {
     expect((await fetch(`${docs}/${path}`)).status).toBe(403);
     expect((await fetch(`${docs}/${tenant}/activeProducts`)).status).toBe(403);

@@ -15,9 +15,9 @@ interface FilterToolbarProps<K extends string, S extends string> {
   search: string;
   onSearchChange: (value: string) => void;
   searchMaxLength: number;
-  filterOptions: FilterOption<K>[];
+  filterOptions?: FilterOption<K>[];
   activeFilter?: K;
-  onFilterChange: (value?: K) => void;
+  onFilterChange?: (value?: K) => void;
   sortOptions: FilterOption<S>[];
   sort: S;
   onSortChange: (value: S) => void;
@@ -65,7 +65,7 @@ export function FilterToolbar<K extends string, S extends string>({
           <Button
             onPress={() => onSearchChange("")}
             variant="secondary"
-            className="w-12 px-0 bg-surface"
+            className="w-[48px] px-0 bg-surface"
             accessibilityLabel="Clear search"
           >
             <Ionicons name="close-circle" size={18} />
@@ -76,7 +76,7 @@ export function FilterToolbar<K extends string, S extends string>({
             Keyboard.dismiss();
             setOpen(true);
           }}
-          className="w-12 px-0 bg-surface"
+          className="w-[48px] px-0 bg-surface"
           accessibilityLabel="Filter and sort options"
           accessibilityState={{ expanded: open, selected: active }}
         >
@@ -102,27 +102,31 @@ export function FilterToolbar<K extends string, S extends string>({
           }}
         >
           <View className="gap-3 bg-canvas rounded-10 w-full max-w-md self-center p-5">
-            <Text role="heading" variant="heading-sm">
-              Filter by approval
-            </Text>
-            <View className="flex-row flex-wrap gap-2">
-              {[{ key: undefined, label: "All" }, ...filterOptions].map(
-                ({ key, label }) => (
-                  <Button
-                    key={key ?? "all"}
-                    variant={activeFilter === key ? "primary" : "secondary"}
-                    accessibilityLabel={`Filter ${label}`}
-                    accessibilityState={{ selected: activeFilter === key }}
-                    onPress={() =>
-                      onFilterChange(activeFilter === key ? undefined : key)
-                    }
-                    className="px-4"
-                  >
-                    {label}
-                  </Button>
-                ),
-              )}
-            </View>
+            {filterOptions && onFilterChange && (
+              <>
+                <Text role="heading" variant="heading-sm">
+                  Filter by approval
+                </Text>
+                <View className="flex-row flex-wrap gap-2">
+                  {[{ key: undefined, label: "All" }, ...filterOptions].map(
+                    ({ key, label }) => (
+                      <Button
+                        key={key ?? "all"}
+                        variant={activeFilter === key ? "primary" : "secondary"}
+                        accessibilityLabel={`Filter ${label}`}
+                        accessibilityState={{ selected: activeFilter === key }}
+                        onPress={() =>
+                          onFilterChange(activeFilter === key ? undefined : key)
+                        }
+                        className="px-4"
+                      >
+                        {label}
+                      </Button>
+                    ),
+                  )}
+                </View>
+              </>
+            )}
             <Button
               variant={includeArchived ? "primary" : "secondary"}
               accessibilityState={{ selected: includeArchived }}

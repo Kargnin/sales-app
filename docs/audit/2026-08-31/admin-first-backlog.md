@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-03 passed CI. ADM-04 covers Shop administration and location evidence. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-04 passed CI. ADM-05 covers Product catalog setup. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -343,7 +343,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-03`, `FND-07`, `ADM-01`
 
-**Status:** Independent local review, 620 tests and the Android emulator walkthrough passed. CI pending.
+**Status:** Independent local review, 620 tests, the Android emulator walkthrough and [CI at `e609fb1`](https://github.com/Kargnin/sales-app/actions/runs/49957938232) passed.
 
 - [x] Implement the accepted [minimal v1 Shop contract](./minimal-v1-data-contracts.md#shop-v1): name, normalized primary phone, nullable one-line address, and mandatory complete reference-location proposal; remove or hide every unaccepted prototype field.
 - [x] Persist the optional one-line address without flattening or inventing city/state/PIN fields; keep it distinct from location evidence.
@@ -358,7 +358,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] On web, remove or hide the Map view toggle, full-map/expand-map picker actions, and coordinate-only map placeholder. Keep non-map Shop list/search/detail, address, coordinates, reference-location source/trust/evidence, and an external Open in Maps action.
 - [x] Let web create/edit satisfy the mandatory reference-location proposal without an embedded map, using a supported current-device capture that meets the accepted evidence contract, geocoded text, or explicit manual coordinate entry. Never depend on a draggable pin or treat manual/geocoded coordinates as trusted.
 - [x] Add client workflow tests for create/edit/archive, location-source/trust/revision behavior, denied-location failures, native map behavior, and the web non-map path. Assert that web exposes neither misleading map controls nor a fake map surface.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared [CI at `e609fb1`](https://github.com/Kargnin/sales-app/actions/runs/49957938232).
 
 **Demo.** In Shops, choose **Register Shop**, supply a name and phone with country code, then enter coordinates. On Android also try **Use current location** or **Pick on map**. Save and open the Shop. Use **Confirm location** to confirm the displayed revision. A manual pin stays untrusted. Edit the address and replace the location. Check that the new revision awaits its own confirmation. Archive the Shop, find it with **Include archived**, then restore it. See the [server checks](../../../server/README.md#shop-location-confirmation) and [verification record](./implementation-status.md#adm-04--shop-administration-and-location-evidence).
 
@@ -370,12 +370,17 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-01`, `FND-03`, `FND-07`
 
-- [ ] Implement the accepted [minimal v1 Product contract](./minimal-v1-data-contracts.md#product-v1): one sellable offering/pack with a unique active name and decimal-safe INR selling price, plus server-owned version/provenance/archive fields.
-- [ ] Remove legacy `stockQuantity` from the clean baseline and remove/hide derived availability badges/sorting, editable stock controls, and “Check Availability” actions across shared schemas/types, server Product projections, client forms/cards/selectors, fixtures, and tests; never treat prototype values as inventory truth.
-- [ ] Persist and return every accepted current-scope field; remove or hide prototype fields that have no accepted meaning.
-- [ ] Remove or hide Product image, SKU, category, unit, description, tax, physical attributes, and other fields excluded by the accepted contract; tax may return only if the complete [`FUT-10`](../../future-enhancements.md#fut-10--statutory-invoicing-and-tax-model-discovery) model is promoted.
-- [ ] Complete detail actions, validation messages, empty/error states, and named archive/restore behavior; remove the normal Product hard-delete path.
-- [ ] Add bounded catalog search/filter/sort and client/server integration tests.
+**Status:** Independent checks passed locally, including 648 tests across 63 suites and Android emulator and web walkthroughs. CI pending.
+
+- [x] Implement the accepted [minimal v1 Product contract](./minimal-v1-data-contracts.md#product-v1): one sellable offering/pack with a unique active name and decimal-safe INR selling price, plus server-owned version/provenance/archive fields.
+- [x] Remove legacy `stockQuantity` from the clean baseline and remove/hide derived availability badges/sorting, editable stock controls, and “Check Availability” actions across shared schemas/types, server Product projections, client forms/cards/selectors, fixtures, and tests; never treat prototype values as inventory truth.
+- [x] Persist and return every accepted current-scope field; remove or hide prototype fields that have no accepted meaning.
+- [x] Remove or hide Product image, SKU, category, unit, description, tax, physical attributes, and other fields excluded by the accepted contract; tax may return only if the complete [`FUT-10`](../../future-enhancements.md#fut-10--statutory-invoicing-and-tax-model-discovery) model is promoted.
+- [x] Complete detail actions, validation messages, empty/error states, and named archive/restore behavior; remove the normal Product hard-delete path.
+- [x] Add bounded catalog search/filter/sort and client/server integration tests.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** In Catalog, choose **Add Product**. Save a unique name and `125.5`, verify ₹125.50, then edit the price and archive it. Choose **Include archived** to find the original. Create another Product with the same name. Restoring the original must report a conflict until the active Product is renamed. Restore and confirm the edited price. The [server walkthrough](../../../server/README.md#product-catalog) verifies that submitted Orders keep their original price.
 
 **Acceptance:** create/edit/detail/list/archive round-trip the accepted Product contract with decimal-safe prices; historical Order Item snapshots remain unchanged after Product edits; no deferred field or stock-availability claim appears in current interfaces; Product behavior is covered by workflow tests.
 
@@ -874,4 +879,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-05` after local acceptance and push of `ADM-04`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-06` after local acceptance and push of `ADM-05`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
