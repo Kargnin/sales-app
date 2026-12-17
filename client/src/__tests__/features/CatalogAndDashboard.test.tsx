@@ -449,10 +449,15 @@ it("removes cached Product details and actions after a confirmed denial", async 
   expect(queryClient.getQueryData(key)).toBeNull();
 });
 
-it("can go back to the warm page if a continuation fails", async () => {
+it("keeps a full page of saved products through a failed Next, Back and pull to refresh", async () => {
   const user = userEvent.setup();
+  const products = Array.from({ length: 10 }, (_, index) => ({
+    ...product,
+    id: `${product.id.slice(0, -1)}${index}`,
+    name: `Soap ${index}`,
+  }));
   respond({
-    products: [product],
+    products,
     pagination: {
       ...pagination,
       totalPages: 2,
@@ -460,15 +465,26 @@ it("can go back to the warm page if a continuation fails", async () => {
       nextCursor: cursor,
     },
   });
-  fetchMock.mockRejectedValueOnce(new TypeError("Offline"));
+  fetchMock.mockRejectedValue(new TypeError("Offline"));
   await render(<ProductCatalogScreen />, { wrapper: Wrapper });
   await user.press(await screen.findByRole("button", { name: "Next" }));
   await user.press(
     await screen.findByRole("button", { name: "Back to results" }),
   );
-  expect(await screen.findByText("Soap")).toBeOnTheScreen();
+  const first = await screen.findByRole("button", { name: "Soap 0, ₹25.50" });
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
   expect(fetchMock).toHaveBeenCalledTimes(2);
+  await fireEvent(first, "refresh");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Showing saved products/,
+  );
+  for (const item of products) {
+    expect(
+      screen.getByRole("button", { name: `${item.name}, ₹25.50` }),
+    ).toBeVisible();
+  }
+  expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
 });
 
 it("retains edits through a temporary outage but closes the form when access is denied", async () => {

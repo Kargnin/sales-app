@@ -12,6 +12,7 @@
 - **Independent verification.** Engineering review and clean local QA passed. All 525 tests ran across 50 suites with no skips, including 294 Server, 85 Shared and 146 Client tests. Typecheck, build, compiled checks, storage checks and exports passed.
 - **Compiled API.** After discarding the first responses for Product, Order and Payment creation, QA signed in again and retried each command with its original submission ID. Each produced one business effect. A cursor walk returned all 527 Products across 106 pages with no duplicates or omissions. This API test retained the IDs explicitly. The app does not persist attempts across sign-in.
 - **Android emulator.** The Pixel 7 API 34 test discarded the successful Product creation response. The form retained the name and ₹99.50 price. No automatic retry occurred. Explicit retry reused the submission ID and opened the original Product. Firestore held one Product, one active projection and one receipt.
+- **Catalog refresh.** A failed refresh collapsed cached Product cards under the error message. The corrected cards size to their contents. On Android, all ten first-page cards and four second-page cards stayed readable after a failed refresh. Retry restored the list, and Next and Previous remained reachable.
 - **Pending.** Verify Client, Server and Shared CI before FND-08. Physical Android acceptance remains at SAL-09.
 
 ### FND-06 — Private Visit photos

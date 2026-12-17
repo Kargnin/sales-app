@@ -14,14 +14,14 @@ export function ProductCard({ product, onIntent, onPress }: ProductCardProps) {
   const price = formatCurrency(product.sellingPrice);
   return (
     <Pressable
-      className="flex-1 p-1.5 active:opacity-70"
+      className="grow p-1.5 active:opacity-70"
       onPressIn={onIntent}
       onFocus={onIntent}
       onPress={onPress}
       accessibilityLabel={`${product.name}, ${price}`}
       accessibilityRole="button"
     >
-      <Card className="flex-1 justify-between gap-3 p-4">
+      <Card className="grow justify-between gap-3 p-4">
         <Text variant="label-medium" color="charcoal" numberOfLines={3}>
           {product.name}
         </Text>
