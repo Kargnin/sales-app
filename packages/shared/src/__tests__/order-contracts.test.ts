@@ -278,10 +278,13 @@ describe('Order wire boundaries', () => {
       orderSigningLinkSchema.safeParse({ orderId, signingUrl }).success,
     ).toBe(true);
     for (const status of [
+      'disabled',
       'not_requested',
+      'draft',
       'pending',
       'signed',
       'declined',
+      'cancelled',
       'expired',
       'failed',
     ]) {

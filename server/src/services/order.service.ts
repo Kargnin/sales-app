@@ -348,10 +348,18 @@ export function orderDetail(actor: AuthPayload, orderId: string) {
         ),
       };
       if (hasPermission(actor.role, 'payments:read-corrections')) {
+        const members = new Set([order.createdByUserId]);
+        for (const payment of payments) members.add(payment.recordedByUserId);
+        for (const refund of detail.refunds)
+          members.add(refund.recordedByUserId);
         const [names, visit] = await Promise.all([
-          memberNames(tx, actor.tenantId, new Set([order.createdByUserId])),
+          memberNames(tx, actor.tenantId, members),
           visitForReview(tx, order),
         ]);
+        const withRecorder = (entry: { recordedByUserId: string }) => ({
+          ...entry,
+          recordedByName: names.get(entry.recordedByUserId),
+        });
         return adminOrderDetailSchema.parse({
           ...detail,
           creatorName: names.get(order.createdByUserId),
@@ -359,7 +367,8 @@ export function orderDetail(actor: AuthPayload, orderId: string) {
           creatorRole:
             order.createdByUserId === actor.sub ? 'admin' : 'salesman',
           visit,
-          payments,
+          payments: payments.map(withRecorder),
+          refunds: detail.refunds.map(withRecorder),
           corrections,
           history,
           allowedActions: allowedOrderActions(order),
@@ -398,32 +407,53 @@ async function resolveLink(tx: Transaction, token: string) {
   return { tenant, order };
 }
 
+// Preview and public access share the same allowlist. Staff may still print
+// after link expiry, without advertising an unavailable cancellation action.
+function summary(order: StoredOrder, linkActive: boolean) {
+  return orderSummarySchema.parse({
+    ...balances(order),
+    disclaimer: 'Not a tax invoice',
+    cancellationRequest: order.cancellationRequest,
+    cancellationAction: linkActive
+      ? retailerCancellationAction(order, new Date().toISOString())
+      : null,
+    shopName: order.shopName,
+    fulfilmentStage: order.fulfilmentStage,
+    createdAt: order.createdAt,
+    cancellationWindowExpiresAt: order.cancellationWindowExpiresAt,
+    businessName: order.businessName,
+    items: order.items.map(
+      ({ productNameSnapshot, unitSellingPrice, quantity, subtotal }) => ({
+        productNameSnapshot,
+        unitSellingPrice,
+        quantity,
+        subtotal,
+      }),
+    ),
+  });
+}
+
+export function orderSummary(actor: AuthPayload, orderId: string) {
+  return db.runTransaction(
+    async (tx) => {
+      const { order } = await orderForAction(
+        tx,
+        actor,
+        orderId,
+        'orders:share',
+      );
+      const link = await activeLink(tx, linkToken(actor.tenantId, order.id));
+      return summary(order, !!link);
+    },
+    { readOnly: true },
+  );
+}
+
 export function publicOrder(token: string) {
   return db.runTransaction(
     async (tx) => {
       const { order } = await resolveLink(tx, token);
-      return orderSummarySchema.parse({
-        ...balances(order),
-        disclaimer: 'Not a tax invoice',
-        cancellationRequest: order.cancellationRequest,
-        cancellationAction: retailerCancellationAction(
-          order,
-          new Date().toISOString(),
-        ),
-        shopName: order.shopName,
-        fulfilmentStage: order.fulfilmentStage,
-        createdAt: order.createdAt,
-        cancellationWindowExpiresAt: order.cancellationWindowExpiresAt,
-        businessName: order.businessName,
-        items: order.items.map(
-          ({ productNameSnapshot, unitSellingPrice, quantity, subtotal }) => ({
-            productNameSnapshot,
-            unitSellingPrice,
-            quantity,
-            subtotal,
-          }),
-        ),
-      });
+      return summary(order, true);
     },
     { readOnly: true },
   );

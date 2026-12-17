@@ -1,13 +1,5 @@
 import { useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Pressable,
-  ScrollView,
-  useWindowDimensions,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Pressable, useWindowDimensions, View } from "react-native";
 import {
   orderTransitionSchemas,
   type AdminOrderDetail,
@@ -16,7 +8,7 @@ import {
 } from "@sales-app/shared";
 import { FormInput } from "../../components/shared/FormInput";
 import { Button } from "../../components/ui/button";
-import { Card } from "../../components/ui/card";
+import { OrderDialog } from "./order-dialog";
 import { Text } from "../../components/ui/text";
 import type { OrderDecision } from "../../hooks/queries/useOrderTransition";
 import { formatCurrency } from "../../lib/format";
@@ -87,7 +79,6 @@ export function OrderConfirmation({
   onClose: () => void;
   onSubmit: (decision: OrderDecision) => void;
 }) {
-  const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const compact = width < 440 || fontScale > 1.3;
   const [reason, setReason] = useState("");
@@ -126,127 +117,100 @@ export function OrderConfirmation({
   }
 
   return (
-    <Modal transparent onRequestClose={() => !pending && onClose()}>
-      <KeyboardAvoidingView
-        behavior="padding"
-        className="flex-1 bg-midnight/40"
-      >
-        <ScrollView
-          className="px-4"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{
-            flexGrow: 1,
-            justifyContent:
-              needsReason && process.env.EXPO_OS === "android"
-                ? "flex-start"
-                : "center",
-            paddingTop: insets.top + 16,
-            paddingBottom: insets.bottom + 16,
-          }}
+    <OrderDialog pending={pending} hasInput={needsReason} onClose={onClose}>
+      <Text role="heading" variant="heading" color="midnight">
+        {actionLabels[action]}?
+      </Text>
+      <Text variant="label-medium">
+        {order.shopName} · {formatCurrency(order.totalAmount)}
+      </Text>
+      <Text>Current stage · {stageLabels[order.fulfilmentStage]}</Text>
+      <Text>{warnings[action]}</Text>
+      {action === "cancel" && order.cancellationRequest === "pending" && (
+        <Text>This closes the retailer’s request without approving it.</Text>
+      )}
+      {cancelling && order.paidAmount !== "0.00" && (
+        <Text variant="label-medium" color="midnight">
+          Return {formatCurrency(order.paidAmount)} to the retailer separately.
+          Cancellation won’t send a refund.
+        </Text>
+      )}
+      {correct && (
+        <View className="gap-2">
+          <Text variant="label-medium">Actual stage</Text>
+          <View className="flex-row flex-wrap gap-2" role="radiogroup">
+            {stages
+              .filter((stage) => stage !== order.fulfilmentStage)
+              .map((stage) => (
+                <Button
+                  key={stage}
+                  role="radio"
+                  accessibilityState={{
+                    checked: target === stage,
+                    disabled: pending,
+                  }}
+                  disabled={pending}
+                  variant={target === stage ? "primary" : "secondary"}
+                  className="basis-[45%] grow px-2"
+                  onPress={() => {
+                    setTarget(stage);
+                    setConfirmed(false);
+                  }}
+                >
+                  {stageLabels[stage]}
+                </Button>
+              ))}
+          </View>
+        </View>
+      )}
+      {needsReason && (
+        <FormInput
+          label="Reason"
+          required
+          multiline
+          value={reason}
+          editable={!pending}
+          maxLength={reasonSchema.maxLength ?? undefined}
+          onChangeText={setReason}
+        />
+      )}
+      {correct && target && (
+        <Pressable
+          role="checkbox"
+          accessibilityState={{ checked: confirmed, disabled: pending }}
+          disabled={pending}
+          onPress={() => setConfirmed(!confirmed)}
+          className="min-h-[48px] flex-row items-center gap-3 active:opacity-70"
         >
-          <Card className="w-full max-w-lg self-center gap-3">
-            <Text role="heading" variant="heading" color="midnight">
-              {actionLabels[action]}?
-            </Text>
-            <Text variant="label-medium">
-              {order.shopName} · {formatCurrency(order.totalAmount)}
-            </Text>
-            <Text>Current stage · {stageLabels[order.fulfilmentStage]}</Text>
-            <Text>{warnings[action]}</Text>
-            {action === "cancel" && order.cancellationRequest === "pending" && (
-              <Text>
-                This closes the retailer’s request without approving it.
-              </Text>
-            )}
-            {cancelling && order.paidAmount !== "0.00" && (
-              <Text variant="label-medium" color="midnight">
-                Return {formatCurrency(order.paidAmount)} to the retailer
-                separately. Cancellation won’t send a refund.
-              </Text>
-            )}
-            {correct && (
-              <View className="gap-2">
-                <Text variant="label-medium">Actual stage</Text>
-                <View className="flex-row flex-wrap gap-2" role="radiogroup">
-                  {stages
-                    .filter((stage) => stage !== order.fulfilmentStage)
-                    .map((stage) => (
-                      <Button
-                        key={stage}
-                        role="radio"
-                        accessibilityState={{
-                          checked: target === stage,
-                          disabled: pending,
-                        }}
-                        disabled={pending}
-                        variant={target === stage ? "primary" : "secondary"}
-                        className="basis-[45%] grow px-2"
-                        onPress={() => {
-                          setTarget(stage);
-                          setConfirmed(false);
-                        }}
-                      >
-                        {stageLabels[stage]}
-                      </Button>
-                    ))}
-                </View>
-              </View>
-            )}
-            {needsReason && (
-              <FormInput
-                label="Reason"
-                required
-                multiline
-                value={reason}
-                editable={!pending}
-                maxLength={reasonSchema.maxLength ?? undefined}
-                onChangeText={setReason}
-              />
-            )}
-            {correct && target && (
-              <Pressable
-                role="checkbox"
-                accessibilityState={{ checked: confirmed, disabled: pending }}
-                disabled={pending}
-                onPress={() => setConfirmed(!confirmed)}
-                className="min-h-[48px] flex-row items-center gap-3 active:opacity-70"
-              >
-                <View className="h-6 w-6 rounded border border-graphite items-center justify-center">
-                  {confirmed && (
-                    <View className="h-4 w-4 rounded-sm bg-midnight" />
-                  )}
-                </View>
-                <Text className="flex-1" variant="label-medium">
-                  I confirm the actual stage is {stageLabels[target]}.
-                </Text>
-              </Pressable>
-            )}
-            {error && <Text role="alert">{error}</Text>}
-            <View
-              className={
-                compact ? "gap-2" : "flex-row flex-wrap justify-end gap-2"
-              }
-            >
-              <Button
-                variant="secondary"
-                className="px-4"
-                disabled={pending}
-                onPress={onClose}
-              >
-                Go back
-              </Button>
-              <Button
-                disabled={disabled || !valid}
-                className="px-4"
-                loading={pending}
-                onPress={confirm}
-              >
-                {confirmLabels[action]}
-              </Button>
-            </View>
-          </Card>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </Modal>
+          <View className="h-6 w-6 rounded border border-graphite items-center justify-center">
+            {confirmed && <View className="h-4 w-4 rounded-sm bg-midnight" />}
+          </View>
+          <Text className="flex-1" variant="label-medium">
+            I confirm the actual stage is {stageLabels[target]}.
+          </Text>
+        </Pressable>
+      )}
+      {error && <Text role="alert">{error}</Text>}
+      <View
+        className={compact ? "gap-2" : "flex-row flex-wrap justify-end gap-2"}
+      >
+        <Button
+          variant="secondary"
+          className="px-4"
+          disabled={pending}
+          onPress={onClose}
+        >
+          Go back
+        </Button>
+        <Button
+          disabled={disabled || !valid}
+          className="px-4"
+          loading={pending}
+          onPress={confirm}
+        >
+          {confirmLabels[action]}
+        </Button>
+      </View>
+    </OrderDialog>
   );
 }

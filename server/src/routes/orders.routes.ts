@@ -21,6 +21,7 @@ import {
 import {
   orderListItem,
   orderDetail,
+  orderSummary,
   cancelPublicOrder,
   orders,
   changeOrder,
@@ -117,6 +118,10 @@ async function listOrders(req: Request, res: Response) {
 
 router.get('/', authorize('orders:read'), listOrders);
 router.get('/shop/:shopId', authorize('orders:read'), listOrders);
+router.get('/:id/summary', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await orderSummary(req.user!, req.params.id));
+});
 router.get('/:id', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(await orderDetail(req.user!, req.params.id));

@@ -276,7 +276,12 @@ describe('Permanent Salesman offboarding', () => {
     await changeStatus(admin, seller.id, 'inactive').expect(200);
     await detail().expect(200, before);
     await offboard(admin, seller.id).expect(200);
-    const pseudonymized = { ...before, creatorName: 'Former Salesman' };
+    const pseudonymized = {
+      ...before,
+      creatorName: 'Former Salesman',
+      payments: [{ ...before.payments[0], recordedByName: 'Former Salesman' }],
+      refunds: [{ ...before.refunds[0], recordedByName: 'Former Salesman' }],
+    };
     await detail().expect(200, pseudonymized);
     await changeStatus(admin, seller.id, 'active').expect(404);
     await eraseMember(

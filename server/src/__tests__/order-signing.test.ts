@@ -173,6 +173,13 @@ describe('Optional Order signing', () => {
     await post(id, { submissionId: randomUUID() }).expect(400);
     await post(randomUUID()).expect(404);
     Object.assign(config, { DOCUMENSO_API_KEY: undefined });
+    await get(id, '', colleague).expect(403);
+    await get(id).expect(200, {
+      orderId: id,
+      status: 'disabled',
+      updatedAt: null,
+    });
+    await get(id, '/link').expect(409);
     await post(id).expect(503, { error: 'Order signing is not configured' });
     expect(provider.paths).toEqual([]);
     expect(
@@ -258,7 +265,7 @@ describe('Optional Order signing', () => {
     expect(ordinary).not.toContain(provider.envelope.id);
   });
 
-  it.each(['signed', 'declined', 'expired', 'failed'])(
+  it.each(['signed', 'declined', 'expired', 'cancelled', 'failed'])(
     'reads repeated %s results without changing even one Order field',
     async (status) => {
       const { id } = await submit();
@@ -272,7 +279,8 @@ describe('Optional Order signing', () => {
         provider.recipient.signingStatus = 'REJECTED';
       } else if (status === 'expired')
         provider.recipient.expiresAt = '2020-01-01T00:00:00Z';
-      else provider.envelope.status = 'CANCELLED';
+      else if (status === 'cancelled') provider.envelope.status = 'CANCELLED';
+      else provider.envelope.status = 'COMPLETED'; // No verified signature.
       await get(id).expect(200, { orderId: id, status, updatedAt });
       await get(id, '', creator).expect(200, {
         orderId: id,
@@ -294,6 +302,9 @@ describe('Optional Order signing', () => {
     await post(id, input).expect(503, {
       error: 'Order signing is unavailable',
     });
+    await get(id).expect(200, { orderId: id, status: 'draft', updatedAt });
+    await get(id, '/link').expect(409);
+    expect(provider.paths).not.toContain('/api/v2/envelope/distribute');
     provider.fail = 'missing';
     await post(id, input).expect(503);
     provider.fail = '';

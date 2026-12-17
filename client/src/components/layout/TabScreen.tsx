@@ -1,4 +1,9 @@
-import { View, ScrollView, type ViewProps } from "react-native";
+import {
+  View,
+  ScrollView,
+  type ScrollViewProps,
+  type ViewProps,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/utils";
 
@@ -6,6 +11,7 @@ interface TabScreenProps extends ViewProps {
   header?: React.ReactNode;
   className?: string;
   contentClassName?: string;
+  keyboardShouldPersistTaps?: ScrollViewProps["keyboardShouldPersistTaps"];
   children: React.ReactNode;
 }
 
@@ -13,6 +19,7 @@ export function TabScreen({
   header,
   className,
   contentClassName,
+  keyboardShouldPersistTaps,
   children,
   style,
   ...props
@@ -30,11 +37,10 @@ export function TabScreen({
         className="flex-1"
         contentContainerStyle={{ paddingBottom: insets.bottom + 66 }}
         contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps={keyboardShouldPersistTaps}
         showsVerticalScrollIndicator={false}
       >
-        <View className={cn("flex-1", contentClassName)}>
-          {children}
-        </View>
+        <View className={cn("flex-1", contentClassName)}>{children}</View>
       </ScrollView>
     </View>
   );

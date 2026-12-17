@@ -683,6 +683,24 @@ describe('Order persistence, Retailer access and payments', () => {
       await cancel(randomUUID()).expect(404);
       await cancel('').expect(400);
     });
+    it('limits summary previews to Admin and Creator and matches the redacted Retailer view', async () => {
+      const order = await newOrder();
+      await pay(order.id, '2.35').expect(201);
+      const { body } = await publicOrder(publicTokenFrom(order)).expect(200);
+      const url = path(order.id) + '/summary';
+      await request(app).get(url).expect(401);
+      const preview = (actor: Actor) =>
+        request(app).get(url).set('Cookie', actor.cookie);
+      for (const actor of [admin, salesman])
+        await preview(actor)
+          .expect('Cache-Control', 'no-store')
+          .expect(200, body);
+      await preview(colleague).expect(403);
+      await preview(outsider).expect(404);
+      await cancel(publicTokenFrom(order)).expect(200);
+      const updated = await publicOrder(publicTokenFrom(order)).expect(200);
+      await preview(admin).expect(200, updated.body);
+    });
     it.each(['expired', 'revoked'])(
       'denies %s public credentials',
       async (reason) => {
@@ -699,6 +717,13 @@ describe('Order persistence, Retailer access and payments', () => {
           .set('Cookie', admin.cookie)
           .expect(200);
         expect(body.shareUrl).toBeNull();
+        const preview = await request(app)
+          .get(path(order.id) + '/summary')
+          .set('Cookie', admin.cookie)
+          .expect(200);
+        expect(preview.body.id).toBe(order.id);
+        expect(preview.body).not.toHaveProperty('shareUrl');
+        expect(preview.body.cancellationAction).toBeNull();
       },
     );
     it('sets the cancellation deadline to 24 hours and permits a single direct cancellation before fulfilment', async () => {
@@ -785,6 +810,7 @@ describe('Order persistence, Retailer access and payments', () => {
       expect(adminView.payments[0]).toMatchObject({
         amountPaid: '10.10',
         effectiveAmount: '9.12',
+        recordedByName: admin.email.split('@')[0],
       });
       expect(adminView.corrections).toEqual([corrected.correction]);
       await cancel(publicTokenFrom(order)).expect(200);
@@ -833,13 +859,16 @@ describe('Order persistence, Retailer access and payments', () => {
       const { body: field } = await detail(salesman);
       expect(field.payments[0].effectiveAmount).toBe('9.12');
       expect(field.payments[0]).not.toHaveProperty('amountPaid');
+      expect(field.payments[0]).not.toHaveProperty('recordedByName');
       expect(field).not.toHaveProperty('corrections');
       expect(field).not.toHaveProperty('canCorrectPayments');
       const { notes, reference, ...fieldRefund } = refunded.refund;
       expect(field.refunds).toEqual([fieldRefund]);
       expect((await detail(colleague)).body.refunds).toEqual([fieldRefund]);
       const { body: afterRefund } = await detail(admin);
-      expect(afterRefund.refunds).toEqual([refunded.refund]);
+      expect(afterRefund.refunds).toEqual([
+        { ...refunded.refund, recordedByName: colleague.email.split('@')[0] },
+      ]);
       expect(afterRefund.canCorrectPayments).toBe(false);
       const { body: view } = await publicOrder(publicTokenFrom(order)).expect(
         200,
@@ -855,6 +884,7 @@ describe('Order persistence, Retailer access and payments', () => {
         refund.reference,
         correction.reason,
         colleague.id,
+        colleague.email.split('@')[0],
       ])
         expect(JSON.stringify(view)).not.toContain(value);
       for (const key of [

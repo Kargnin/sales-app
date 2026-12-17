@@ -9,6 +9,7 @@ import {
   type AuthPayload,
   type RequestOrderSignatureInput,
 } from '@sales-app/shared';
+import { config } from '../config.js';
 import { db } from '../db/connection.js';
 import { submitOnce } from '../db/commands.js';
 import { CommandError } from '../db/errors.js';
@@ -114,7 +115,7 @@ export async function requestOrderSignature(
     });
 
   let result = await readEnvelope(envelopeId, externalId, recipientHash);
-  if (result.draft) {
+  if (result.status === 'draft') {
     await distributeEnvelope(envelopeId);
     result = await readEnvelope(envelopeId, externalId, recipientHash);
   }
@@ -140,6 +141,9 @@ async function currentSignature(actor: AuthPayload, orderId: string) {
     (tx) => signingRecord(tx, actor, orderId),
     { readOnly: true },
   );
+  // Report missing configuration only after checking access to this Order.
+  if (!config.DOCUMENSO_API_KEY)
+    return { status: 'disabled', updatedAt: null, signingUrl: null };
   if (!record) return null;
   const envelopeId =
     record.envelopeId ?? (await findEnvelope(record.externalId));

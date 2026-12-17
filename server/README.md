@@ -220,9 +220,15 @@ Admin detail resolves the Creator’s display name at read time. Permanent offbo
 
 Before hosted use, verify the existing [indexes](../firestore.indexes.json) on `orders.statusKeys` and the audit history query by entity type, ID, event type and descending version. ADM-08 owns the Admin sharing controls. RET-01 and RET-02 own the Retailer client and page.
 
+### Authenticated Order Summary
+
+Use `GET /api/orders/{id}/summary` as the active Tenant Admin or Salesman Creator. The [summary endpoint](src/routes/orders.routes.ts) returns the same public-safe fields as the Retailer API and sets `Cache-Control: no-store`. An expired or revoked status link disables link-based cancellation but does not prevent an authorized print. The summary never contains a bearer link, employee details, private ledger entries or signing data. Check [authorization and parity](src/__tests__/orders-payments.test.ts) with synthetic Orders. The public Retailer page remains a separate milestone.
+
 ### Optional Order signing
 
 Order submission never contacts Documenso. Only the active Tenant Admin or the Salesman who submitted the Order can use the [signing routes](src/routes/order-signing.routes.ts). Use the [synthetic API tests](src/__tests__/order-signing.test.ts) for the local demonstration. The demo project ignores hosted signing credentials. Local tests intercept the Documenso exchange. They send no real signing requests or email and cannot verify hosted delivery or retention.
+
+When Documenso is unconfigured, the authorized `GET /api/orders/{id}/signing` returns `disabled` so Order detail can explain availability without collecting an email address. A provider draft can be retried with the original email. A cancelled envelope is terminal and offers no retry or signing link.
 
 1. After the server acknowledges the Order, explicitly post a fresh UUID `submissionId` and the shop owner's `recipientEmail` to `/api/orders/{id}/signing`. The server sends one [Order Summary PDF](src/services/order-signing-pdf.ts) to Documenso. It uses the submitted names, reference, time, quantities and INR prices and totals. The embedded font covers Latin and Devanagari. If it cannot print a name, the signing request stops with HTTP 422.
 2. Manually share the returned `signingUrl` with the intended recipient. Treat this link as a bearer credential. Never store the link in a list, cache, analytics or logs. To share it again, request `GET /api/orders/{id}/signing/link`. Only pending, unsigned requests return a link. Read `GET /api/orders/{id}/signing` for status alone. The server checks [Documenso's v2 API](https://app.documenso.com/api/v2/openapi.json) directly. No client callback can mark an Order signed.

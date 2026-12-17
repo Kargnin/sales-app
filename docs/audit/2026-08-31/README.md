@@ -1,6 +1,6 @@
 # Sales App implementation audit
 
-Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). ADM-06 passed CI. The [ADM-07 demo](./admin-first-backlog.md#adm-07--build-the-complete-admin-order-workflow) covers Admin Order entry, recovery and fulfilment. The September validation results below are historical. They do not establish readiness for the current stack.
+Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). ADM-07 passed CI. The [ADM-08 demo](./admin-first-backlog.md#adm-08--add-admin-paymentrefund-controls-order-summary-and-secure-sharing) covers payment and refund entry, corrections, printing and manual sharing. The September validation results below are historical. They do not establish readiness for the current stack.
 
 ## Reports
 

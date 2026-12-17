@@ -161,6 +161,8 @@ export async function readEnvelope(
   let status: OrderSignatureStatus['status'] = 'failed';
   if (result.status === 'COMPLETED' && signer.signingStatus === 'SIGNED')
     status = 'signed';
+  else if (result.status === 'DRAFT') status = 'draft';
+  else if (result.status === 'CANCELLED') status = 'cancelled';
   else if (result.status === 'REJECTED') status = 'declined';
   else if (result.status === 'PENDING') {
     status =
@@ -178,7 +180,6 @@ export async function readEnvelope(
   return {
     status,
     signingUrl,
-    draft: result.status === 'DRAFT',
     updatedAt: new Date(result.updatedAt).toISOString(),
   };
 }

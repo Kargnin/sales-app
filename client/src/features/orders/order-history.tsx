@@ -5,6 +5,7 @@ import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
 import { formatCurrency } from "../../lib/format";
 import { useAuthStore } from "../../stores/authStore";
+import { methodLabels, type LedgerChoice } from "./ledger";
 import {
   holdLabels,
   orderDate,
@@ -28,8 +29,6 @@ const eventLabels = {
   visit_rejected: "Visit rejected",
   order_released: "Order released for fulfilment",
 } satisfies Record<OrderHistoryEntry["eventType"], string>;
-
-const methods = { cash: "Cash", upi: "UPI", bank_transfer: "Bank transfer" };
 
 function useActorName(order: AdminOrderDetail) {
   const admin = useAuthStore((state) => state.user);
@@ -139,7 +138,15 @@ export function OrderItems({
   );
 }
 
-export function OrderLedger({ order }: { order: AdminOrderDetail }) {
+export function OrderLedger({
+  order,
+  disabled,
+  onChoose,
+}: {
+  order: AdminOrderDetail;
+  disabled: boolean;
+  onChoose: (choice: LedgerChoice) => void;
+}) {
   const actorName = useActorName(order);
   return (
     <>
@@ -159,6 +166,14 @@ export function OrderLedger({ order }: { order: AdminOrderDetail }) {
           <Text>Collected · {formatCurrency(order.paidAmount)}</Text>
           <Text>Outstanding · {formatCurrency(order.outstandingAmount)}</Text>
         </View>
+        {!order.cancelledAt && order.outstandingAmount !== "0.00" && (
+          <Button
+            disabled={disabled}
+            onPress={() => onChoose({ action: "payment" })}
+          >
+            Record payment
+          </Button>
+        )}
         {order.payments.length === 0 && <Text>No payments recorded.</Text>}
         {order.payments.map((payment) => (
           <View
@@ -167,11 +182,15 @@ export function OrderLedger({ order }: { order: AdminOrderDetail }) {
           >
             <Text variant="label-medium">
               {formatCurrency(payment.amountPaid)} ·{" "}
-              {methods[payment.paymentMethod]}
+              {methodLabels[payment.paymentMethod]}
             </Text>
+            {payment.effectiveAmount !== payment.amountPaid && (
+              <Text variant="label-medium" color="midnight">
+                Effective · {formatCurrency(payment.effectiveAmount)}
+              </Text>
+            )}
             <Text variant="caption">
-              {orderDate(payment.paymentDate)} ·{" "}
-              {actorName(payment.recordedByUserId)}
+              {orderDate(payment.paymentDate)} · {payment.recordedByName}
             </Text>
             {payment.reference && <Text>Ref. {payment.reference}</Text>}
             {payment.notes && <Text>{payment.notes}</Text>}
@@ -192,6 +211,17 @@ export function OrderLedger({ order }: { order: AdminOrderDetail }) {
                   <Text>{entry.reason}</Text>
                 </View>
               ))}
+            {order.canCorrectPayments && (
+              <Button
+                className="mt-1 px-3"
+                variant="secondary"
+                disabled={disabled}
+                accessibilityLabel={`Correct payment of ${formatCurrency(payment.amountPaid)} by ${payment.recordedByName} on ${orderDate(payment.paymentDate)}`}
+                onPress={() => onChoose({ action: "correction", payment })}
+              >
+                Correct payment
+              </Button>
+            )}
           </View>
         ))}
       </Card>
@@ -207,17 +237,25 @@ export function OrderLedger({ order }: { order: AdminOrderDetail }) {
             <Text>Refunded · {formatCurrency(order.refundedAmount)}</Text>
             <Text>Due back · {formatCurrency(order.refundDue)}</Text>
           </View>
+          {order.refundDue !== "0.00" && (
+            <Button
+              disabled={disabled}
+              onPress={() => onChoose({ action: "refund" })}
+            >
+              Record refund
+            </Button>
+          )}
           {order.refunds.map((entry) => (
             <View
               key={entry.id}
               className="gap-1 border-t border-stone-border pt-3"
             >
               <Text variant="label-medium">
-                {formatCurrency(entry.amount)} · {methods[entry.refundMethod]}
+                {formatCurrency(entry.amount)} ·{" "}
+                {methodLabels[entry.refundMethod]}
               </Text>
               <Text variant="caption">
-                {orderDate(entry.createdAt)} ·{" "}
-                {actorName(entry.recordedByUserId)}
+                {orderDate(entry.createdAt)} · {entry.recordedByName}
               </Text>
               {entry.reference && <Text>Ref. {entry.reference}</Text>}
               {entry.notes && <Text>{entry.notes}</Text>}

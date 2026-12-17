@@ -2,11 +2,17 @@ import { useEffect, useState } from "react";
 import { View, useWindowDimensions } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { entityIdSchema, type OrderTransitionAction } from "@sales-app/shared";
+import {
+  entityIdSchema,
+  type OrderTransitionAction,
+  type OrderListItem,
+} from "@sales-app/shared";
 import { AdminPageHeader } from "../../../src/components/layout/admin-page-header";
 import { TabScreen } from "../../../src/components/layout/TabScreen";
 import { LoadError } from "../../../src/components/shared/LoadError";
 import { Text } from "../../../src/components/ui/text";
+import type { LedgerChoice } from "../../../src/features/orders/ledger";
+import { LedgerForm } from "../../../src/features/orders/ledger-form";
 import { OrderConfirmation } from "../../../src/features/orders/order-confirmation";
 import { OrderFulfilment } from "../../../src/features/orders/order-fulfilment";
 import {
@@ -14,12 +20,19 @@ import {
   OrderItems,
   OrderLedger,
 } from "../../../src/features/orders/order-history";
-import { orderReference } from "../../../src/features/orders/order-labels";
+import {
+  orderReference,
+  paymentLabels,
+  refundLabels,
+} from "../../../src/features/orders/order-labels";
+import { OrderSummaryActions } from "../../../src/features/orders/order-summary-actions";
+import { OrderSigning } from "../../../src/features/orders/order-signing";
 import { useOrder } from "../../../src/hooks/queries/useOrders";
 import { useOrderTransition } from "../../../src/hooks/queries/useOrderTransition";
 import { useOnline } from "../../../src/hooks/useOnline";
 import { usePrivateKey } from "../../../src/hooks/usePrivateKey";
 import { ApiError } from "../../../src/lib/apiClient";
+import { formatCurrency } from "../../../src/lib/format";
 
 function back() {
   if (router.canGoBack()) router.back();
@@ -53,7 +66,30 @@ const feedback = {
   "approve-cancellation": "Request approved. Order cancelled.",
   "reject-cancellation": "Request rejected. Cancellation hold released.",
   cancel: "Order cancelled.",
+  payment: "Payment recorded.",
+  refund: "Refund recorded.",
+  correction: "Payment corrected. No money moved.",
 };
+
+function ledgerFeedback(
+  receipt: Pick<
+    OrderListItem,
+    | "paymentStatus"
+    | "paidAmount"
+    | "refundStatus"
+    | "refundDue"
+    | "outstandingAmount"
+  >,
+) {
+  const progress = receipt.refundStatus
+    ? `${refundLabels[receipt.refundStatus]} · Due back ${formatCurrency(receipt.refundDue)}`
+    : `Outstanding ${formatCurrency(receipt.outstandingAmount)}`;
+  return ` ${paymentLabels[receipt.paymentStatus]} · Collected ${formatCurrency(receipt.paidAmount)} · ${progress}`;
+}
+
+type Choice = { version: number } & (
+  { action: OrderTransitionAction } | { ledger: LedgerChoice }
+);
 
 function Details({ id }: { id: string }) {
   const wide = useWindowDimensions().width >= 768;
@@ -61,11 +97,8 @@ function Details({ id }: { id: string }) {
   const client = useQueryClient();
   const [tenantId, userId] = usePrivateKey("orders");
   const { data: order, isFetching, isPending, error, refetch } = useOrder(id);
-  const change = useOrderTransition(id);
-  const [choice, setChoice] = useState<{
-    action: OrderTransitionAction;
-    version: number;
-  } | null>(null);
+  const change = useOrderTransition(id, order?.version);
+  const [choice, setChoice] = useState<Choice | null>(null);
 
   const denied = [error, change.error].some(
     (cause) => cause instanceof ApiError && [403, 404].includes(cause.status),
@@ -87,10 +120,32 @@ function Details({ id }: { id: string }) {
     change.variables?.expectedVersion === order?.version;
   const disabled =
     !online || isFetching || !!error || change.isPending || stale;
-  const history = order && <OrderHistory order={order} />;
+  const dialog = {
+    pending: change.isPending,
+    disabled,
+    error: !online
+      ? "Reconnect to confirm your decision."
+      : error
+        ? "Close and refresh before deciding."
+        : change.error?.message,
+    onClose: () => setChoice(null),
+    onSubmit: (decision: Parameters<typeof change.mutate>[0]) =>
+      change.mutate(decision, { onSuccess: () => setChoice(null) }),
+  };
+  const ledger = order && (
+    <OrderLedger
+      order={order}
+      disabled={disabled}
+      onChoose={(ledger) => {
+        change.reset();
+        setChoice({ ledger, version: order.version });
+      }}
+    />
+  );
 
   return (
     <TabScreen
+      keyboardShouldPersistTaps="handled"
       key={
         change.isSuccess
           ? change.data.submissionId
@@ -120,9 +175,17 @@ function Details({ id }: { id: string }) {
           variant="label-medium"
           color="midnight"
         >
-          {order && order.version > change.data.version
-            ? "Your action was recorded. The order has since changed."
-            : feedback[change.variables.action]}
+          {order && order.version > change.data.version ? (
+            "Your action was recorded. The order has since changed."
+          ) : (
+            <>
+              {feedback[change.variables.action]}
+              {("payment" in change.data ||
+                "correction" in change.data ||
+                "refund" in change.data) &&
+                ledgerFeedback(change.data)}
+            </>
+          )}
         </Text>
       )}
       {(conflict || changed) && (
@@ -171,32 +234,25 @@ function Details({ id }: { id: string }) {
                   })
                 }
               />
-              {wide && history}
+              {!wide && ledger}
+              <OrderSummaryActions order={order} disabled={disabled} />
+              <OrderSigning order={order} disabled={disabled} />
+              <OrderHistory order={order} />
             </View>
-            <View className={wide ? "flex-1 gap-4" : "gap-4"}>
-              <OrderLedger order={order} />
-              {!wide && history}
-            </View>
+            {wide && <View className="flex-1 gap-4">{ledger}</View>}
           </View>
-          {choice && !changed && !conflict && (
-            <OrderConfirmation
-              order={order}
-              action={choice.action}
-              pending={change.isPending}
-              disabled={disabled}
-              error={
-                !online
-                  ? "Reconnect to confirm your decision."
-                  : error
-                    ? "Close and refresh before deciding."
-                    : change.error?.message
-              }
-              onClose={() => setChoice(null)}
-              onSubmit={(decision) =>
-                change.mutate(decision, { onSuccess: () => setChoice(null) })
-              }
-            />
-          )}
+          {choice &&
+            !changed &&
+            !conflict &&
+            ("ledger" in choice ? (
+              <LedgerForm {...dialog} order={order} choice={choice.ledger} />
+            ) : (
+              <OrderConfirmation
+                {...dialog}
+                order={order}
+                action={choice.action}
+              />
+            ))}
         </>
       )}
     </TabScreen>

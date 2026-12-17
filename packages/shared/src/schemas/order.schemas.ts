@@ -255,6 +255,7 @@ export type OrderHistoryEntry = z.infer<typeof orderHistoryEntrySchema>;
 const detail = orderSchema.extend({
   shareUrl: shareUrl.nullable(), // No active link, or actor cannot share.
 });
+const recorder = { recordedByName: memberSchema.shape.username };
 export const adminOrderDetailSchema = detail.extend({
   creatorName: memberSchema.shape.username,
   creatorRole: memberSchema.shape.role,
@@ -267,10 +268,10 @@ export const adminOrderDetailSchema = detail.extend({
       missingPhotoReason: true,
     })
     .nullable(),
-  refunds: z.array(refundSchema),
+  refunds: z.array(refundSchema.extend(recorder)),
   history: z.array(orderHistoryEntrySchema),
   allowedActions: z.array(orderTransitionActionSchema),
-  payments: z.array(adminPaymentSchema),
+  payments: z.array(adminPaymentSchema.extend(recorder)),
   corrections: z.array(paymentCorrectionSchema),
   canCorrectPayments: z.boolean(),
 });
@@ -306,10 +307,13 @@ export const orderSignatureStatusSchema = z
   .object({
     orderId: entityIdSchema,
     status: z.enum([
+      'disabled',
       'not_requested',
+      'draft',
       'pending',
       'signed',
       'declined',
+      'cancelled',
       'expired',
       'failed',
     ]),

@@ -19,6 +19,7 @@ interface FormFieldProps<T extends FieldValues, Output> {
   keyboardType?: KeyboardTypeOptions;
   editable?: boolean;
   autoCapitalize?: TextInputProps["autoCapitalize"];
+  autoComplete?: TextInputProps["autoComplete"];
   autoCorrect?: boolean;
 }
 
@@ -29,6 +30,7 @@ export function FormField<T extends FieldValues, Output>({
   keyboardType,
   editable,
   autoCapitalize,
+  autoComplete,
   autoCorrect,
 }: FormFieldProps<T, Output>) {
   return (
@@ -57,6 +59,7 @@ export function FormField<T extends FieldValues, Output>({
               keyboardType={keyboardType}
               editable={editable}
               autoCapitalize={autoCapitalize}
+              autoComplete={autoComplete}
               autoCorrect={autoCorrect}
             />
           </View>

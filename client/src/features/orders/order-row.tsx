@@ -110,9 +110,14 @@ export function OrderRow({
           <Text color="midnight" className="font-body-semibold tabular-nums">
             {amount}
           </Text>
-          <Text variant="caption" className="md:text-right">
-            {money}
-          </Text>
+          <View className="flex-row items-center gap-1 shrink">
+            {order.paymentStatus === "partially_paid" && (
+              <View className="size-2 rounded-full bg-warning" />
+            )}
+            <Text variant="caption" className="shrink md:text-right">
+              {money}
+            </Text>
+          </View>
         </View>
       </View>
       <Ionicons name="chevron-forward" size={18} />

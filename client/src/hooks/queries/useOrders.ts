@@ -6,6 +6,7 @@ import {
   hasPermission,
   orderListSchema,
   orderQuerySchema,
+  orderSummarySchema,
 } from "@sales-app/shared";
 import { apiClient } from "../../lib/apiClient";
 import { usePrivateKey } from "../usePrivateKey";
@@ -46,5 +47,21 @@ export function useOrder(id: string) {
         { signal },
       );
     },
+  });
+}
+
+// Mount with the preview so every opening reads current public-safe statuses.
+export function useOrderSummary(id: string) {
+  const key = usePrivateKey("orders");
+  return useQuery({
+    queryKey: [...key, id, "summary"],
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: ({ signal }) =>
+      apiClient(
+        `/api/orders/${entityIdSchema.parse(id)}/summary`,
+        orderSummarySchema.refine((summary) => summary.id === id),
+        { signal },
+      ),
   });
 }
