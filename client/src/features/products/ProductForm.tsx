@@ -1,5 +1,4 @@
 import { Keyboard, KeyboardAvoidingView, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "expo-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -31,7 +30,6 @@ export function ProductForm({
   onCancel,
 }: ProductFormProps) {
   const online = useOnline();
-  const insets = useSafeAreaInsets();
   const save = useSaveProduct(original);
   const {
     control,
@@ -96,7 +94,7 @@ export function ProductForm({
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 80 }}
+        contentContainerStyle={{ paddingBottom: 16 }}
       >
         <View className="w-full max-w-xl self-center p-4 gap-4">
           <Text>

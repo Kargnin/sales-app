@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { FlatList, View, useWindowDimensions } from "react-native";
+import { FlatList, View } from "react-native";
 import { router } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAdminLayout } from "../../../src/components/layout/use-admin-layout";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
 import { LoadError } from "../../../src/components/shared/LoadError";
@@ -27,12 +27,7 @@ const sortOptions: FilterOption<Sort>[] = [
 ];
 
 export default function ProductCatalogScreen() {
-  const insets = useSafeAreaInsets();
-  const { width, fontScale } = useWindowDimensions();
-  const columns = Math.max(
-    1,
-    Math.min(4, Math.floor(width / (175 * fontScale))),
-  );
+  const { columns, contentWidth } = useAdminLayout();
   const prefetch = usePrefetchProduct();
   const pages = useCursorPages();
   const { input, setInput, search } = useListSearch(pages.reset);
@@ -91,7 +86,7 @@ export default function ProductCatalogScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             paddingHorizontal: 10,
-            paddingBottom: insets.bottom + 80,
+            paddingBottom: 16,
           }}
           numColumns={columns}
           data={data?.products}
@@ -136,6 +131,7 @@ export default function ProductCatalogScreen() {
             <View style={{ width: `${100 / columns}%` }}>
               <ProductCard
                 product={item}
+                compact={(contentWidth - 20) / columns < 225}
                 onIntent={() => prefetch(item)}
                 onPress={() =>
                   router.push({

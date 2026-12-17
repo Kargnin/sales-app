@@ -59,6 +59,10 @@ export default function AllShopsScreen() {
   );
   const metrics = useDashboardMetrics();
   const count = metrics.error ? undefined : metrics.data?.pendingApprovals;
+  const refresh = () => {
+    void refetch();
+    void metrics.refetch();
+  };
   const openShop = (shop: Shop) => router.push(`/(admin)/shops/${shop.id}`);
   const pageControls = (
     <PageControls pagination={data?.pagination} pages={pages} />
@@ -127,7 +131,7 @@ export default function AllShopsScreen() {
                   ? "Couldn’t refresh shops. Showing saved shops."
                   : "Failed to load shops. Check your connection and retry."
               }
-              onRetry={refetch}
+              onRetry={refresh}
             />
           </View>
         )}
@@ -149,9 +153,7 @@ export default function AllShopsScreen() {
             {sort === "name_desc" && " · Z–A"}
           </Text>
         )}
-        {(viewMode === "map" || (!data && error)) && (
-          <View className="px-4">{pageControls}</View>
-        )}
+        {!data && error && <View className="px-4">{pageControls}</View>}
       </View>
       {focused &&
         (data || isPending) &&
@@ -166,6 +168,7 @@ export default function AllShopsScreen() {
             ])}
             shops={data.shops}
             onShopPress={openShop}
+            footer={pageControls}
           />
         ) : (
           <View className="flex-1 w-full max-w-5xl self-center">
@@ -174,14 +177,11 @@ export default function AllShopsScreen() {
               shops={data?.shops ?? []}
               isLoading={isPending}
               isRefetching={isRefetching}
-              onRefresh={() => {
-                void refetch();
-                void metrics.refetch();
-              }}
+              onRefresh={refresh}
               onReview={(shop) => router.push(`/shop-approvals/${shop.id}`)}
               onOrder={(shop) => openNewOrder(shop.id)}
               onShopPress={openShop}
-              footer={viewMode === "grid" ? pageControls : null}
+              footer={pageControls}
             />
           </View>
         ))}

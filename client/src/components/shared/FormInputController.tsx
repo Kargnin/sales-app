@@ -48,10 +48,11 @@ export function FormInputController<T extends FieldValues>({
       control={control}
       rules={rules}
       render={({
-        field: { onChange, onBlur, value },
+        field: { onChange, onBlur, value, ref },
         fieldState: { error },
       }) => (
         <FormInput
+          ref={ref}
           label={label}
           value={value ?? ""}
           onChangeText={onChange}

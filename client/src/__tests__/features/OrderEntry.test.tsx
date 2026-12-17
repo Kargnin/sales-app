@@ -18,6 +18,7 @@ import {
 } from "@sales-app/shared";
 import NewOrder from "../../../app/(admin)/orders/new";
 import { queryClient } from "../../lib/queryClient";
+import { hideKeyboard, showKeyboard } from "../../test/android-keyboard";
 import { useAuthStore } from "../../stores/authStore";
 import { updateOrderDraft, useOrderDraft } from "../../stores/orderDraft";
 import {
@@ -28,6 +29,9 @@ import {
 } from "../../test/shop-fixtures";
 
 jest.mock("../../lib/constants", () => ({ API_BASE_URL: "https://api.test" }));
+jest.mock("expo-router/react-navigation", () => ({
+  useHeaderHeight: () => 80,
+}));
 jest.mock("expo-router", () => ({
   router: { replace: jest.fn(), canGoBack: () => true, back: jest.fn() },
   useIsFocused: () => true,
@@ -261,6 +265,24 @@ it("requires intake, rechecks an approved shop, searches, reviews edits and subm
     params: { id: orderId },
   });
   expect(mockFiles.size).toBe(0);
+});
+
+it("keeps Review order above the Android keyboard beneath the native header", async () => {
+  jest.replaceProperty(Platform, "OS", "android");
+  await open(store.id);
+  await press("Phone");
+  await press("Increase Neem soap");
+  await userEvent
+    .setup()
+    .type(screen.getByLabelText("Search products by name"), "Neem", {
+      skipBlur: true,
+    });
+  await showKeyboard(80);
+  expect(screen.root).toHaveStyle({ paddingBottom: 300 });
+  await press("Review order");
+  await hideKeyboard();
+  expect(screen.root).toHaveStyle({ paddingBottom: 0 });
+  expect(await screen.findByText("Place order")).toBeVisible();
 });
 
 it("blocks an unavailable preselected shop", async () => {

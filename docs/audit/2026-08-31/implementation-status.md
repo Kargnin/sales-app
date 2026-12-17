@@ -2,10 +2,19 @@
 
 ## Current status — 17 December 2026
 
-**ADM-11 passed CI. ADM-12 passed local checks and awaits CI.** Start ADM-13 after local acceptance and push of [ADM-12](./admin-first-backlog.md#adm-12--finish-required-profile-settings-and-tenant-closure-ux). Client, Server and Shared CI must pass before merge.
+**ADM-12 passed CI. ADM-13 passed local checks and awaits CI.** Start ADM-14 after local acceptance and push of [ADM-13](./admin-first-backlog.md#adm-13--admin-responsive-accessibility-and-performance-pass). Client, Server and Shared CI must pass before merge.
+
+### ADM-13 — Admin layout, performance and diagnostics
+
+- **Layout.** The [layout checks](./admin-responsive-verification.md) cover scaled phone text, tablet columns and persistent desktop navigation. The Dashboard greets the signed-in Admin, amounts use Indian digit grouping and Android keyboard tests cover Shop and Order entry. Web Shop workflows use the list and detail screens without an embedded map.
+- **Android emulator.** A 360 dp screen at 130% text kept Dashboard tabs and keyboard actions usable. With 1,000 Products and 1,001 Shops, cached Catalog and detail screens opened faster. Switching accounts cleared the old draft and blocked the first Tenant’s Product. Profiling showed stutter and elevated memory after repeated JPEG previews. See the [timings and process memory samples](./admin-responsive-verification.md#independent-android-verification).
+- **Diagnostics.** [PostHog reporting](../../../client/README.md#posthog-reporting) requires explicit release configuration. Local interception verified the JavaScript and Android crash payload filters. Tests also covered anonymous identity reset, disabled replay and continued sign-in during a reporting outage. No reports went to PostHog.
+- **Verification.** Engineering review and 834 tests in 80 suites passed without skips. Clean install, typecheck, server build and compiled startup and shutdown, emulator tests, Docker storage and cold Android and web exports passed. After the last Android status bar change, 36 targeted tests passed with a cold cache. React emitted nonblocking `act` warnings for VirtualizedList in the full run and SigningCard in the targeted run.
+- **Remaining checks.** Run the ADM-14 acceptance matrix before starting Salesman UI. Verify outdoor readability, screen-reader speech and sustained performance on physical Android hardware. Controlled hosted delivery, symbolication and native iOS crash coverage remain open at REL-01.
 
 ### ADM-12 — Profile, settings and business closure
 
+- Client, Server and Shared passed [CI at `894f952`](https://github.com/Kargnin/sales-app/actions/runs/49982703296).
 - **Account.** In [Profile & settings](../../../client/app/%28admin%29/more/index.tsx), the Admin can edit or clear the phone number, check the linked provider and session times, and sign out other sessions. Revoking those sessions preserves the current draft. Signing out here clears it and cached business data.
 - **Visit timeout.** Each Tenant has [typed settings](../../../server/README.md#profile-sessions-and-tenant-settings). The timeout defaults to 30 minutes and accepts whole minutes from 5 through 30. Only new Visits use a changed value.
 - **Closure.** Confirmation ends all sessions and pauses public Order links. During the 30-day grace period, only the original Admin can sign back in for [recovery](../../../client/src/features/settings/closure-recovery.tsx). Cancelling requires a fresh deadline check and confirmation. The app checks membership again before showing private screens. Old sessions stay revoked.

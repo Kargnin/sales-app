@@ -12,6 +12,7 @@ import {
 } from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
 import { Text } from "../../components/ui/text";
+import { useThemeColor } from "../../components/ui/use-theme-color";
 import { LoadError } from "../../components/shared/LoadError";
 import { PageControls } from "../../components/shared/PageControls";
 import { useCursorPages, useListSearch } from "../../hooks/useCursorPages";
@@ -59,17 +60,17 @@ function SelectionList<T extends { id: string }>({
       data={denied ? [] : entries}
       keyExtractor={(item) => item.id}
       contentInsetAdjustmentBehavior="automatic"
-      automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 16, gap: 12 }}
       ListHeaderComponent={
         <View className="gap-3">
           {header}
-          <View className="flex-row items-center gap-3 pl-4 pr-1 rounded-10 border border-stone-border bg-surface">
+          <View className="flex-row items-center gap-3 pl-4 pr-1 rounded-10 border border-ash bg-surface">
             <Ionicons name="search-outline" size={20} />
             <TextInput
               accessibilityLabel={`Search ${kind} by name`}
               placeholder={`Search ${kind} by name`}
+              placeholderTextColor={useThemeColor("graphite")}
               className="min-h-[48px] min-w-0 flex-1 font-body text-[15px] text-charcoal"
               value={input}
               onChangeText={setInput}
@@ -192,7 +193,7 @@ export function Quantity({
   }
   return (
     <View className="gap-1">
-      <View className="flex-row items-center rounded-pill bg-surface-recessed border border-stone-border">
+      <View className="flex-row items-center rounded-pill bg-surface-recessed border border-ash">
         <Button
           variant="secondary"
           className="w-[48px] px-0 bg-transparent"
@@ -212,6 +213,7 @@ export function Quantity({
           className="w-14 min-h-[48px] text-midnight font-body-semibold text-[16px]"
           value={value ? String(value) : ""}
           placeholder="0"
+          placeholderTextColor={useThemeColor("graphite")}
           onChangeText={update}
         />
         <Button
@@ -225,7 +227,9 @@ export function Quantity({
         </Button>
       </View>
       {invalid && (
-        <Text role="alert">Use whole numbers up to 2,147,483,647.</Text>
+        <Text role="alert" accessibilityLiveRegion="polite">
+          Use whole numbers up to 2,147,483,647.
+        </Text>
       )}
     </View>
   );

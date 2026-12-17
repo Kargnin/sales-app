@@ -1,19 +1,13 @@
 import { useState } from "react";
-import {
-  View,
-  ScrollView,
-  Share,
-  Linking,
-  useWindowDimensions,
-} from "react-native";
+import { View, ScrollView, Share, Linking } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   entityIdSchema,
   hasPermission,
   isAvailableShop,
   type Shop,
 } from "@sales-app/shared";
+import { useAdminLayout } from "../../../src/components/layout/use-admin-layout";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
 import { Card } from "../../../src/components/ui/card";
@@ -44,8 +38,7 @@ export default function ShopDetailScreen() {
 
 function Details({ id }: { id: string }) {
   const { shopMaps, mapsError } = getShopMaps();
-  const insets = useSafeAreaInsets();
-  const wide = useWindowDimensions().width >= 768;
+  const wide = useAdminLayout().contentWidth >= 768;
   const { detail, change, denied, conflict, focused } = useShop(id);
   const { data: shop, isPending, error, refetch } = detail;
   const online = useOnline();
@@ -105,7 +98,7 @@ function Details({ id }: { id: string }) {
   return (
     <ScrollView
       className="flex-1 bg-canvas"
-      contentContainerStyle={{ paddingBottom: insets.bottom + 84 }}
+      contentContainerStyle={{ paddingBottom: 16 }}
       contentInsetAdjustmentBehavior="automatic"
     >
       <Stack.Screen options={{ title: "Shop Details" }} />

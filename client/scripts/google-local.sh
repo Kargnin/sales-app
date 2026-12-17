@@ -12,4 +12,4 @@ export EXPO_PUBLIC_FIREBASE_API_KEY=demo
 export EXPO_PUBLIC_FIREBASE_APP_ID=demo
 export EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:19089
 export EXPO_PUBLIC_FIRESTORE_EMULATOR_HOST=127.0.0.1:18180
-exec node --dns-result-order=ipv4first --env-file=.env.local "$(command -v expo)" start --localhost --port 8081
+exec node --dns-result-order=ipv4first --env-file=.env.local "$(command -v expo)" start --localhost --port 8081 --clear

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { OrderDetail, OrderSummary } from "@sales-app/shared";
+import { ModalStatusBar } from "../../components/layout/modal-status-bar";
 import { LoadError } from "../../components/shared/LoadError";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
@@ -69,7 +70,11 @@ function Preview({
   const { top, bottom } = useSafeAreaInsets();
   const { data, isFetching, error, refetch } = useOrderSummary(id);
   return (
-    <Modal onRequestClose={onClose}>
+    <Modal
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={onClose}
+    >
       <View
         className="flex-1 bg-canvas"
         style={{ paddingTop: top, paddingBottom: bottom }}
@@ -100,6 +105,7 @@ function Preview({
             )}
           </View>
         </ScrollView>
+        <ModalStatusBar height={top} />
       </View>
     </Modal>
   );

@@ -1,7 +1,7 @@
-import { FlatList, View, useWindowDimensions } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FlatList, View } from "react-native";
 import type { ReactElement } from "react";
 import { isAvailableShop, type Shop } from "@sales-app/shared";
+import { useAdminLayout } from "../../components/layout/use-admin-layout";
 import { Text } from "../../components/ui/text";
 import { Card } from "../../components/ui/card";
 import { ShopCard } from "./ShopCard";
@@ -27,12 +27,9 @@ export function ShopGridView({
   onOrder,
   footer,
 }: ShopGridViewProps) {
-  const insets = useSafeAreaInsets();
-  const { width, fontScale } = useWindowDimensions();
-  const columns = Math.min(
-    4,
-    Math.max(1, Math.floor((width - 20) / (170 * Math.max(1, fontScale)))),
-  );
+  const { columns: gridColumns, contentWidth } = useAdminLayout();
+  const wide = contentWidth >= 768;
+  const columns = wide ? 1 : gridColumns;
   return (
     <FlatList
       key={columns}
@@ -45,15 +42,16 @@ export function ShopGridView({
       onRefresh={onRefresh}
       contentContainerStyle={{
         paddingHorizontal: 10,
-        paddingBottom: insets.bottom + 84,
+        paddingBottom: 16,
       }}
       renderItem={({ item }) => (
         <View
           style={{ width: `${100 / columns}%`, paddingHorizontal: 6 }}
-          className="pb-3"
+          className={wide ? "pb-1" : "pb-3"}
         >
           <ShopCard
             shop={item}
+            wide={wide}
             onPress={() => onShopPress(item)}
             onReview={() => onReview(item)}
             onOrder={isAvailableShop(item) ? () => onOrder(item) : undefined}

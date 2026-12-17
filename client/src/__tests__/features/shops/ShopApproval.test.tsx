@@ -150,7 +150,7 @@ it("opens the dashboard count, filters pending shops, waits for approval and upd
   expect(await screen.findByText("No pending approvals")).toBeVisible();
   await user.press(await button("Back"));
   expect(await button("Shops awaiting approval, 0")).toBeVisible();
-});
+}, 15_000);
 
 it("opens the Shop list review, requires a rejection reason and preserves the same request after a lost response", async () => {
   const user = userEvent.setup();

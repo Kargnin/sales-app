@@ -1,4 +1,4 @@
-import { render, screen, userEvent } from "@testing-library/react-native";
+import { act, render, screen, userEvent } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import AllShopsScreen from "../../../../app/(admin)/shops/index";
 import ShopDetailScreen from "../../../../app/(admin)/shops/[id]";
@@ -91,6 +91,25 @@ it("consumes paged shop lists and hides embedded map controls for web", async ()
   expect(fetchMock.mock.calls[1][0]).toEqual(
     `https://api.test/api/shops?cursor=${cursor}&limit=10&sort=name_asc`,
   );
+});
+
+it("retries a failed refresh of both saved shops and pending approvals in one tap", async () => {
+  const user = userEvent.setup();
+  const online = globalThis.fetch;
+  fetchMock
+    .mockResolvedValueOnce(response({ shops: [store], pagination }))
+    .mockResolvedValueOnce(response({ shops: [bakery], pagination }));
+  const client = await renderScreen(<AllShopsScreen />);
+  expect(await screen.findByText("Pending approvals (3)")).toBeVisible();
+  globalThis.fetch = jest.fn().mockRejectedValue(new TypeError("offline"));
+  await act(() => client.invalidateQueries());
+  expect(await screen.findByText(/Showing saved shops/)).toBeVisible();
+  expect(screen.getByText(store.name)).toBeVisible();
+  expect(screen.getByText("Pending approvals")).toBeVisible();
+  globalThis.fetch = online;
+  await user.press(button("Retry"));
+  expect(await screen.findByText(bakery.name)).toBeVisible();
+  expect(await screen.findByText("Pending approvals (3)")).toBeVisible();
 });
 
 it("displays coordinates, Open in Maps and manual entry on web without a picker or map preview", async () => {
@@ -187,9 +206,16 @@ it("registers on web with a country code and manual coordinates, then offers an 
     "  Shree General Store ",
   );
   const phone = screen.getByLabelText("Primary phone");
+  expect(phone).toHaveProp("accessibilityHint", "Required");
   await user.paste(phone, "9876543210");
   await user.press(button("Continue"));
-  expect(screen.getByText(/country code, with 8 to 15/)).toBeVisible();
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent(/country code, with 8 to 15/);
+  expect(alert).toHaveProp("accessibilityLiveRegion", "polite");
+  expect(phone).toHaveProp(
+    "accessibilityHint",
+    expect.stringMatching(/country code/),
+  );
   await user.clear(phone);
   await user.paste(phone, "+91 (98765) 432-10");
   await user.press(button("Continue"));

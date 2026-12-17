@@ -38,7 +38,6 @@ export function OrderReview({
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
       contentContainerStyle={{ padding: 16, gap: 16 }}
     >
       <Card className="gap-1 p-4">

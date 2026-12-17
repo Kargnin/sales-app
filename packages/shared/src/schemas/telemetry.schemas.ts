@@ -15,6 +15,7 @@ export const telemetryEventSchema = z.discriminatedUnion('event', [
   z.object({
     event: z.literal('app_error'),
     component: z.enum([
+      'app',
       'auth',
       'shops',
       'visits',

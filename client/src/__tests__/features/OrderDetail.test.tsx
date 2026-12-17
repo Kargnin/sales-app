@@ -171,7 +171,7 @@ it("shows fixed INR lines and provenance, then advances only through the permitt
   }
   expect(screen.queryByText("Cancel order")).not.toBeOnTheScreen();
   expect(screen.queryByText("Mark delivered")).not.toBeOnTheScreen();
-});
+}, 15_000);
 
 it("corrects a factual mistake only after confirming a specific target, preserving the original event", async () => {
   const dispatch: OrderHistoryEntry = {

@@ -27,7 +27,7 @@ export function ShopMapItem({
         accessibilityLabel={`Show ${shop.name} on map`}
         accessibilityState={{ selected: isSelected }}
         accessibilityHint={`${shopStatusLabel(shop)}, ${shop.primaryPhone}`}
-        className="flex-1 min-h-12 justify-center"
+        className="flex-1 min-h-[48px] justify-center"
       >
         <Text variant="label-medium" color="charcoal" numberOfLines={2}>
           {shop.name}
@@ -41,7 +41,7 @@ export function ShopMapItem({
       </TouchableOpacity>
       <TouchableOpacity
         onPress={() => onShopPress(shop)}
-        className="w-12 h-12 rounded-full bg-surface-recessed items-center justify-center border border-stone-border"
+        className="w-[48px] h-[48px] rounded-full bg-surface-recessed items-center justify-center border border-stone-border"
         accessibilityLabel={`View details for ${shop.name}`}
         accessibilityRole="button"
       >

@@ -1,7 +1,7 @@
 import "../global.css";
 
 import { useEffect } from "react";
-import { Stack } from "expo-router";
+import { Stack, type ErrorBoundaryProps } from "expo-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   Inter_400Regular,
@@ -15,12 +15,27 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { observeReadLifecycle } from "../src/lib/readLifecycle";
+import { reportError, startTelemetry } from "../src/lib/telemetry";
 import { queryClient } from "../src/lib/queryClient";
 import { observeWebSession, useAuthStore } from "../src/stores/authStore";
 import { Button } from "../src/components/ui/button";
 import { Text } from "../src/components/ui/text";
 import { CheckingSession } from "../src/components/layout/route-guard";
 import { ClosureRecovery } from "../src/features/settings/closure-recovery";
+
+startTelemetry();
+
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => reportError(error, "render"), [error]);
+  return (
+    <View className="flex-1 bg-canvas justify-center items-center px-6">
+      <View className="w-full max-w-sm gap-4">
+        <Text accessibilityRole="alert">Couldn’t display this screen.</Text>
+        <Button onPress={retry}>Try again</Button>
+      </View>
+    </View>
+  );
+}
 
 export default function RootLayout() {
   return (

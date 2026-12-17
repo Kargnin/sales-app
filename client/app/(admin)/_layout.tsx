@@ -1,10 +1,17 @@
 import { router, Tabs, useSegments } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { View, Image, TouchableOpacity } from "react-native";
+import {
+  View,
+  Image,
+  TouchableOpacity,
+  useWindowDimensions,
+} from "react-native";
 import type { User } from "@sales-app/shared";
 import { Text } from "../../src/components/ui/text";
 import { RouteGuard } from "../../src/components/layout/route-guard";
+import { useAdminLayout } from "../../src/components/layout/use-admin-layout";
+import { useThemeColor } from "../../src/components/ui/use-theme-color";
 import { SideMenu } from "../../src/components/layout/SideMenu";
 import {
   adminTabs,
@@ -14,18 +21,22 @@ import {
 import { useNotificationCount } from "../../src/hooks/queries/useNotifications";
 import { useUIStore } from "../../src/stores/uiStore";
 
-const EMBER_ORANGE = "#ff3e00";
-const GRAPHITE = "#474645";
-const MIDNIGHT = "#121212";
-const CANVAS = "#fbfaf9";
-const STONE_BORDER = "#f2f0ed";
+// Share the width by label length, including the tab button's inner padding.
+const tabWidths: Record<string, number> = {
+  dashboard: 96,
+  shops: 62,
+  orders: 68,
+  products: 76,
+  team: 58,
+};
+
 const mascotPartner = require("../../assets/mascot_partner.png");
 
-function greeting() {
+function greeting(name: string) {
   const hour = new Date().getHours();
-  if (hour >= 5 && hour < 12) return "Good morning, Partner";
-  if (hour >= 12 && hour < 18) return "Good afternoon, Partner";
-  return "Good evening, Partner";
+  if (hour >= 5 && hour < 12) return `Good morning, ${name}`;
+  if (hour >= 12 && hour < 18) return `Good afternoon, ${name}`;
+  return `Good evening, ${name}`;
 }
 
 function NotificationBell() {
@@ -44,7 +55,11 @@ function NotificationBell() {
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <Ionicons name="notifications-outline" size={24} color={MIDNIGHT} />
+      <Ionicons
+        name="notifications-outline"
+        size={24}
+        color={useThemeColor("midnight")}
+      />
       {!error && count !== undefined && count > 0 && (
         <View className="absolute -top-1 -right-1 min-w-5 min-h-5 items-center rounded-pill bg-ember-orange px-1">
           <Text
@@ -61,7 +76,7 @@ function NotificationBell() {
   );
 }
 
-function GlobalHeader() {
+function GlobalHeader({ user, pinned }: { user: User; pinned: boolean }) {
   const insets = useSafeAreaInsets();
   const segments = useSegments();
   const activeTab = segments.at(1);
@@ -76,86 +91,122 @@ function GlobalHeader() {
     return null;
   const title =
     activeTab === "dashboard"
-      ? greeting()
+      ? greeting(user.username)
       : [...adminTabs, settingsItem].find((item) => item.name === activeTab)
           ?.label;
 
   return (
     <View
-      className="flex-row items-center gap-3 px-4 border-b border-stone-border bg-canvas"
+      className="border-b border-stone-border bg-canvas"
       style={{ paddingTop: insets.top + 12, paddingBottom: 12 }}
     >
-      <TouchableOpacity
-        onPress={openDrawer}
-        className="w-[48px] h-[48px] rounded-full bg-mascot-peach overflow-hidden border border-stone-border"
-        activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel="Open side menu"
-      >
-        <Image
-          source={mascotPartner}
-          style={{
-            width: "100%",
-            height: "100%",
-            transform: [{ scale: 1.15 }],
-          }}
-          resizeMode="cover"
-        />
-      </TouchableOpacity>
-      <Text
-        variant="heading"
-        color="charcoal"
-        className="flex-1 text-[21px] leading-[26px]"
-        role="heading"
-      >
-        {title}
-      </Text>
-      <NotificationBell key={activeTab} />
+      <View className="w-full self-center max-w-5xl flex-row items-center gap-3 px-4">
+        {!pinned && (
+          <TouchableOpacity
+            onPress={openDrawer}
+            className="w-[48px] h-[48px] rounded-full bg-mascot-peach overflow-hidden border border-stone-border"
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Open side menu"
+          >
+            <Image
+              source={mascotPartner}
+              style={{
+                width: "100%",
+                height: "100%",
+                transform: [{ scale: 1.15 }],
+              }}
+              resizeMode="cover"
+            />
+          </TouchableOpacity>
+        )}
+        <Text
+          variant="heading"
+          color="charcoal"
+          className="flex-1 min-w-0 text-[19px] leading-[25px] sm:text-[21px] sm:leading-[26px]"
+          accessibilityLabel={title}
+          numberOfLines={3}
+          role="heading"
+        >
+          {title}
+        </Text>
+        <NotificationBell key={activeTab} />
+      </View>
     </View>
   );
 }
 
 function AdminTabs({ user }: { user: User }) {
   const insets = useSafeAreaInsets();
+  const segments = useSegments();
   const items = getMenuItems(user.role);
+  const { menuWidth } = useAdminLayout();
+  const { width } = useWindowDimensions();
+  const pinned = menuWidth > 0;
+  const active = useThemeColor("ember-ink");
+  const inactive = useThemeColor("graphite");
+  const canvas = useThemeColor("canvas");
+  const border = useThemeColor("stone-border");
 
   return (
-    <SideMenu user={user} items={items}>
-      <View className="flex-1 bg-canvas">
-        <GlobalHeader />
+    <SideMenu user={user} items={items} menuWidth={menuWidth}>
+      <View
+        className="flex-1 bg-canvas"
+        style={{ paddingBottom: pinned ? insets.bottom : 0 }}
+      >
+        <GlobalHeader user={user} pinned={pinned} />
         <Tabs
           backBehavior="history"
+          tabBar={pinned ? () => null : undefined}
           screenOptions={{
             headerShown: false,
-            tabBarActiveTintColor: MIDNIGHT,
-            tabBarInactiveTintColor: GRAPHITE,
+            tabBarActiveTintColor: active,
+            tabBarInactiveTintColor: inactive,
+            tabBarLabelPosition: "below-icon",
             tabBarStyle: {
-              position: "absolute",
-              bottom: 0,
-              left: 0,
-              right: 0,
-              backgroundColor: CANVAS,
+              backgroundColor: canvas,
               borderTopWidth: 1,
-              borderTopColor: STONE_BORDER,
+              borderTopColor: border,
               height: insets.bottom + 66,
-              paddingTop: 8,
-              paddingBottom: insets.bottom + 4,
+              paddingTop: 4,
+              paddingBottom: insets.bottom,
             },
-            tabBarLabelStyle: {
-              fontFamily: "Inter_500",
-              fontSize: 12,
-            },
+            tabBarLabel: ({ focused, children }) => (
+              <Text
+                variant="caption"
+                color={focused ? "ember" : "graphite"}
+                className="font-body-medium"
+                selectable={false}
+                numberOfLines={1}
+                maxFontSizeMultiplier={Math.max(1, Math.min(width / 270, 1.5))}
+              >
+                {children}
+              </Text>
+            ),
           }}
         >
-          {adminTabs.map((item) => (
+          {adminTabs.map((item, index) => (
             <Tabs.Protected key={item.name} guard={items.includes(item)}>
               <Tabs.Screen
                 name={item.name}
+                listeners={{
+                  tabPress(event) {
+                    // A Visit or notification can open detail as the sole
+                    // screen. Reselecting the tab should still open its list.
+                    if (
+                      segments.at(1) === item.name &&
+                      segments.at(2) === "[id]"
+                    ) {
+                      event.preventDefault();
+                      router.dismissTo(item.href);
+                    }
+                  },
+                }}
                 options={{
                   title: item.tabLabel,
-                  // Give "Dashboard" enough room next to shorter tab names on narrow phones.
+                  tabBarAccessibilityLabel: `${item.tabLabel}, tab, ${index + 1} of ${adminTabs.length}`,
                   tabBarItemStyle: {
-                    flex: item.name === "dashboard" ? 1.25 : 1,
+                    flex: width < 500 ? tabWidths[item.name] : 1,
                   },
                   tabBarHideOnKeyboard:
                     item.name === "shops" ||
@@ -166,7 +217,7 @@ function AdminTabs({ user }: { user: User }) {
                     <Ionicons
                       name={focused ? item.activeIcon : item.icon}
                       size={22}
-                      color={focused ? EMBER_ORANGE : color}
+                      color={color}
                     />
                   ),
                 }}

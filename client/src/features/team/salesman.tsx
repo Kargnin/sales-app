@@ -2,6 +2,7 @@ import { Pressable, TextInput, useWindowDimensions, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { Salesman, Team, TeamQuery } from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
+import { useThemeColor } from "../../components/ui/use-theme-color";
 import { Text } from "../../components/ui/text";
 
 function statusOf(member: Salesman) {
@@ -78,9 +79,10 @@ export function SalesmanFilters({
   const compact = width / fontScale < 380;
   return (
     <>
-      <View className="flex-row items-center gap-2 border border-stone-border rounded-pill bg-surface pl-4 pr-1">
+      <View className="flex-row items-center gap-2 border border-ash rounded-pill bg-surface pl-4 pr-1">
         <Ionicons name="search-outline" size={18} />
         <TextInput
+          placeholderTextColor={useThemeColor("graphite")}
           accessibilityLabel="Search by username"
           placeholder="Search by username"
           maxLength={100}

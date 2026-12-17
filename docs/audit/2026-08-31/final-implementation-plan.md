@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. ADM-11 passed [CI at `edb434d`](https://github.com/Kargnin/sales-app/actions/runs/49980180695). Start ADM-13 after local acceptance and push of [ADM-12](./admin-first-backlog.md#adm-12--finish-required-profile-settings-and-tenant-closure-ux). Client, Server and Shared CI must pass before merge.
+Updated 17 December 2026. ADM-12 passed [CI at `894f952`](https://github.com/Kargnin/sales-app/actions/runs/49982703296). Start ADM-14 after local acceptance and push of [ADM-13](./admin-first-backlog.md#adm-13--admin-responsive-accessibility-and-performance-pass). Client, Server and Shared CI must pass before merge.
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 

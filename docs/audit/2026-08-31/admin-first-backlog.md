@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-11 passed CI. ADM-12 covers profile, settings and business closure. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-12 passed CI. ADM-13 covers Admin layout, performance and diagnostics. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -545,7 +545,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-02`–`FND-05`, `FND-08`
 
-**Status:** Independent review, 817 tests across 78 suites and the Android emulator walkthrough passed. CI pending.
+**Status:** Independent review, 817 tests across 78 suites and the Android emulator walkthrough passed. Client, Server and Shared passed [CI at `894f952`](https://github.com/Kargnin/sales-app/actions/runs/49982703296).
 
 - [x] Replace the More placeholder with only supported destinations.
 - [x] Build profile editing, linked provider and session management and useful tenant settings.
@@ -554,7 +554,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Keep actor/Tenant-aware audit events in the relevant entity timelines and server projections; do not build a separate generic audit-viewer screen in v1.
 - [x] Add clear destructive-action confirmations and session/cache consequences.
 - [x] Add one guarded Tenant-closure action with clear 30-day grace/finality copy and a limited cancel-closure path; do not add record-by-record deletion, a privacy centre, custom retention controls, or legal-hold editing to ordinary Admin settings.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared CI before merge.
 
 **Demo.** In a disposable emulator business, sign in twice as the same Admin. Open **Profile & settings** from the side menu. Save and clear a phone number, then **Sign out other sessions**. Check that the current session keeps its draft and the other session loses access. Set **Visit session timeout** to 5 minutes and verify that only new Visits use the change.
 
@@ -568,21 +568,28 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `FND-08`, `ADM-00`–`ADM-12`
 
-- [ ] Design explicit phone, tablet, and desktop layouts for Admin-dense screens.
-- [ ] Show INR amounts with Indian digit grouping (₹2,36,400.15) across Admin screens. Preserve exact decimal values and check large totals at increased text sizes.
-- [ ] Keep the Dashboard tab label readable at 360 dp with 130% text. The Android emulator truncated it at that size.
-- [ ] Check the first tests in [ShopApproval](../../../client/src/__tests__/features/shops/ShopApproval.test.tsx) and [OrderDetail](../../../client/src/__tests__/features/OrderDetail.test.tsx) under cold CI conditions. Each previously hit Jest’s five-second limit. If needed, scope any timeout adjustment to those two integration cases and keep all assertions, query waits and the global timeout intact.
-- [ ] Personalize the Dashboard greeting with the signed-in Admin or business name. Check long names on narrow phones with the menu and notification buttons visible.
-- [ ] Use virtualized lists and render only active expensive views.
-- [ ] Audit keyboard/focus, screen-reader labels, touch targets, contrast, reduced motion, text scaling, validation announcement, and bright-light readability.
-- [ ] Check Android system status icon contrast on the light Order Summary preview.
-- [ ] Measure the in-memory JPEG preview on a representative Android device. A development build warned about base64 conversion in `Response.blob()`.
-- [ ] Show a Back button when **View shop** opens Shop details directly from a Visit on Android. During ADM-10 the first direct opening had no on-screen Back button. Android system Back and the web Back link both returned to Visit details.
-- [ ] Keep **Review order** visible during Android Product search. On the ADM-07 emulator, Back dismisses the keyboard to reveal it.
-- [ ] Keep **Continue** visible while entering a Shop phone number on Android. In the ADM-04 emulator check, pressing Back to dismiss the numeric keyboard revealed the button. After a failed Shops refresh, verify Retry also restores the pending count without another pull.
-- [ ] Integrate PostHog analytics and crash reports using the DEC-040 allowlist. Check outbound analytics and crash payloads for sensitive data, prevent session replay, reset on sign-out and verify reporting outages do not delay or break the app.
-- [ ] Measure cold and warm navigation, prefetch behavior and private-data cleanup under slow connections and User changes.
-- [ ] Profile native list/map/detail transitions and web list/detail transitions with large Tenant datasets on representative devices; do not load an embedded map on web.
+**Status:** Independent review and 834 automated tests passed locally. See [Android and web measurements](./admin-responsive-verification.md). CI pending.
+
+- [x] Design explicit phone, tablet, and desktop layouts for Admin-dense screens.
+- [x] Show INR amounts with Indian digit grouping (₹2,36,400.15) across Admin screens. Preserve exact decimal values and check large totals at increased text sizes.
+- [x] Keep the Dashboard tab label readable at 360 dp with 130% text. The Android emulator previously truncated it at that size.
+- [x] Check the first tests in [ShopApproval](../../../client/src/__tests__/features/shops/ShopApproval.test.tsx) and [OrderDetail](../../../client/src/__tests__/features/OrderDetail.test.tsx) under cold CI conditions. Each previously hit Jest’s five-second limit. The two cases now have a 15-second limit. Assertions, query waits and the global timeout are unchanged.
+- [x] Personalize the Dashboard greeting with the signed-in Admin or business name. Check long names on narrow phones with the menu and notification buttons visible.
+- [x] Use virtualized lists and render only active expensive views.
+- [x] Audit keyboard focus, screen-reader labels, touch targets, contrast, reduced motion, text scaling and validation alert markup.
+- [ ] Verify spoken feedback and bright-light readability on physical Android hardware.
+- [x] Check Android system status icon contrast on the light Order Summary preview.
+- [x] Measure the in-memory JPEG preview on the Android emulator after removing the `Response.blob()` conversion.
+- [x] Show a Back button when **View shop** opens Shop details directly from a Visit on Android. During ADM-10 the first direct opening had no on-screen Back button. Android system Back and the web Back link both returned to Visit details.
+- [x] Keep **Review order** visible during Android Product search. In ADM-07, the keyboard hid this action.
+- [x] Keep **Continue** visible while entering a Shop phone number on Android. In the ADM-04 emulator check, pressing Back to dismiss the numeric keyboard revealed the button. After a failed Shops refresh, verify Retry also restores the pending count without another pull.
+- [x] Integrate PostHog analytics and crash reports using the DEC-040 allowlist. Check outbound analytics and crash payloads for sensitive data, prevent session replay, reset on sign-out and verify reporting outages do not delay or break the app.
+- [x] Measure cold and warm navigation, prefetch behavior and private-data cleanup under slow connections and User changes.
+- [x] Profile native list, map and detail transitions on the emulator and web list and detail transitions in browsers using large synthetic datasets. Keep embedded maps off web.
+- [ ] Repeat navigation and JPEG memory measurements on representative physical hardware.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** With large phone text, check the five tabs and long Dashboard greeting. Open a Shop from Visit history and use the on-screen Back button. Try Shop registration and Order entry with the keyboard visible. Open an Order Summary and check the status icons. On desktop, navigate by keyboard and confirm that the side menu stays visible. See [verification and remaining checks](./implementation-status.md#adm-13--admin-layout-performance-and-diagnostics).
 
 **Acceptance:** supported breakpoints and accessibility checks are documented and pass; large lists and native maps do not show avoidable jank or memory pressure; responsive Admin web workflows do not depend on an embedded map.
 

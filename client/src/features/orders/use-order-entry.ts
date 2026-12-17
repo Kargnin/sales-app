@@ -17,6 +17,7 @@ import {
   type User,
 } from "@sales-app/shared";
 import { ApiError, apiClient } from "../../lib/apiClient";
+import { trackOutcome } from "../../lib/telemetry";
 import { useAuthStore } from "../../stores/authStore";
 import {
   clearOrderDraft,
@@ -213,9 +214,14 @@ export function useOrderEntry(user: User, onAccepted: (id: string) => void) {
           ),
           { method: "POST", body },
         );
+        trackOutcome("order_submission", "success");
         accepted(receipt.id, id);
       } catch (e) {
         if (!ownsSubmission(id)) return;
+        trackOutcome(
+          "order_submission",
+          e instanceof ApiError && e.status < 500 ? "rejected" : "error",
+        );
         setChecked(null);
         if (!(e instanceof ApiError) || e.status >= 500) throw e;
         // A prior attempt can commit between a status check and this POST.

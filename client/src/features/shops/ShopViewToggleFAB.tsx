@@ -1,5 +1,6 @@
 import { Pressable } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useThemeColor } from "../../components/ui/use-theme-color";
 
 interface ShopViewToggleFABProps {
   viewMode: "grid" | "map";
@@ -16,12 +17,12 @@ export function ShopViewToggleFAB({
       onPress={onToggle}
       accessibilityRole="button"
       accessibilityLabel={isGrid ? "Switch to Map view" : "Switch to Grid view"}
-      className="h-12 w-12 items-center justify-center rounded-pill bg-midnight active:opacity-80"
+      className="h-[48px] w-[48px] items-center justify-center rounded-pill bg-midnight active:opacity-80"
     >
       <Ionicons
         name={isGrid ? "map-outline" : "grid-outline"}
         size={22}
-        color="#ffffff"
+        color={useThemeColor("surface")}
       />
     </Pressable>
   );

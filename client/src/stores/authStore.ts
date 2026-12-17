@@ -23,6 +23,7 @@ import {
 } from "../lib/provider";
 import { closeFirebaseReads } from "../lib/firebaseReads";
 import { queryClient } from "../lib/queryClient";
+import { resetTelemetry, trackOutcome } from "../lib/telemetry";
 import { clearVisitPhotoCache } from "../lib/visitPhotoCache";
 import { openOrderDraft } from "./orderDraft";
 import { useUIStore } from "./uiStore";
@@ -46,6 +47,7 @@ let registration: { owner: number; pending?: Promise<void> } | null = null;
 
 function clearPrivateData() {
   registration = null;
+  resetTelemetry();
   queryClient.clear();
   clearVisitPhotoCache();
   useUIStore.getState().closeDrawer();
@@ -125,7 +127,7 @@ async function loadIdentity(
   if (attempt !== generation) return;
   try {
     const user = await requestJson("/api/users/me", userSchema, {}, expectedId);
-    if (attempt === generation)
+    if (attempt === generation) {
       useAuthStore.setState({
         status: "signedIn",
         user,
@@ -133,8 +135,19 @@ async function loadIdentity(
         closure: null,
         authError: null,
       });
+      if (signingIn) trackOutcome("sign_in", "success");
+    }
   } catch (error) {
     if (attempt !== generation) return;
+    if (signingIn)
+      trackOutcome(
+        "sign_in",
+        error instanceof ApiError && error.membership
+          ? "success"
+          : error instanceof ApiError && error.status < 500
+            ? "rejected"
+            : "error",
+      );
     if (error instanceof ApiError && error.status === 403 && error.closing) {
       await enterRecovery(error.closing);
     } else if (
@@ -336,7 +349,10 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   login: async (provider) => {
     const attempt = ++generation;
     set({ authError: null });
-    const result = await signInProvider(provider);
+    const result = await signInProvider(provider).catch((error) => {
+      if (attempt === generation) trackOutcome("sign_in", "error");
+      throw error;
+    });
     if (attempt !== generation) {
       if (get().status === "signedOut") await clearProviderCookie();
       return;

@@ -1,5 +1,11 @@
 import "react-native-reanimated";
-import { act, screen, userEvent } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  screen,
+  userEvent,
+} from "@testing-library/react-native";
+import { Dimensions } from "react-native";
 import { onlineManager } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
@@ -71,11 +77,63 @@ afterEach(() => {
   queryClient.clear();
   globalThis.fetch = originalFetch;
   [totals, orders, visits].forEach((mock) => mock.mockReset());
+  jest.restoreAllMocks();
+});
+
+it("keeps the five labeled tabs and the account menu at large phone text sizes", async () => {
+  jest.spyOn(Dimensions, "get").mockReturnValue({
+    width: 360,
+    height: 720,
+    scale: 2,
+    fontScale: 1.3,
+  });
+  await open();
+  expect(await screen.findByLabelText("Dashboard, tab, 1 of 5")).toBeVisible();
+  expect(screen.getByLabelText("Team, tab, 5 of 5")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Open side menu" })).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "Navigate to Dashboard" }),
+  ).toBeNull();
+  await press("Open side menu");
+  expect(screen.queryByLabelText("Refresh dashboard")).toBeNull();
+  expect(
+    screen.getByRole("link", { name: "Navigate to Dashboard" }),
+  ).toBeSelected();
+  await fireEvent(screen.getByLabelText("Admin navigation"), "requestClose");
+  expect(screen.getByLabelText("Refresh dashboard")).toBeVisible();
+  expect(screen.queryByLabelText("Admin navigation")).toBeNull();
+});
+
+it("pins one keyboard-accessible menu on desktop and keeps the signed-in identity", async () => {
+  jest.spyOn(Dimensions, "get").mockReturnValue({
+    width: 1280,
+    height: 820,
+    scale: 1,
+    fontScale: 1,
+  });
+  await open();
+  expect(
+    await screen.findByRole("link", { name: "Navigate to Dashboard" }),
+  ).toBeSelected();
+  expect(
+    screen.getByRole("link", { name: "Open profile for Owner" }),
+  ).toBeVisible();
+  expect(screen.queryByLabelText("Dashboard, tab, 1 of 5")).toBeNull();
+  expect(screen.queryByLabelText("Open side menu")).toBeNull();
+  await userEvent
+    .setup()
+    .press(screen.getByRole("link", { name: "Navigate to Orders" }));
+  expect(await screen.findByLabelText("Search by shop name")).toBeVisible();
 });
 
 it("shows the Admin's all-time order value and accepted visits separately from current accounts and pending shops", async () => {
   await open();
-  expect(await screen.findByText("₹236400.15")).toBeVisible();
+  expect(await screen.findByText("₹2,36,400.15")).toBeVisible();
+  expect(
+    screen.getByRole("heading", {
+      name: /Good (morning|afternoon|evening), Owner/,
+    }),
+  ).toBeVisible();
   expect(screen.getByText("Order value")).toBeVisible();
   expect(screen.getByText(/All time · Excludes cancellations/)).toBeVisible();
   expect(screen.getByText("Active Salesmen")).toBeVisible();
@@ -179,7 +237,7 @@ it("retains saved rows on a network failure, retries just that section and marks
   expect(visits).toHaveBeenCalledTimes(2);
   await act(() => onlineManager.setOnline(false));
   expect(await screen.findByRole("alert")).toHaveTextContent(/offline/i);
-  expect(screen.getByText("₹236400.15")).toBeVisible();
+  expect(screen.getByText("₹2,36,400.15")).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Refresh dashboard" }),
   ).toBeDisabled();
@@ -187,13 +245,13 @@ it("retains saved rows on a network failure, retries just that section and marks
 
 it("clears private totals and recent rows after a denied refresh", async () => {
   await open();
-  expect(await screen.findByText("₹236400.15")).toBeVisible();
+  expect(await screen.findByText("₹2,36,400.15")).toBeVisible();
   totals.mockImplementation(() => reply({ error: "Forbidden" }, 403));
   await press("Refresh dashboard");
   expect(
     await screen.findByRole("heading", { name: "Access denied" }),
   ).toBeVisible();
-  expect(screen.queryByText("₹236400.15")).not.toBeOnTheScreen();
+  expect(screen.queryByText("₹2,36,400.15")).not.toBeOnTheScreen();
   expect(screen.queryByText(order.shopName)).not.toBeOnTheScreen();
   expect(
     queryClient.getQueryData([...scope, "dashboard", "metrics"]),

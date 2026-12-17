@@ -3,7 +3,11 @@ import { Linking } from "react-native";
 import { act, screen, userEvent, waitFor } from "@testing-library/react-native";
 import { onlineManager } from "@tanstack/react-query";
 import { renderRouter } from "expo-router/testing-library";
-import type { AdminVisitDetail, Notification } from "@sales-app/shared";
+import {
+  MAX_VISIT_PHOTO_BYTES,
+  type AdminVisitDetail,
+  type Notification,
+} from "@sales-app/shared";
 import { queryClient } from "../../lib/queryClient";
 import { shopAdmin, store } from "../../test/shop-fixtures";
 import { orderDetail } from "../../test/order-detail";
@@ -73,6 +77,9 @@ beforeEach(() => {
       const { pathname, searchParams } = new URL(String(input));
       if (pathname === "/api/users/me") return reply(session());
       if (pathname === "/api/users") return reply(visitTeam);
+      if (pathname === "/api/shops")
+        return reply({ shops: [store], pagination });
+      if (pathname === "/api/shops/" + store.id) return reply(store);
       if (pathname === "/api/notifications")
         return reply({
           notifications: notices,
@@ -240,6 +247,26 @@ it("opens only the Admin notification intent and links the exact reference, both
   expect(await screen.findByText("Spoke to the manager.")).toBeVisible();
 });
 
+it("returns directly to the same visit from the first and repeated Shop links", async () => {
+  await open();
+  for (let i = 0; i < 2; i++) {
+    await press("View shop");
+    expect(await screen.findByText("Business information")).toBeVisible();
+    await press("Back");
+    expect(await screen.findByText("Spoke to the manager.")).toBeVisible();
+  }
+});
+
+it("opens the list when reselecting the Shops tab from a Visit link", async () => {
+  await open();
+  await press("View shop");
+  await screen.findByText("Business information");
+  await user.press(await screen.findByLabelText(/^Shops, tab/));
+  expect(
+    await screen.findByRole("button", { name: "Register New Shop" }),
+  ).toBeVisible();
+});
+
 it("requests private photo bytes only on demand and drops evidence after a denied refresh", async () => {
   photo.mockResolvedValueOnce(reply({ error: "Unavailable" }, 404));
   await open();
@@ -261,6 +288,64 @@ it("requests private photo bytes only on demand and drops evidence after a denie
   expect(
     queryClient.getQueryData([shopAdmin.tenantId, shopAdmin.id, "visits", id]),
   ).toBeUndefined();
+});
+
+it("keeps photo bytes out of query state and releases the preview on hide or navigation", async () => {
+  const jpeg = () =>
+    new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]).buffer, {
+      headers: { "Content-Type": "image/jpeg" },
+    });
+  photo.mockImplementation(jpeg);
+  await open();
+  await press("View photo");
+  const label = "Live camera evidence";
+  const image = await screen.findByLabelText(label);
+  expect(image).toHaveProp("source", {
+    uri: "data:image/jpeg;base64,/9j/2Q==",
+  });
+  expect(JSON.stringify(queryClient.getQueriesData({}))).not.toContain(
+    "data:image/",
+  );
+  await press("Hide photo");
+  expect(screen.queryByLabelText(label)).not.toBeOnTheScreen();
+  await press("View photo");
+  expect(await screen.findByLabelText(label)).toBeVisible();
+  await press("View shop");
+  await screen.findByText("Business information");
+  await press("Back");
+  expect(
+    await screen.findByRole("button", { name: "View photo" }),
+  ).toBeVisible();
+  expect(screen.queryByLabelText(label)).not.toBeOnTheScreen();
+  expect(photo).toHaveBeenCalledTimes(2);
+});
+
+it("rejects wrong, empty and oversized photo responses and cancels an in-flight retry", async () => {
+  const image = (size: number) =>
+    new Response(new ArrayBuffer(size), {
+      headers: { "Content-Type": "image/jpeg" },
+    });
+  let finish!: (response: Response) => void;
+  photo
+    .mockResolvedValueOnce(reply({}))
+    .mockResolvedValueOnce(image(0))
+    .mockResolvedValueOnce(image(MAX_VISIT_PHOTO_BYTES + 1))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+  await open();
+  await press("View photo");
+  await press("Retry photo");
+  await press("Retry photo");
+  await press("Retry photo");
+  await press("Cancel photo download");
+  expect(photo.mock.calls.at(-1)?.[0].signal.aborted).toBe(true);
+  await act(() => finish(image(8)));
+  expect(screen.queryByLabelText("Live camera evidence")).not.toBeOnTheScreen();
+  expect(button("View photo")).toBeEnabled();
 });
 
 it.each(["accept", "reject"] as const)(

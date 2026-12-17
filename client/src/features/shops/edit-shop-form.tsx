@@ -1,6 +1,5 @@
 import { Keyboard, ScrollView, View } from "react-native";
 import { Stack, useNavigation } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useForm, FormProvider } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -27,7 +26,6 @@ export function EditShopForm({
   onSubmit: (body: UpdateShopInput) => Promise<Shop>;
   onClose: () => void;
 }) {
-  const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const methods = useForm({
     resolver: zodResolver(editShopFormSchema),
@@ -89,7 +87,7 @@ export function EditShopForm({
       <Stack.Screen options={{ title: "Edit Shop" }} />
       <ScrollView
         className="flex-1 bg-canvas"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 84 }}
+        contentContainerStyle={{ paddingBottom: 16 }}
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustKeyboardInsets

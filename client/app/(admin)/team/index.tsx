@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Salesman, TeamQuery } from "@sales-app/shared";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
@@ -32,7 +31,6 @@ import { ApiError } from "../../../src/lib/apiClient";
 type Panel = "members" | "invitations" | "add";
 
 export default function TeamScreen() {
-  const insets = useSafeAreaInsets();
   const online = useOnline();
   const admin = useAuthStore((state) => state.user);
   const list = useRef<FlatList<Salesman>>(null);
@@ -81,7 +79,7 @@ export default function TeamScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             paddingHorizontal: 16,
-            paddingBottom: insets.bottom + 84,
+            paddingBottom: 16,
           }}
           data={members ? data?.salesmen : []}
           keyExtractor={(item) => item.id}

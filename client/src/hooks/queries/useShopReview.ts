@@ -8,6 +8,8 @@ import {
   type Shop,
 } from "@sales-app/shared";
 import { apiClient, ApiError } from "../../lib/apiClient";
+import { trackOutcome } from "../../lib/telemetry";
+import { useAuthStore } from "../../stores/authStore";
 import { usePrivateKey } from "../usePrivateKey";
 import { useCommand } from "../useCommand";
 import { useOnline } from "../useOnline";
@@ -54,6 +56,16 @@ export function useShopReview(id: string, cursor?: string) {
       client.setQueryData<Shop>([...key, id], shop);
     },
     onSettled: (_, error) => {
+      if (useAuthStore.getState().user?.id === key[1]) {
+        trackOutcome(
+          "shop_review",
+          !error
+            ? "success"
+            : error instanceof ApiError && error.status < 500
+              ? "rejected"
+              : "error",
+        );
+      }
       if (error instanceof ApiError && error.status !== 409) return;
       // A lost response or concurrent decision can also change the queue,
       // related Orders and totals. Refresh reads, never replay the command.

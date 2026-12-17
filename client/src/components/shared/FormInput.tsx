@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { View, TextInput, type KeyboardTypeOptions } from "react-native";
 import { cn } from "../../lib/utils";
 import { Text } from "../ui/text";
+import { useThemeColor } from "../ui/use-theme-color";
 
 interface FormInputProps {
+  ref?: Ref<TextInput>;
   label?: string;
   value: string;
   onChangeText: (text: string) => void;
@@ -21,6 +23,7 @@ interface FormInputProps {
 }
 
 export function FormInput({
+  ref,
   label,
   value,
   onChangeText,
@@ -41,7 +44,7 @@ export function FormInput({
       {/* Label row */}
       {label ? (
         <View className="flex-row items-center gap-0.5">
-          <Text variant="label-medium" color="charcoal">
+          <Text variant="label-medium" color="charcoal" className="shrink">
             {label}
           </Text>
           {required && (
@@ -63,19 +66,21 @@ export function FormInput({
             ? "border-ember-orange"
             : isFocused
               ? "border-midnight"
-              : "border-stone-border",
+              : "border-ash",
         )}
       >
         {icon && <View className="mr-2.5 justify-center">{icon}</View>}
         <TextInput
+          ref={ref}
           accessibilityLabel={label}
+          accessibilityHint={error || (required ? "Required" : undefined)}
           className={cn(
             "flex-1 font-body text-[15px] text-charcoal leading-[22.05px] p-0",
-            multiline ? "min-h-[72px]" : "min-h-[46px]",
+            multiline ? "min-h-[72px]" : "min-h-[48px]",
             !editable && "opacity-60",
           )}
           placeholder={placeholder}
-          placeholderTextColor="#848281"
+          placeholderTextColor={useThemeColor("graphite")}
           value={value}
           onChangeText={onChangeText}
           onFocus={() => setIsFocused(true)}
@@ -96,6 +101,7 @@ export function FormInput({
         <View className="flex-row items-center gap-1">
           <Text
             accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
             variant="caption"
             color="charcoal"
             className="flex-1"

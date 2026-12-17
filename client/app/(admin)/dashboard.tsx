@@ -31,7 +31,7 @@ export default function DashboardScreen() {
   }
 
   return (
-    <TabScreen contentClassName="w-full self-center max-w-6xl p-4 gap-4">
+    <TabScreen contentClassName="w-full self-center max-w-5xl p-4 gap-4">
       <View className="flex-row flex-wrap gap-2 items-center justify-between">
         <Text
           role="heading"
@@ -64,7 +64,7 @@ export default function DashboardScreen() {
           onReview={() => router.push("/shop-approvals")}
         />
       )}
-      <View className="gap-4 lg:flex-row lg:gap-6">
+      <View className="gap-4 md:flex-row md:gap-6">
         <RecentActivity
           kind="orders"
           items={orders.data?.orders}

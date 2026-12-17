@@ -175,10 +175,10 @@ describe("Android Maps configuration", () => {
         response({
           shops: [store],
           pagination: {
-            nextCursor: null,
+            nextCursor: "s".repeat(80),
             currentPage: 1,
-            totalCount: 1,
-            totalPages: 1,
+            totalCount: 11,
+            totalPages: 2,
             limit: 10,
           },
         }),
@@ -194,6 +194,10 @@ describe("Android Maps configuration", () => {
           screen.getByRole("button", { name: "Switch to Map view" }),
         );
         expect(screen.getByTestId("map-view")).toBeOnTheScreen();
+        expect(button("Next")).toBeEnabled();
+        await user.press(button("Switch to Grid view"));
+        expect(screen.queryByTestId("map-view")).not.toBeOnTheScreen();
+        expect(button("Next")).toBeEnabled();
       } else {
         expect(screen.getByText(message)).toBeOnTheScreen();
         expect(screen.queryByText("Map View")).not.toBeOnTheScreen();

@@ -1,7 +1,10 @@
 import { moneySchema } from "@sales-app/shared";
 
 export function formatCurrency(amount: string): string {
-  return `₹${moneySchema.parse(amount)}`;
+  // Keep the decimal string intact. Group the last three rupees, then pairs.
+  return (
+    "₹" + moneySchema.parse(amount).replace(/\B(?=(?:\d{2})*\d{3}\.)/g, ",")
+  );
 }
 
 const timestamp = new Intl.DateTimeFormat("en-IN", {

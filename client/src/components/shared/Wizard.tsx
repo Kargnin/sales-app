@@ -15,6 +15,7 @@ import type { UseFormReturn, FieldValues } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Text } from "../ui/text";
 import { Button } from "../ui/button";
+import { useThemeColor } from "../ui/use-theme-color";
 import { WizardStepIndicator } from "./WizardStepIndicator";
 
 // ---------------------------------------------------------------------------
@@ -161,10 +162,7 @@ function WizardStepWrapper({
 export function Wizard({ config }: WizardProps) {
   const { steps, title, onComplete, onClose } = config;
   const insets = useSafeAreaInsets();
-
-  // Account for the admin tab bar which is positioned absolutely at the bottom.
-  // Tab bar height = insets.bottom + 66 (see admin _layout.tsx)
-  const tabBarClearance = insets.bottom + 70;
+  const iconColor = useThemeColor("graphite");
 
   // ----- state -----
   const [currentStep, setCurrentStep] = useState(0);
@@ -198,6 +196,7 @@ export function Wizard({ config }: WizardProps) {
   }, []);
 
   const handleBack = useCallback(() => {
+    Keyboard.dismiss();
     if (formRef.current) {
       dataRef.current = { ...dataRef.current, ...formRef.current.getValues() };
     }
@@ -217,7 +216,7 @@ export function Wizard({ config }: WizardProps) {
     // 1. Validate current step via react-hook-form
     const form = formRef.current;
     if (form) {
-      const isValid = await form.trigger();
+      const isValid = await form.trigger(undefined, { shouldFocus: true });
       if (!isValid) return;
 
       // Merge validated data into the accumulator
@@ -226,8 +225,8 @@ export function Wizard({ config }: WizardProps) {
     }
 
     // 2. Submit on the last step, otherwise advance
+    Keyboard.dismiss();
     if (isLastStep) {
-      Keyboard.dismiss();
       setIsSubmitting(true);
       setServerFields(undefined);
       setSubmitError(null);
@@ -273,9 +272,9 @@ export function Wizard({ config }: WizardProps) {
 
   return (
     <KeyboardAvoidingView
-      behavior={process.env.EXPO_OS === "ios" ? "padding" : undefined}
+      behavior="padding"
       className="flex-1 bg-canvas"
-      style={{ paddingTop: insets.top, paddingBottom: tabBarClearance }}
+      style={{ paddingTop: insets.top }}
     >
       {/* ---- Header ---- */}
       <View className="flex-row items-center justify-between px-4 py-3 border-b border-stone-border bg-surface">
@@ -283,32 +282,31 @@ export function Wizard({ config }: WizardProps) {
           <TouchableOpacity
             onPress={handleBack}
             disabled={isSubmitting}
-            className="w-12 h-12 rounded-full items-center justify-center bg-surface-recessed"
+            className="w-[48px] h-[48px] rounded-full items-center justify-center bg-surface-recessed"
             accessibilityLabel="Go back to previous step"
             accessibilityRole="button"
           >
-            <Ionicons name="chevron-back" size={20} color="#474645" />
+            <Ionicons name="chevron-back" size={20} color={iconColor} />
           </TouchableOpacity>
         ) : (
-          <View className="w-12" />
+          <View className="w-[48px]" />
         )}
         <Text
           role="heading"
           variant="heading-sm"
           color="charcoal"
-          numberOfLines={1}
-          className="flex-1 text-center mx-3"
+          className="flex-1 text-center mx-2"
         >
           {title}
         </Text>
         <TouchableOpacity
           onPress={onClose}
           disabled={isSubmitting}
-          className="w-12 h-12 rounded-full items-center justify-center bg-surface-recessed"
+          className="w-[48px] h-[48px] rounded-full items-center justify-center bg-surface-recessed"
           accessibilityLabel="Close wizard"
           accessibilityRole="button"
         >
-          <Ionicons name="close" size={18} color="#474645" />
+          <Ionicons name="close" size={18} color={iconColor} />
         </TouchableOpacity>
       </View>
 

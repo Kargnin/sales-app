@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -7,6 +7,7 @@ import {
   type OrderTransitionAction,
   type OrderListItem,
 } from "@sales-app/shared";
+import { useAdminLayout } from "../../../src/components/layout/use-admin-layout";
 import { AdminPageHeader } from "../../../src/components/layout/admin-page-header";
 import { TabScreen } from "../../../src/components/layout/TabScreen";
 import { LoadError } from "../../../src/components/shared/LoadError";
@@ -92,7 +93,7 @@ type Choice = { version: number } & (
 );
 
 function Details({ id }: { id: string }) {
-  const wide = useWindowDimensions().width >= 768;
+  const wide = useAdminLayout().contentWidth >= 768;
   const online = useOnline();
   const client = useQueryClient();
   const [tenantId, userId] = usePrivateKey("orders");

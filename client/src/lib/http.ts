@@ -4,6 +4,7 @@ import {
   z,
   type ApiError as ErrorBody,
 } from "@sales-app/shared";
+import { fromByteArray } from "base64-js";
 import { API_BASE_URL } from "./constants";
 import { getProviderCookie } from "./provider";
 
@@ -57,24 +58,14 @@ export function requestJpeg(
     { signal },
     expectedUser,
     async (response) => {
-      const blob = await response.blob();
-      try {
-        if (
-          blob.type !== "image/jpeg" ||
-          !blob.size ||
-          blob.size > MAX_VISIT_PHOTO_BYTES
-        )
-          throw new SyntaxError();
-        return await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = () => reject(new SyntaxError());
-          reader.readAsDataURL(blob);
-        });
-      } finally {
-        // React Native blobs own native buffers. Browser blobs are GC-managed.
-        if ("close" in blob && typeof blob.close === "function") blob.close();
-      }
+      if (response.headers.get("content-type") !== "image/jpeg")
+        throw new SyntaxError();
+      // Expo's blob() copies this buffer to the native blob store, only for
+      // FileReader to bring it back to JS. Encode the bounded bytes directly.
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (!bytes.length || bytes.length > MAX_VISIT_PHOTO_BYTES)
+        throw new SyntaxError();
+      return "data:image/jpeg;base64," + fromByteArray(bytes);
     },
   );
 }

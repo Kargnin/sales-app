@@ -56,7 +56,7 @@ jobs:
       - name: Unit tests
         run: npm test -- --ci
       - name: Verify app bundles (Expo export, Android)
-        run: npx expo export --platform android
+        run: npx expo export --platform android --clear
 
   server:
     name: Server (typecheck + build + test)

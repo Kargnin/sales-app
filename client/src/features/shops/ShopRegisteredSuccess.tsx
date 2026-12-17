@@ -20,7 +20,7 @@ export function ShopRegisteredSuccess({
         flexGrow: 1,
         justifyContent: "center",
         paddingTop: insets.top + 16,
-        paddingBottom: insets.bottom + 84,
+        paddingBottom: 16,
       }}
     >
       <View className="w-full max-w-md self-center items-center px-6 gap-4">

@@ -592,6 +592,8 @@ The server may issue a Firebase custom token only to a live Better Auth session 
 
 **Accepted 17 December 2026.** Track a small allowlist of product events, outcomes and sanitized crash diagnostics. Exclude PII, commercial records, free text, credentials, raw URLs, tokens, photos, GPS and signed documents. Keep session replay off. Test actual outbound payloads and identity reset. A reporting failure cannot block a business action. Define the contract at FND-03, integrate during ADM-13, check the Salesman flow at SAL-09 and verify controlled hosted events and crash symbolication at REL-01.
 
+**ADM-13.** Uncaught errors and render failures use the `app` component of `app_error`. [PostHog reporting](../../../client/README.md#posthog-reporting) uses anonymous outcomes and projects diagnostic fields again after SDK enrichment, before queueing. The Android crash handler applies its own filter and generates a fresh ID per crash. Keep automatic interaction tracking, device profiles, GeoIP enrichment and replay off.
+
 ### DEC-041 — Shop owners can optionally sign with Documenso
 
 **Accepted 17 December 2026.** This supersedes DEC-013 for optional Documenso signing only. DEC-012 still grants presumed acceptance on acknowledged submission. Only an Admin for the Tenant or the Salesman Creator may initiate signing. An explicit request creates a separate manually shared signing link bound to the immutable, public-safe Order Summary. Collect a recipient email only for that action. Do not add it to Shop registration or trigger automatic delivery.

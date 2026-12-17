@@ -5,10 +5,12 @@ import {
   fireEvent,
 } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Platform } from "react-native";
 import { createShopCommandSchema } from "@sales-app/shared";
 import * as Location from "expo-location";
 import RegisterNewShopScreen from "../../../app/(admin)/shops/new";
 import { shopAdmin, store } from "../../test/shop-fixtures";
+import { hideKeyboard, showKeyboard } from "../../test/android-keyboard";
 import { useAuthStore } from "../../stores/authStore";
 
 jest.mock("expo-router", () => ({
@@ -51,11 +53,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  jest.restoreAllMocks();
   jest.resetAllMocks();
 });
 
-async function startRegistration() {
-  const user = userEvent.setup();
+async function openRegistration() {
   await render(
     <QueryClientProvider
       client={
@@ -65,11 +67,34 @@ async function startRegistration() {
       <RegisterNewShopScreen />
     </QueryClientProvider>,
   );
+}
+
+async function startRegistration() {
+  const user = userEvent.setup();
+  await openRegistration();
   await user.type(screen.getByLabelText("Shop name"), store.name);
   await user.type(screen.getByLabelText("Primary phone"), store.primaryPhone);
   await user.press(screen.getByRole("button", { name: "Continue" }));
   return user;
 }
+
+it("keeps Continue above the Android phone pad and releases its space on the next step", async () => {
+  jest.replaceProperty(Platform, "OS", "android");
+  const user = userEvent.setup();
+  await openRegistration();
+  await user.paste(screen.getByLabelText("Shop name"), store.name);
+  await user.type(screen.getByLabelText("Primary phone"), store.primaryPhone, {
+    skipBlur: true,
+  });
+  await showKeyboard(0);
+  expect(screen.root).toHaveStyle({ paddingBottom: 300 });
+  await user.press(screen.getByRole("button", { name: "Continue" }));
+  await hideKeyboard();
+  expect(screen.root).toHaveStyle({ paddingBottom: 0 });
+  expect(
+    screen.getByRole("heading", { name: "Location Details" }),
+  ).toBeVisible();
+});
 
 it("requires a location and sends only explicit coordinates when there is no address", async () => {
   fetchMock

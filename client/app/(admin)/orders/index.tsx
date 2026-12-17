@@ -2,7 +2,6 @@ import { useState } from "react";
 import { FlatList, View } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../../../src/components/ui/text";
 import { Card } from "../../../src/components/ui/card";
 import { Button } from "../../../src/components/ui/button";
@@ -34,7 +33,6 @@ export default function OrdersScreen() {
 }
 
 function OrdersList() {
-  const insets = useSafeAreaInsets();
   const pages = useCursorPages();
   const { input, setInput, search } = useListSearch(pages.reset);
   const [status, setStatus] = useState<OrderFilter>();
@@ -70,7 +68,7 @@ function OrdersList() {
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{
             paddingHorizontal: 16,
-            paddingBottom: insets.bottom + 84,
+            paddingBottom: 16,
           }}
           data={data?.orders}
           keyExtractor={(order) => order.id}

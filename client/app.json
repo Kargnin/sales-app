@@ -52,7 +52,8 @@
         {
           "locationWhenInUsePermission": "Allow $(PRODUCT_NAME) to use your location to find nearby shops."
         }
-      ]
+      ],
+      "./plugins/posthog"
     ]
   }
 }

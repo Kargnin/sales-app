@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Keyboard, Modal, ScrollView, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useThemeColor } from "../ui/use-theme-color";
 import { Text } from "../ui/text";
 import { Button } from "../ui/button";
 
@@ -50,9 +51,10 @@ export function ListToolbar({
 
   return (
     <View className="px-4 py-3">
-      <View className="flex-row items-center bg-surface border border-stone-border rounded-10 pl-4 pr-1 py-1 gap-1">
+      <View className="flex-row items-center bg-surface border border-ash rounded-10 pl-4 pr-1 py-1 gap-1">
         <Ionicons name="search-outline" size={18} />
         <TextInput
+          placeholderTextColor={useThemeColor("graphite")}
           placeholder={searchPlaceholder}
           value={search}
           onChangeText={onSearchChange}

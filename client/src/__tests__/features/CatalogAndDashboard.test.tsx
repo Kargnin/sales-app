@@ -477,7 +477,9 @@ it("rejects numeric dashboard revenue and displays the exact retry result", asyn
   respond({ ...metrics, totalRevenue: "9007199254740993.01" });
   await render(<DashboardScreen />, { wrapper: Wrapper });
   await user.press(await screen.findByRole("button", { name: "Retry" }));
-  expect(await screen.findByText("₹9007199254740993.01")).toBeOnTheScreen();
+  expect(
+    await screen.findByText("₹9,00,71,99,25,47,40,993.01"),
+  ).toBeOnTheScreen();
   expect(screen.getByText("50")).toBeOnTheScreen();
 });
 

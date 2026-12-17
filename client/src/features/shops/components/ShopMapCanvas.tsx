@@ -137,7 +137,7 @@ export const ShopMapCanvas = forwardRef<ShopMapCanvasRef, ShopMapCanvasProps>(
             <Pressable
               onPress={nearMe}
               disabled={locating}
-              className="bg-surface w-12 h-12 rounded-pill border border-stone-border items-center justify-center"
+              className="bg-surface w-[48px] h-[48px] rounded-pill border border-stone-border items-center justify-center"
               accessibilityLabel="Recenter map to my location"
               accessibilityRole="button"
               accessibilityState={{ busy: locating, disabled: locating }}
@@ -150,7 +150,7 @@ export const ShopMapCanvas = forwardRef<ShopMapCanvasRef, ShopMapCanvasProps>(
             </Pressable>
             <Pressable
               onPress={fitPage}
-              className="bg-surface w-12 h-12 rounded-pill border border-stone-border items-center justify-center"
+              className="bg-surface w-[48px] h-[48px] rounded-pill border border-stone-border items-center justify-center"
               accessibilityLabel="Fit shops on this page"
               accessibilityRole="button"
             >

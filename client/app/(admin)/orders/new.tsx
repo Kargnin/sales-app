@@ -14,7 +14,7 @@ import {
   useLocalSearchParams,
   useNavigation,
 } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { Ionicons } from "@expo/vector-icons";
 import {
   entityIdSchema,
@@ -46,7 +46,7 @@ export default function NewOrder() {
 }
 
 function Entry({ user, initialShop }: { user: User; initialShop?: string }) {
-  const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
   const navigation = useNavigation();
   const focused = useIsFocused();
   const online = useOnline();
@@ -99,7 +99,8 @@ function Entry({ user, initialShop }: { user: User; initialShop?: string }) {
   return (
     <KeyboardAvoidingView
       className="flex-1 bg-canvas"
-      behavior={process.env.EXPO_OS === "ios" ? "padding" : undefined}
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}
     >
       <Stack.Screen
         options={{
@@ -139,10 +140,7 @@ function Entry({ user, initialShop }: { user: User; initialShop?: string }) {
               : undefined,
         }}
       />
-      <View
-        className="flex-1 w-full max-w-2xl self-center"
-        style={{ paddingBottom: insets.bottom + 70 }}
-      >
+      <View className="flex-1 w-full max-w-2xl self-center">
         {discarding || unreadable || showCheck ? (
           <ScrollView
             contentInsetAdjustmentBehavior="automatic"
@@ -344,6 +342,7 @@ function Products({
               : "Choose products"}
           </Text>
           <Button
+            className="grow px-3"
             loading={busy}
             disabled={
               !online || !intakeMethod || !items.length || !!error?.unavailable

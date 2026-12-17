@@ -26,7 +26,7 @@ export function RecentActivity({
   children: ReactNode;
 }) {
   return (
-    <View className="gap-2 min-w-0 lg:flex-1">
+    <View className="gap-2 min-w-0 md:flex-1">
       <View className="flex-row flex-wrap items-center justify-between gap-2">
         <Text role="heading" variant="heading-sm" color="charcoal">
           Recent {kind}

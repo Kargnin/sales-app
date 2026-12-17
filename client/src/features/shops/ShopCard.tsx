@@ -26,52 +26,76 @@ export function shopStatusLabel(shop: Shop) {
 
 interface ShopCardProps {
   shop: Shop;
+  wide: boolean;
   onPress: () => void;
   onReview: () => void;
   onOrder?: () => void;
 }
 
-export function ShopCard({ shop, onPress, onReview, onOrder }: ShopCardProps) {
+export function ShopCard({
+  shop,
+  wide,
+  onPress,
+  onReview,
+  onOrder,
+}: ShopCardProps) {
   const pending =
     shop.approvalStatus === "pending_approval" && !shop.archivedAt;
   const status = shopStatusLabel(shop);
+  const badge = (
+    <View className={wide ? "w-[28%] items-start" : "items-center"}>
+      <Text
+        variant="caption"
+        color="midnight"
+        className={`rounded-pill px-2 py-1 text-center font-body-medium ${shopStatusColor(shop)}`}
+      >
+        {status}
+      </Text>
+    </View>
+  );
   return (
-    <View className="bg-surface border border-stone-border rounded-10 p-3 pt-9 mt-8 flex-1 gap-3 items-center">
-      <View className="absolute -top-7 w-14 h-14 rounded-full bg-surface-recessed items-center justify-center border-2 border-surface">
-        <Ionicons name="storefront" size={28} />
-      </View>
+    <View
+      className={`bg-surface border border-stone-border rounded-10 flex-1 gap-3 items-center ${wide ? "flex-row pl-4 pr-2 py-2" : "p-3 pt-9 mt-8"}`}
+    >
+      {!wide && (
+        <View className="absolute -top-7 w-14 h-14 rounded-full bg-surface-recessed items-center justify-center border-2 border-surface">
+          <Ionicons name="storefront" size={28} />
+        </View>
+      )}
       <TouchableOpacity
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={`Shop ${shop.name}, ${status}, ${shop.primaryPhone}`}
-        className="min-h-[48px] w-full gap-1 items-center flex-1"
+        className={`min-h-[48px] items-center flex-1 ${wide ? "flex-row gap-4" : "w-full gap-1"}`}
       >
-        <Text
-          variant="caption"
-          color="midnight"
-          className={`rounded-pill px-2 py-1 text-center font-body-medium ${shopStatusColor(shop)}`}
-        >
-          {status}
-        </Text>
-        <Text
-          variant="heading-sm"
-          color="charcoal"
-          numberOfLines={2}
-          className="text-center"
-        >
-          {shop.name}
-        </Text>
-        {shop.addressLine && (
-          <Text variant="caption" numberOfLines={2} className="text-center">
-            {shop.addressLine}
+        {!wide && badge}
+        <View className={wide ? "flex-1 min-w-0" : "gap-1 items-center"}>
+          <Text
+            variant={wide ? "label-medium" : "heading-sm"}
+            color="charcoal"
+            numberOfLines={wide ? 2 : 3}
+            className={wide ? "font-body-semibold" : "text-center"}
+          >
+            {shop.name}
           </Text>
-        )}
-        <Text variant="caption" className="text-center">
+          {shop.addressLine && (
+            <Text
+              variant="caption"
+              numberOfLines={2}
+              className={wide ? "" : "text-center"}
+            >
+              {shop.addressLine}
+            </Text>
+          )}
+        </View>
+        <Text variant={wide ? "body" : "caption"} className="tabular-nums">
           {shop.primaryPhone}
         </Text>
+        {wide && badge}
       </TouchableOpacity>
       <Button
-        className="w-full px-1"
+        variant={wide && !pending ? "secondary" : "primary"}
+        className={wide ? "w-[20%] px-2 py-2" : "w-full px-1"}
         accessibilityLabel={
           pending
             ? `Review ${shop.name}`

@@ -4,7 +4,6 @@ import {
   type ScrollViewProps,
   type ViewProps,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/utils";
 
 interface TabScreenProps extends ViewProps {
@@ -24,8 +23,6 @@ export function TabScreen({
   style,
   ...props
 }: TabScreenProps) {
-  const insets = useSafeAreaInsets();
-
   return (
     <View
       className={cn("flex-1 bg-canvas", className)}
@@ -35,7 +32,7 @@ export function TabScreen({
       {header}
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 66 }}
+        contentContainerStyle={{ paddingBottom: 16 }}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps={keyboardShouldPersistTaps}
         showsVerticalScrollIndicator={false}

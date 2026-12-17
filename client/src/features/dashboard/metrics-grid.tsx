@@ -1,6 +1,7 @@
-import { Pressable, View, useWindowDimensions } from "react-native";
+import { Pressable, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { DashboardMetrics } from "@sales-app/shared";
+import { useAdminLayout } from "../../components/layout/use-admin-layout";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
 import { formatCurrency } from "../../lib/format";
@@ -13,11 +14,10 @@ export function MetricsGrid({
   data: DashboardMetrics | undefined;
   onReview: () => void;
 }) {
-  const { width, fontScale } = useWindowDimensions();
-  const availableWidth = width / fontScale;
+  const { contentWidth: availableWidth } = useAdminLayout();
   const amount = data && formatCurrency(data.totalRevenue);
   const wide = availableWidth >= 900;
-  const longAmount = amount && amount.length > (wide ? 15 : 10);
+  const longAmount = amount && amount.length > (wide ? 18 : 10);
   const cell = cn(
     "flex-1 gap-2 p-3 sm:p-4",
     availableWidth < 350
@@ -41,7 +41,13 @@ export function MetricsGrid({
         ))
       ) : (
         <>
-          <Card className={cn(cell, !wide && longAmount && "min-w-full")}>
+          <Card
+            className={cn(
+              cell,
+              wide && !longAmount && "flex-[1.3]",
+              availableWidth < 600 && longAmount && "min-w-full",
+            )}
+          >
             <Text variant="label-medium">Order value</Text>
             <Text variant="heading" color="midnight" className="tabular-nums">
               {amount}

@@ -1,6 +1,5 @@
-import { useState, useRef } from "react";
+import { useState, useRef, type ReactElement } from "react";
 import { FlatList, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Region } from "react-native-maps";
 import type { Shop } from "@sales-app/shared";
 import { Text } from "../../components/ui/text";
@@ -13,15 +12,16 @@ import { ShopMapItem } from "./components/ShopMapItem";
 interface ShopMapViewProps {
   shops: Shop[];
   onShopPress: (shop: Shop) => void;
+  footer?: ReactElement;
   testID?: string;
 }
 
 export function ShopMapView({
   shops,
   onShopPress,
+  footer,
   testID = "shop-map-view",
 }: ShopMapViewProps) {
-  const insets = useSafeAreaInsets();
   const results = useRef<FlatList<Shop>>(null);
   const canvasRef = useRef<ShopMapCanvasRef>(null);
   const [selection, setSelection] = useState(shops[0]?.id);
@@ -44,11 +44,7 @@ export function ShopMapView({
   };
 
   return (
-    <View
-      testID={testID}
-      className="flex-1 bg-canvas"
-      style={{ marginBottom: insets.bottom + 66 }}
-    >
+    <View testID={testID} className="flex-1 bg-canvas">
       <ShopMapCanvas
         ref={canvasRef}
         shops={shops}
@@ -61,8 +57,19 @@ export function ShopMapView({
           ref={results}
           data={rows}
           keyExtractor={(shop) => shop.id}
+          keyboardShouldPersistTaps="handled"
+          contentInsetAdjustmentBehavior="automatic"
+          ListFooterComponent={footer}
+          ListFooterComponentStyle={{
+            paddingHorizontal: 16,
+            paddingBottom: 16,
+          }}
           ListHeaderComponent={
-            <Text variant="label-medium" className="px-4 py-2">
+            <Text
+              variant="label-medium"
+              className="px-4 py-2"
+              accessibilityLiveRegion="polite"
+            >
               In view · {rows.length} of {shops.length} on this page
             </Text>
           }
