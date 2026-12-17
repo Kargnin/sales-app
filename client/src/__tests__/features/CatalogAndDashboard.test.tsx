@@ -25,7 +25,7 @@ import {
   usePrefetchProduct,
 } from "../../hooks/queries/useProduct";
 import { queryClient } from "../../lib/queryClient";
-import { MetricsGrid } from "../../features/dashboard/metrics-grid";
+import DashboardScreen from "../../../app/(admin)/dashboard";
 import { useAuthStore } from "../../stores/authStore";
 import { useOrders } from "../../hooks/queries/useOrders";
 import { readProductSnapshot } from "../../lib/firebaseReads";
@@ -472,8 +472,10 @@ it("rejects numeric dashboard revenue and displays the exact retry result", asyn
   const user = userEvent.setup();
   const metrics = { activeSalesmen: 4, pendingApprovals: 3, totalVisits: 50 };
   respond({ ...metrics, totalRevenue: 125.2 });
+  respond({ orders: [], pagination });
+  respond({ visits: [], pagination });
   respond({ ...metrics, totalRevenue: "9007199254740993.01" });
-  await render(<MetricsGrid />, { wrapper: Wrapper });
+  await render(<DashboardScreen />, { wrapper: Wrapper });
   await user.press(await screen.findByRole("button", { name: "Retry" }));
   expect(await screen.findByText("₹9007199254740993.01")).toBeOnTheScreen();
   expect(screen.getByText("50")).toBeOnTheScreen();

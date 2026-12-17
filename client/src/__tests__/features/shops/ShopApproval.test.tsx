@@ -84,6 +84,11 @@ beforeEach(() => {
           pendingApprovals:
             current.shop.approvalStatus === "pending_approval" ? 1 : 0,
         });
+      if (pathname === "/api/orders")
+        return reply({
+          orders: [],
+          pagination: { ...pagination, totalCount: 0, totalPages: 0 },
+        });
       if (pathname === "/api/visits")
         return reply({
           visits: [],

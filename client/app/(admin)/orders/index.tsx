@@ -24,8 +24,16 @@ import {
 import { useOrders } from "../../../src/hooks/queries/useOrders";
 import { useOnline } from "../../../src/hooks/useOnline";
 import { ApiError } from "../../../src/lib/apiClient";
+import { useUIStore } from "../../../src/stores/uiStore";
 
 export default function OrdersScreen() {
+  // View all explicitly resets the list. Detail Back and ordinary tab changes
+  // keep the current filters, search, scroll position and cursor.
+  const version = useUIStore((state) => state.orderListVersion);
+  return <OrdersList key={version} />;
+}
+
+function OrdersList() {
   const insets = useSafeAreaInsets();
   const pages = useCursorPages();
   const { input, setInput, search } = useListSearch(pages.reset);

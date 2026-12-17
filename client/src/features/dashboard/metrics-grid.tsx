@@ -1,77 +1,97 @@
-import { TouchableOpacity, View } from "react-native";
-import { router } from "expo-router";
+import { Pressable, View, useWindowDimensions } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import type { DashboardMetrics } from "@sales-app/shared";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
-import { LoadError } from "../../components/shared/LoadError";
-import { useDashboardMetrics } from "../../hooks/queries/useDashboardMetrics";
 import { formatCurrency } from "../../lib/format";
+import { cn } from "../../lib/utils";
 
-function MetricCard({
-  label,
-  value,
+export function MetricsGrid({
+  data,
+  onReview,
 }: {
-  label: string;
-  value: string | number;
+  data: DashboardMetrics | undefined;
+  onReview: () => void;
 }) {
-  return (
-    <Card className="flex-1 min-w-[46%] md:min-w-[22%] gap-2 p-4">
-      <Text variant="label-medium">{label}</Text>
-      <Text variant="heading" color="midnight">
-        {value}
-      </Text>
-    </Card>
+  const { width, fontScale } = useWindowDimensions();
+  const availableWidth = width / fontScale;
+  const amount = data && formatCurrency(data.totalRevenue);
+  const wide = availableWidth >= 900;
+  const longAmount = amount && amount.length > (wide ? 15 : 10);
+  const cell = cn(
+    "flex-1 gap-2 p-3 sm:p-4",
+    availableWidth < 350
+      ? "min-w-full"
+      : !wide || longAmount
+        ? "min-w-[46%]"
+        : "min-w-[22%]",
   );
-}
-
-export function MetricsGrid() {
-  const { data, isPending, error, refetch } = useDashboardMetrics();
-
   return (
-    <View className="gap-3 px-4">
-      {error && (
-        <LoadError
-          message={
-            data
-              ? "Couldn’t refresh the overview. Showing saved totals."
-              : error.message
-          }
-          onRetry={refetch}
-        />
+    <View
+      className="flex-row flex-wrap gap-3"
+      accessible={!data}
+      accessibilityLabel={!data ? "Loading overview" : undefined}
+    >
+      {!data ? (
+        ["value", "salesmen", "approvals", "visits"].map((key) => (
+          <View
+            key={key}
+            className={cn(cell, "h-32 rounded-10 bg-stone-border")}
+          />
+        ))
+      ) : (
+        <>
+          <Card className={cn(cell, !wide && longAmount && "min-w-full")}>
+            <Text variant="label-medium">Order value</Text>
+            <Text variant="heading" color="midnight" className="tabular-nums">
+              {amount}
+            </Text>
+            <Text variant="caption">All time · Excludes cancellations</Text>
+          </Card>
+          <Card className={cell}>
+            <Text variant="label-medium">Active Salesmen</Text>
+            <Text variant="heading" color="midnight" className="tabular-nums">
+              {data.activeSalesmen}
+            </Text>
+            <Text variant="caption">Current accounts</Text>
+          </Card>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Shops awaiting approval, ${data.pendingApprovals}`}
+            className={cn(
+              cell,
+              "bg-surface rounded-10 border border-stone-border active:bg-surface-recessed",
+              data.pendingApprovals > 0 &&
+                "border-mascot-peach bg-mascot-peach/25 active:bg-mascot-peach",
+            )}
+            onPress={onReview}
+          >
+            <Text variant="label-medium" color="midnight">
+              Pending approvals
+            </Text>
+            <Text variant="heading" color="midnight" className="tabular-nums">
+              {data.pendingApprovals}
+            </Text>
+            <View className="flex-row items-center gap-2">
+              <Text
+                variant="caption"
+                className="shrink font-body-semibold"
+                color="midnight"
+              >
+                Review shops
+              </Text>
+              <Ionicons name="arrow-forward" size={16} />
+            </View>
+          </Pressable>
+          <Card className={cell}>
+            <Text variant="label-medium">Accepted visits</Text>
+            <Text variant="heading" color="midnight" className="tabular-nums">
+              {data.totalVisits}
+            </Text>
+            <Text variant="caption">All time · GPS or Admin</Text>
+          </Card>
+        </>
       )}
-      <View className="flex-row flex-wrap gap-3">
-        {isPending &&
-          ["sales", "salesmen", "approvals", "visits"].map((key) => (
-            <View
-              key={key}
-              className="flex-1 min-w-[46%] md:min-w-[22%] h-24 bg-stone-border rounded-10"
-            />
-          ))}
-        {data && (
-          <>
-            <MetricCard
-              label="Total sales"
-              value={formatCurrency(data.totalRevenue)}
-            />
-            <MetricCard label="Active salesmen" value={data.activeSalesmen} />
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={`Shops awaiting approval, ${data.pendingApprovals}`}
-              className="flex-1 min-w-[46%] md:min-w-[22%] gap-2 p-4 bg-surface rounded-10 border border-stone-border"
-              onPress={() => router.push("/shop-approvals")}
-            >
-              <Text variant="label-medium">Shops awaiting approval</Text>
-              <View className="flex-row items-center justify-between gap-2">
-                <Text variant="heading" color="midnight">
-                  {data.pendingApprovals}
-                </Text>
-                <Ionicons name="arrow-forward" size={20} />
-              </View>
-            </TouchableOpacity>
-            <MetricCard label="Accepted visits" value={data.totalVisits} />
-          </>
-        )}
-      </View>
     </View>
   );
 }

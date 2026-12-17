@@ -2,7 +2,7 @@ import { render, screen, userEvent } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import AllShopsScreen from "../../../../app/(admin)/shops/index";
 import ShopDetailScreen from "../../../../app/(admin)/shops/[id]";
-import { RecentVisitsList } from "../../../features/dashboard/recent-visits-list";
+import DashboardScreen from "../../../../app/(admin)/dashboard";
 import RegisterNewShopScreen from "../../../../app/(admin)/shops/new";
 import { useAuthStore } from "../../../stores/authStore";
 import { visitRow } from "../../../test/visit-detail";
@@ -43,7 +43,9 @@ beforeEach(() => {
           pendingApprovals: 3,
           totalVisits: 0,
         })
-      : fetchMock(input, init);
+      : String(input).includes("/api/orders?")
+        ? response({ orders: [], pagination })
+        : fetchMock(input, init);
 });
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -113,7 +115,7 @@ it("rejects invalid visit lists and shows session and review separately after re
   fetchMock
     .mockResolvedValueOnce(response({ visits: [{}], pagination }))
     .mockResolvedValueOnce(response({ visits, pagination }));
-  const client = await renderScreen(<RecentVisitsList />);
+  const client = await renderScreen(<DashboardScreen />);
   expect(await screen.findByText("Invalid server response.")).toBeOnTheScreen();
   await user.press(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText(/Expired/)).toBeOnTheScreen();
@@ -124,7 +126,7 @@ it("rejects invalid visit lists and shows session and review separately after re
       shopAdmin.tenantId,
       shopAdmin.id,
       "visits",
-      { page: 1, limit: 5 },
+      { page: 1, limit: 3 },
     ]),
   ).toEqual({ visits, pagination });
 });
@@ -344,14 +346,14 @@ it("distinguishes pending completion from GPS verification and hides revoked das
     .mockResolvedValueOnce(
       new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
     );
-  const client = await renderScreen(<RecentVisitsList />);
+  const client = await renderScreen(<DashboardScreen />);
   expect(await screen.findByText("Pending completion")).toBeVisible();
   expect(screen.queryByText("GPS verified")).not.toBeOnTheScreen();
   await client.invalidateQueries({
     queryKey: [shopAdmin.tenantId, shopAdmin.id, "visits"],
   });
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    /Access to visits denied/,
+    /account can’t open this page/,
   );
   expect(screen.queryByText(store.name)).not.toBeOnTheScreen();
 });

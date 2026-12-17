@@ -151,6 +151,10 @@ function AdminTabs({ user }: { user: User }) {
                 name={item.name}
                 options={{
                   title: item.tabLabel,
+                  // Give "Dashboard" enough room next to shorter tab names on narrow phones.
+                  tabBarItemStyle: {
+                    flex: item.name === "dashboard" ? 1.25 : 1,
+                  },
                   tabBarHideOnKeyboard:
                     item.name === "shops" ||
                     item.name === "products" ||

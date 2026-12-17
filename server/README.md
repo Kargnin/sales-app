@@ -198,7 +198,24 @@ Combine filters within a row. `search` matches a case-insensitive prefix. Date b
 
 The Shop list now excludes archived entries by default, as the Product list does. Admins can pass `includeArchived=true` on either list. Pending Collection matches Unpaid and Partially Paid Orders with a positive outstanding balance. Cancelled Orders keep their historical Payment Status and leave Pending Collection.
 
-Deploy the [composite indexes](../firestore.indexes.json) before hosted checks. The private Shop and Product documents use `nameKey`. Orders store `shopNameKey` and derived `statusKeys`, refreshed with balance or lifecycle changes. Order creation and cancellation also update exact decimal totals in `tenants/{tenantId}/revenue/{tenant-or-creatorId}` in the same transaction. The dashboard reads the `tenant` document for Admins and the Creator's document for Salesmen.
+Deploy the [composite indexes](../firestore.indexes.json) before hosted checks. The private Shop and Product documents use `nameKey`. Orders store `shopNameKey` and derived `statusKeys`, refreshed with balance or lifecycle changes.
+
+### Dashboard metrics
+
+Authenticated `GET /api/dashboard/metrics` accepts [no query parameters](../packages/shared/src/schemas/dashboard.schemas.ts). The [route](src/routes/dashboard.routes.ts) verifies access and reads one Order total and three counts in one Firestore snapshot. There is no comparison period or trend. An empty business has `"0.00"` Order value and zero counts.
+
+| Field              | Admin scope within the current Tenant                                                                                                                                                         | Salesman scope                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `totalRevenue`     | All-time INR value of submitted Orders, including Admin phone Orders, held and delivered Orders. Cancellation removes the full Order value. Payments, Corrections and Refunds have no effect. | Only Orders the signed-in User created, regardless of intake method or Shop registration. |
+| `totalVisits`      | All-time count with `reviewStatus` of `auto_verified` or `admin_accepted`, with or without an Order. Late completions count only after Admin acceptance.                                      | Only Visits matching the caller’s `salesmanId`.                                           |
+| `activeSalesmen`   | Current active Salesman memberships with `pendingActivation=false`, as in Team. Invites, unactivated profiles and inactive accounts are excluded.                                             | Only the caller’s own active membership.                                                  |
+| `pendingApprovals` | Current Shops with `approvalStatus=pending_approval` and `archivedAt=null`, as in the approval queue.                                                                                         | Only Shops the caller registered.                                                         |
+
+[Submission and cancellation](src/services/order.service.ts) update exact decimal totals under `tenants/{tenantId}/revenue` in the same transaction as the Order. The Admin reads the `tenant` document and a Salesman reads their Creator ID document. Deactivation changes the current team count while preserving historical Orders and accepted Visits.
+
+The Admin Dashboard separately requests `GET /api/orders?page=1&limit=3` and `GET /api/visits?page=1&limit=3`. They show the latest submissions and starts across all statuses, including cancelled Orders and unaccepted attempts. Each list has its own snapshot.
+
+Run `npm run test:emulator --workspace=server` for the [Dashboard demo](src/__tests__/dashboard.test.ts). A Salesman registers a Shop. A colleague submits ₹1,250.50 and the Admin submits ₹500 by phone and collects ₹10. A cancelled third Order contributes nothing. Check ₹1,750.50 for the Admin, ₹1,250.50 for the colleague and ₹0.00 for the registrant. Another example checks automatic acceptance, rejection and approval after a force-close.
 
 ### Product catalog
 

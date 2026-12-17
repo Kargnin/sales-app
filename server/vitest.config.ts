@@ -22,6 +22,7 @@ const databaseCoverage: Reporter = {
       'auth.test.ts',
       'authorization.test.ts',
       'bounded-lists.test.ts',
+      'dashboard.test.ts',
       'firebase-exchange.test.ts',
       'invitations.test.ts',
       'firestore-rules.test.ts',

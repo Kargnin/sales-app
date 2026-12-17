@@ -77,6 +77,8 @@ beforeEach(() => {
           pendingApprovals: 1,
           totalVisits: 0,
         });
+      if (path === "/api/orders")
+        return reply({ orders: [], pagination: empty.pagination });
       if (path === "/api/visits")
         return reply({ visits: [], pagination: empty.pagination });
       throw new Error("Unexpected request " + path);

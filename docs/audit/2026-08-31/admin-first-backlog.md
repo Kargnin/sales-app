@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-09 passed CI. ADM-10 covers Visit history and review. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-10 passed CI. ADM-11 covers Dashboard metrics and navigation. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -333,7 +333,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Ensure the Salesman receives a correctly linked approval/rejection notification for the later client.
 - [x] Verify Client, Server and Shared [CI at `18119ae`](https://github.com/Kargnin/sales-app/actions/runs/49953955311).
 
-**Demo.** Open **Shops awaiting approval** on the Dashboard or **Pending approvals** in Shops. Select **Review shop** for a pending Shop. The same action in Notifications goes directly to that review. Review the registrant, location evidence and history, then reject with a reason. In the [emulator example](../../../server/src/__tests__/shop-review.test.ts), the registering Salesman corrects the location and resubmits the same Shop. Approve it on the new version. Both decision notices point to that Shop. The example also races two Admin sessions and checks that only one decision commits.
+**Demo.** Open **Review shops** on the Dashboard or **Pending approvals** in Shops. Select **Review shop** for a pending Shop. The same action in Notifications goes directly to that review. Review the registrant, location evidence and history, then reject with a reason. In the [emulator example](../../../server/src/__tests__/shop-review.test.ts), the registering Salesman corrects the location and resubmits the same Shop. Approve it on the new version. Both decision notices point to that Shop. The example also races two Admin sessions and checks that only one decision commits.
 
 **Acceptance:** Admin can review, approve, or reject a pending Shop end to end; double/concurrent action is handled; the Shop and related Orders/notifications reflect one coherent result.
 
@@ -502,7 +502,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-03`, `FND-07`, `FND-08`, `ADM-06`
 
-**Status:** Independent engineering review, 782 local tests and the Android emulator walkthrough passed. CI pending.
+**Status:** Independent engineering review, 782 local tests and the Android emulator walkthrough passed. [CI at `0f9fab0`](https://github.com/Kargnin/sales-app/actions/runs/49978462930) passed after a Client rerun.
 
 - [x] Verify the [capture window](../../../server/src/__tests__/visit-evidence.test.ts), on-time completion with and without an Order, and late completion after expiry or force-close. An active Session cannot be approved or counted as verified.
 - [x] Add paginated Visit list with date, Salesman, Shop, verification status, and filters.
@@ -514,9 +514,9 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Let Admin force-close an active Session with reason/audit/notification and review late completion or Order linkage without reopening the Session.
 - [x] Correct notification entity links and add authorization tests.
 - [x] Complete independent review, testing and local acceptance.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared [CI at `0f9fab0`](https://github.com/Kargnin/sales-app/actions/runs/49978462930).
 
-**Demo.** Follow the [local API walkthrough](../../../server/README.md#admin-visit-history-and-review) with synthetic Salesman requests to start a qualifying Visit and finish it on time. Confirm automatic verification and its resolution timestamp. Repeat with a missing photo, complete with an Order, and choose **View visit** on the Admin notification or open **Visit history** and **Review queue**. Reject the Visit and verify the Order remains open for its own decision. Force-close a separate Session and submit late work to confirm manual review without reopening it.
+**Demo.** Follow the [local API walkthrough](../../../server/README.md#admin-visit-history-and-review) with synthetic Salesman requests to start a qualifying Visit and finish it on time. Confirm automatic verification and its resolution timestamp. Repeat with a missing photo, complete with an Order, and choose **View visit** on the Admin notification. From the Dashboard, select **View all** under **Recent visits**, then **Review queue**. Reject the Visit and verify the Order remains open for its own decision. Force-close a separate Session and submit late work to confirm manual review without reopening it.
 
 **Acceptance:** Admin can trace a Visit to the right Shop, Salesman, evidence, and Order without exposing another tenant's data; final resolution starts the accepted evidence window exactly once and a hold prevents purge without changing the recorded decision.
 
@@ -526,11 +526,16 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `ADM-03`, `ADM-07`, `ADM-10`
 
-- [ ] Define each metric's time range, inclusion rules, trend comparison, and role meaning.
-- [ ] Derive Salesman performance only from factual Salesman Creator/Visit rules; exclude Admin-created Orders and do not infer credit from Shop registration or mutable source labels.
-- [ ] Align server response, client type, labels, and empty states; remove constants presented as live trends.
-- [ ] Wire New Order, View All, pending approvals, recent Orders, and recent Visits to real screens.
-- [ ] Add dashboard contract and rendering tests.
+**Status:** Independent engineering review, 792 local tests and the Android emulator walkthrough passed. CI pending.
+
+- [x] Define each metric's time range, inclusion rules, trend comparison, and role meaning.
+- [x] Derive Salesman performance only from factual Salesman Creator/Visit rules; exclude Admin-created Orders and do not infer credit from Shop registration or mutable source labels.
+- [x] Align server response, client type, labels, and empty states; remove constants presented as live trends.
+- [x] Wire New Order, View All, pending approvals, recent Orders, and recent Visits to real screens.
+- [x] Add dashboard contract and rendering tests.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** Open an empty business and confirm the [Dashboard metrics](../../../server/README.md#dashboard-metrics) start at zero. With synthetic data, use **Review shops**, then open a recent Order and a recent Visit. Check **View all** under each section. Returning from an Order preserves its list context, while **View all** deliberately clears prior Order filters. Start a new Order and confirm **Resume draft** after restarting the Android app. See the [verification record](./implementation-status.md#adm-11--dashboard-metrics-and-navigation).
 
 **Acceptance:** every displayed number/caption is derivable from a documented query and every visible action works.
 
@@ -557,6 +562,10 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 **Dependencies:** `FND-08`, `ADM-00`–`ADM-12`
 
 - [ ] Design explicit phone, tablet, and desktop layouts for Admin-dense screens.
+- [ ] Show INR amounts with Indian digit grouping (₹2,36,400.15) across Admin screens. Preserve exact decimal values and check large totals at increased text sizes.
+- [ ] Keep the Dashboard tab label readable at 360 dp with 130% text. The Android emulator truncated it at that size.
+- [ ] Check the first tests in [ShopApproval](../../../client/src/__tests__/features/shops/ShopApproval.test.tsx) and [OrderDetail](../../../client/src/__tests__/features/OrderDetail.test.tsx) under cold CI conditions. Each previously hit Jest’s five-second limit. If needed, scope any timeout adjustment to those two integration cases and keep all assertions, query waits and the global timeout intact.
+- [ ] Personalize the Dashboard greeting with the signed-in Admin or business name. Check long names on narrow phones with the menu and notification buttons visible.
 - [ ] Use virtualized lists and render only active expensive views.
 - [ ] Audit keyboard/focus, screen-reader labels, touch targets, contrast, reduced motion, text scaling, validation announcement, and bright-light readability.
 - [ ] Check Android system status icon contrast on the light Order Summary preview.
@@ -913,4 +922,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-11` after local acceptance and push of `ADM-10`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-12` after local acceptance and push of `ADM-11`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.

@@ -3,6 +3,8 @@ import {
   apiErrorSchema,
   authStateSchema,
   createEmployeeSchema,
+  dashboardMetricsSchema,
+  dashboardQuerySchema,
   generateInviteSchema,
   inviteResponseSchema,
   invitationSchema,
@@ -58,6 +60,32 @@ describe('Common wire values', () => {
       current: { version: 3 },
     };
     expect(apiErrorSchema.parse(body)).toEqual(body);
+  });
+});
+
+describe('Dashboard contract', () => {
+  it('keeps the scope fixed and requires exactly four metrics with exact INR and whole counts', () => {
+    expect(dashboardQuerySchema.parse({})).toEqual({});
+    for (const filters of [{ from: user.createdAt }, { salesmanId: user.id }])
+      expect(dashboardQuerySchema.safeParse(filters).success).toBe(false);
+
+    const metrics = {
+      totalRevenue: '9007199254740993.01',
+      activeSalesmen: 2,
+      pendingApprovals: 0,
+      totalVisits: 3,
+    };
+    expect(dashboardMetricsSchema.parse(metrics)).toEqual(metrics);
+    for (const invalid of [
+      { totalRevenue: 10 },
+      { activeSalesmen: -1 },
+      { pendingApprovals: 1.5 },
+      { totalVisits: undefined },
+      { trend: '+5%' },
+    ])
+      expect(
+        dashboardMetricsSchema.safeParse({ ...metrics, ...invalid }).success,
+      ).toBe(false);
   });
 });
 
