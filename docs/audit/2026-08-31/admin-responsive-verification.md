@@ -2,6 +2,8 @@
 
 17 December 2026 · [Acceptance checklist](./admin-first-backlog.md#adm-13--admin-responsive-accessibility-and-performance-pass)
 
+The ADM-13 and ADM-14 measurements below predate the Umami change. They do not verify the [current reporting path](./implementation-status.md#umami-reporting).
+
 ## Layout
 
 Use the window width in dp divided by the system font scale, with a minimum divisor of one. A larger font therefore gets more space per control. The desktop menu reserves 256 effective dp.

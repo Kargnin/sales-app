@@ -24,7 +24,7 @@
 ## Server and database
 
 - Cloud Firestore is the only database. Use the Firebase SDK in React Native for scoped, rule-protected reads. The server uses the Admin SDK for transactional business writes. Deny direct client writes and require online acknowledgement. Never import, reset or delete prototype data.
-- Better Auth with Google and Apple owns identity and sessions. Only a live session with active membership may authorize a Firebase read session. Test both server authorization and Firestore Security Rules. Keep credentials and sensitive data out of logs and PostHog.
+- Better Auth with Google and Apple owns identity and sessions. Only a live session with active membership may authorize a Firebase read session. Test both server authorization and Firestore Security Rules. Keep credentials and sensitive data out of logs and Umami. Use the [client allowlist](client/README.md#umami-reporting) and [server relay](server/README.md#umami-reporting). Leave reporting off in development, demo environments and ordinary CI.
 - Commit rules, indexes and data changes for review. Run fixture creation and resets only against an isolated local emulator. Keep hosted credentials out of ordinary CI. See [ADR 0006](docs/adr/0006-firestore-and-provider-auth.md).
 
 ## Verification and Git

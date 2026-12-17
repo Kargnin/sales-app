@@ -16,4 +16,4 @@ The product owner chose Firebase for the app database and Better Auth with Googl
 
 `FND-02` establishes isolated Firestore emulator tests in local development and CI, including denied writes, scope, concurrency and shutdown. `FND-04` tests actual read policies. `FND-05` tests Better Auth, invitations and revocation across both access paths. `REL-01` verifies deployed rules, indexes, provider redirects, backup recovery and access revocation in a protected hosted environment before release.
 
-The companion [decision log](../audit/2026-08-31/decision-log.md) records PostHog, optional Documenso signing and the business rules unaffected by these infrastructure changes.
+The companion [decision log](../audit/2026-08-31/decision-log.md) records the Umami reporting decision (DEC-044), optional Documenso signing and the business rules unaffected by these infrastructure changes.

@@ -38,7 +38,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** None
 
-**Status:** Complete through `DEC-043`, including contributor-instruction correction and tracked stale-document cleanup.
+**Status:** Complete through `DEC-044`, including contributor-instruction correction and tracked stale-document cleanup.
 
 - [x] Make each User belong to exactly one Tenant and require email identity to be globally unique.
 - [x] Define rejected Shop correction: rejection requires a reason, retains the same Shop, and only explicit resubmission changes rejected to pending approval.
@@ -67,7 +67,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Exclude embedded interactive Admin web maps from v1 and its end-to-end acceptance while retaining native maps and the broader responsive Admin web workflows. Web Shops use list/search/detail, address and coordinate/trust/evidence presentation, an external Open in Maps action, and a non-map reference-location proposal path; remove every misleading web Map toggle, picker, and placeholder, and reconsider embedded maps only through [`FUT-12`](../../future-enhancements.md#fut-12--interactive-admin-web-map-discovery).
 - [x] Use Cloud Firestore as the only database. Use Firebase SDK reads within Security Rules and transactional Admin SDK business writes (`DEC-038`, [ADR 0006](../../adr/0006-firestore-and-provider-auth.md)).
 - [x] Use Better Auth with Google and Apple and a Firestore adapter. Authorize Firebase reads only for live sessions and active membership (`DEC-039`).
-- [x] Use PostHog for privacy-filtered analytics and crash reports (`DEC-040`).
+- [x] Use opt-in Umami reporting through the server relay under DEC-044.
 - [x] Adopt `DEC-036` and [`ADR 0004`](../../adr/0004-governed-retention-and-erasure.md): retain active-Tenant Order/Payment/Refund/minimal audit history; make raw Visit photo/precise GPS evidence purge-eligible one year after final resolution unless held; immediately revoke and then pseudonymize permanently offboarded Users; and erase eligible Tenant data after a 30-day closure grace while sealing only explicitly legally required records.
 - [x] Begin with fresh Firestore documents. Leave all prototype datasets isolated and untouched.
 - [x] Retain failed verification as a review-required Visit Attempt; let Admin accept/reject it, distinguish manual acceptance from automatic GPS verification, retain failures/evidence, and keep associated Orders independent.
@@ -81,7 +81,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Do not assign Shops to Salesmen: retain the registering User as provenance only and let any active Salesman service any approved, non-archived Shop in the same Tenant.
 - [x] Consolidate project instructions and remove stale/superseded documents and legacy workflow metadata as recorded in [documentation staleness](./documentation-staleness.md), including the explicitly confirmed permanent deletion of the ignored Hermes record.
 
-**Acceptance:** all main product/architecture choices identified by the audit are resolved through `DEC-043`; accepted decisions and deliberately deferred capabilities live in the decision log, focused ADRs, current product documents, and `docs/future-enhancements.md`. Contributor instructions are aligned and tracked stale-document cleanup is complete.
+**Acceptance:** all main product/architecture choices identified by the audit are resolved through `DEC-044`; accepted decisions and deliberately deferred capabilities live in the decision log, focused ADRs, current product documents, and `docs/future-enhancements.md`. Contributor instructions are aligned and tracked stale-document cleanup is complete.
 
 ## FND-02 — Establish the Firestore foundation
 
@@ -126,7 +126,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Validate API responses at the client boundary. Separate private server records from authorized list and detail data using strict shared read projections.
 - [x] Validate the Firebase Product read projection at the client boundary with [snapshot fixtures](../../../client/src/__tests__/lib/productSnapshot.test.ts). Reject malformed data, private fields, ID or Tenant mismatches and responses after logout. Live read policy and Firebase session checks belong to FND-04 and FND-05.
 - [x] Define Better Auth session states, private cache ownership and invalidation, and the optional Documenso request and status contracts. Accept recipient email only for explicit signing requests.
-- [x] Define the PostHog event allowlist and sanitization tests under DEC-040. Exclude sensitive data from analytics and error metadata.
+- [x] Define the event allowlist and sanitization tests for the original ADM build. DEC-044 governs current reporting. Exclude sensitive data from analytics and error metadata.
 - [x] Clear Zustand identity, local credentials, private Query data and mounted form state on logout, account change or terminal authentication failure.
 - [x] Distinguish network/transient failures from invalid credentials; never delete valid credentials merely because `/me` is unreachable, and show a connectivity-required state instead.
 - [x] Revalidate `docs/onboarding-gotchas.md` against the implemented shared contracts, forms, navigation guards, and Firestore setup; remove superseded recipes, date the result, and retain only reproducible current lessons.
@@ -583,7 +583,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 - [x] Show a Back button when **View shop** opens Shop details directly from a Visit on Android. During ADM-10 the first direct opening had no on-screen Back button. Android system Back and the web Back link both returned to Visit details.
 - [x] Keep **Review order** visible during Android Product search. In ADM-07, the keyboard hid this action.
 - [x] Keep **Continue** visible while entering a Shop phone number on Android. In the ADM-04 emulator check, pressing Back to dismiss the numeric keyboard revealed the button. After a failed Shops refresh, verify Retry also restores the pending count without another pull.
-- [x] Integrate PostHog analytics and crash reports using the DEC-040 allowlist. Check outbound analytics and crash payloads for sensitive data, prevent session replay, reset on sign-out and verify reporting outages do not delay or break the app.
+- [x] Integrate the original ADM-13 reporting under DEC-040 (historical). Check outbound analytics and crash payloads for sensitive data, prevent session replay, reset on sign-out and verify reporting outages do not delay or break the app.
 - [x] Measure cold and warm navigation, prefetch behavior and private-data cleanup under slow connections and User changes.
 - [x] Profile native list, map and detail transitions on the emulator and web list and detail transitions in browsers using large synthetic datasets. Keep embedded maps off web.
 - [ ] Repeat navigation and JPEG memory measurements on representative physical hardware.
@@ -608,7 +608,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 - [x] Keep embedded Admin web maps outside the v1 end-to-end acceptance matrix. Cover web Shop list/search/detail, reference-location proposal and evidence presentation, external Open in Maps, and the absence of Map toggles/pickers/placeholders; retain appropriate native map workflow coverage separately.
 - [x] Test forbidden/cross-tenant, duplicate tap, network error, stale data, media failure, empty tenant, and concurrent lifecycle cases.
 - [x] Test server and Firestore SDK authorization independently, including replay of a previously valid Firebase credential after Better Auth logout, expiration, deactivation or closure. Test the full transaction and concurrency suite.
-- [x] Test optional signing and interrupted or declined requests independently of Order creation. Verify PostHog analytics and crash redaction and sign-out cleanup. Keep hosted validation at REL-01.
+- [x] Test optional signing and interrupted or declined requests independently of Order creation. Verify analytics and crash redaction and sign-out cleanup for the ADM-14 build (historical DEC-040). Keep hosted validation at REL-01.
 - [x] Test `DEC-036` boundaries with controlled time: immediate access revocation, reversible deactivation versus permanent pseudonymization, one-year Visit evidence eligibility, review/dispute/legal-hold blocking, 30-day closure cancellation/finality, duplicate/partial purge retries, sealed-record exclusion, and restore-time purge replay.
 - [x] Confirm there is a single Firestore data path and no prototype import, secondary database or compatibility dependency.
 - [x] Remove or feature-flag every incomplete production entry point.
@@ -667,7 +667,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `SAL-01`, `SAL-02`, `FND-07`
 
-**Status.** Independent review and 868 tests across 85 suites passed locally. CI is pending.
+**Status.** Independent review and 868 tests across 85 suites passed locally. SAL-03 passed [CI at `9e637f0`](https://github.com/Kargnin/sales-app/actions/runs/49995755618).
 
 - [x] Show all approved, non-archived Tenant Shops in Available Shops, regardless of who registered or previously visited them.
 - [x] Show Shops registered by the signed-in Salesman in a separate My Submissions view with pending/rejected correction states.
@@ -679,6 +679,8 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 **Demo.** Follow the [Salesman Shop checks](../../../client/README.md#salesman-shop-checks). Verify the difference between a shared approved Shop and a private submission. Interrupt a refresh, retry, then open a rejection notice. See the [verification record](./implementation-status.md#sal-03--available-shops-and-my-submissions).
 
 **Acceptance:** connected views enforce the Tenant/approval/archive policy, never imply Shop ownership, and remain usable on representative low-end Android devices.
+
+**Reporting change before SAL-04.** Independent review, 875 automated tests and two Android unit tests passed for [DEC-044 reporting](./implementation-status.md#umami-reporting). CI is pending. REL-01 retains the live delivery and device checks.
 
 ## SAL-04 — Complete Salesman Shop registration
 
@@ -773,7 +775,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 - [ ] Test on representative low-end Android hardware in bright outdoor conditions.
 - [ ] Cover precise versus approximate permission; trusted versus geocoded/manual/legacy Shop coordinates; 50 m distance, 30 m reported-accuracy, 60 s age at capture for both readings and the photo, 3 s sampling, and 50 m inter-reading boundaries; mocked/inconsistent readings; camera/media failure; duplicate taps; clock skew; slow upload; Session expiry/force-close; transient network interruption; logout; and overlapping Visit prevention.
 - [ ] Verify on Android that an acknowledged Order's Creator can repeatedly share/copy its environment-correct link, another Salesman cannot, and opening or not sharing the link has no effect on validity or the cancellation clock.
-- [ ] Check optional Documenso signing, creator-only access, warm list/detail performance, logout cache cleanup and that no Retailer, Visit, signing or location data reaches PostHog.
+- [ ] Check optional Documenso signing, creator-only access, warm list/detail performance, logout cache cleanup and that no Retailer details, Visit evidence, signing links or location data reach Umami.
 - [ ] Run cross-role flow: Salesman registers Shop → Admin approves → Salesman checks in/places Order → Admin processes → Salesman receives status.
 - [ ] Run load, Tenant-isolation, and lifecycle concurrency tests.
 
@@ -943,7 +945,8 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 - [ ] Address dependency audit findings and rerun checks. Rebuild and replace old app-ID installations. Verify `com.bmstudio.salesapp` and `bmstudiosales://auth/callback` in signed builds.
 - [ ] Configure each environment's web and native callbacks. Verify the Google provider and web OAuth client, Apple Services ID, signing credentials and HTTPS return URL. Keep hosted direct reads denied until provider proof. Verify protected hosted Firebase grant, read and revocation behavior before release.
 - [ ] Test Google and Apple sign-in through Better Auth in release builds, supported Admin web callbacks, verified provider recovery, invitations, sign-out and immediate revocation for server and Firebase SDK reads. Verify correct production links.
-- [ ] Verify optional Documenso signing with controlled test data. Exercise successful, duplicate and declined requests, provider outage and erasure. Inspect actual PostHog events and a controlled symbolicated crash report for redaction. Confirm private links and business data never leave through diagnostics.
+- [ ] Verify optional Documenso signing with controlled test data. Exercise successful, duplicate and declined requests, provider outage and erasure.
+- [ ] Verify [Umami relay](../../../server/README.md#umami-reporting) delivery with a controlled outcome and error. Check redaction and session reset. Resolve numeric JavaScript positions with the exact private release map. Test Android API 30+ crash reporting on the next enabled launch of the same release. Confirm no raw dump, private link or business data leaves through reporting.
 - [ ] Review with the owner how to retain evidence from expired or force-closed Sessions with no completion. DEC-009 and DEC-036 give these attempts no final resolution deadline.
 - [ ] Approve the handling of free-text Visit notes at purge, assign restricted operators and a legal decision maker, and verify applicable retention categories, basis, scope and fixed end dates. Confirm provider identity cleanup and private seal access and expiry against the [erasure inventory](../../../server/retention-erasure.md).
 - [ ] Approve, configure and verify [bounded backup and recovery limits](../../../server/README.md#proposed-production-recovery-limits). Deploy and verify the three single-field collection group indexes on `tenantId` for `payments`, `corrections` and `refunds`. Verify job monitoring. Drill isolated hosted restore with the current receipts, jobs and seals. Reconcile holds and revoke stale access before reopening. Verify sealed records remain excluded.

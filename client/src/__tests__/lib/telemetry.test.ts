@@ -1,144 +1,176 @@
-import { Platform } from "react-native";
-import { createTelemetryClient } from "../../lib/telemetryClient";
-import { posthogSettings } from "../../../posthog.config";
+import { Platform, type ErrorUtils } from "react-native";
+import { telemetryRequestSchema } from "@sales-app/shared";
+import { expo } from "../../../app.json";
+import * as config from "../../lib/constants";
+import { reportError, startTelemetry, trackOutcome } from "../../lib/telemetry";
+import { useAuthStore } from "../../stores/authStore";
+import { shopAdmin } from "../../test/shop-fixtures";
 
-const originalFetch = globalThis.fetch;
-const { gunzipSync } = require("node:zlib");
+const mockConsume = jest.fn();
+jest.mock("expo", () => ({
+  requireNativeModule: () => ({ consume: mockConsume }),
+}));
+jest.mock("../../lib/constants", () => ({
+  __esModule: true,
+  API_BASE_URL: "https://api.test",
+  UMAMI_ENABLED: true,
+  FIREBASE_SETTINGS: {
+    projectId: "hosted",
+    authHost: undefined,
+    dbHost: undefined,
+  },
+}));
 
+const runtime = globalThis as typeof globalThis & {
+  __DEV__: boolean;
+  ErrorUtils: ErrorUtils;
+  HermesInternal: unknown;
+};
+const original = {
+  ErrorUtils: runtime.ErrorUtils,
+  HermesInternal: runtime.HermesInternal,
+  fetch: globalThis.fetch,
+};
+const post = jest.fn(
+  async (_request: RequestInit) => new Response(null, { status: 204 }),
+);
+const endpoint = "https://api.test/api/telemetry";
+const fetchMock = jest.fn(async (url, request) => {
+  if (url === "https://api.test/api/users/me")
+    return new Response(JSON.stringify(shopAdmin));
+  return post(request);
+});
+
+beforeEach(() => {
+  jest.replaceProperty(Platform, "OS", "android");
+  mockConsume.mockResolvedValue([]);
+  globalThis.fetch = fetchMock;
+});
 afterEach(() => {
+  Object.assign(runtime, original);
   jest.restoreAllMocks();
-  globalThis.fetch = originalFetch;
+  jest.clearAllMocks();
 });
 
-it("stays off without a public project token and cloud region, or on a local project", () => {
-  const settings = {
-    host: "https://eu.i.posthog.com",
-    token: "phc_test",
-    project: "hosted",
-    authEmulator: "",
-    firestoreEmulator: "",
-  };
-  expect(posthogSettings(settings)).toBeTruthy();
-  expect(posthogSettings({ ...settings, token: "" })).toBeNull();
-  expect(posthogSettings({ ...settings, token: "phx_private" })).toBeNull();
-  expect(posthogSettings({ ...settings, project: "demo-local" })).toBeNull();
-  expect(
-    posthogSettings({ ...settings, host: "https://other.invalid" }),
-  ).toBeNull();
-  expect(
-    posthogSettings({ ...settings, firestoreEmulator: "127.0.0.1" }),
-  ).toBeNull();
-});
-
-// Exercise the actual SDK's serialization and transport. No hosted key or
-// endpoint, real crash, provider traffic or device data is required.
-it("sends only approved outcomes and scrubbed reports and resets the anonymous identity", async () => {
-  jest.replaceProperty(Platform, "OS", "web");
-  const transport = jest.fn(
-    async (_url: string, options?: RequestInit) =>
-      new Response(
-        JSON.stringify(
-          options?.method === "POST"
-            ? { results: {} }
-            : {
-                hasFeatureFlags: true,
-                sessionRecording: { enabled: true },
-                errorTracking: { autocaptureExceptions: true },
-              },
-        ),
-      ),
+it("emits nothing on unconfigured, development, emulator or insecure builds", () => {
+  startTelemetry();
+  jest.replaceProperty(runtime, "__DEV__", false);
+  const flag = jest.replaceProperty(config, "UMAMI_ENABLED", false);
+  startTelemetry();
+  flag.restore();
+  const project = jest.replaceProperty(
+    config.FIREBASE_SETTINGS,
+    "projectId",
+    "demo-local",
   );
-  globalThis.fetch = transport as typeof fetch;
-  const { sdk, reset } = createTelemetryClient("phc_test", "http://127.0.0.1");
-  await sdk.ready();
-  try {
-    const secret =
-      "private@example.org https://private.invalid/sign/token +919999999999 12.33,74.04 ₹594.25";
-    sdk.register({
-      tenantId: secret,
-      $current_url: secret,
-      $device_id: secret,
-    });
-    sdk.capture("private", { outcome: "success" });
-    sdk.capture("sign_in", { outcome: secret });
-    sdk.capture("shop_review", {
-      outcome: "success",
-      reason: secret,
-      $set: { secret },
-    });
-    const error = new Error(secret);
-    error.stack =
-      "Error: " +
-      secret +
-      "\n    at Private (https://private.invalid/signed.js:12:34)";
-    sdk.captureException(error, {
-      category: "render",
-      $exception_steps: [{ secret }],
-    });
-    await sdk.flush();
-    reset();
-    sdk.capture("order_submission", { outcome: "rejected", shop: secret });
-    await sdk.flush();
-    sdk.optOut();
-    reset();
-    expect(sdk.optedOut).toBe(true);
-    sdk.capture("sign_in", { outcome: "success" });
-    await sdk.flush();
+  startTelemetry();
+  project.restore();
+  const db = jest.replaceProperty(
+    config.FIREBASE_SETTINGS,
+    "dbHost",
+    "localhost",
+  );
+  startTelemetry();
+  db.restore();
+  jest.replaceProperty(config, "API_BASE_URL", "http://localhost:3001");
+  startTelemetry();
+  trackOutcome("sign_in", "success");
+  reportError("RenderError", new Error("Private"));
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(mockConsume.mock.calls).toEqual(Array(5).fill([null]));
+});
 
-    const events = transport.mock.calls.flatMap(([url, request]) => {
-      expect(url.startsWith("http://127.0.0.1/")).toBe(true);
-      expect(request).toMatchObject({
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-      });
-      expect(JSON.stringify(request?.headers)).not.toContain("private");
-      if (request?.method !== "POST") return [];
-      expect(url).toMatch(/\/i\/v1\/analytics\/events/);
-      const body =
-        typeof request.body === "string"
-          ? request.body
-          : gunzipSync(request.body as Uint8Array).toString();
-      expect(body).not.toMatch(/private|token|919999999999|12\.33|594\.25/i);
-      return JSON.parse(body).batch;
+it("sends allowlisted reports, changes salt on logout and keeps working through reporting outages", async () => {
+  jest.replaceProperty(runtime, "__DEV__", false);
+  const prior = jest.fn();
+  let handler: ReturnType<ErrorUtils["getGlobalHandler"]> = prior;
+  const installTracker = jest.fn();
+  runtime.ErrorUtils = {
+    getGlobalHandler: () => handler,
+    setGlobalHandler: (next) => {
+      handler = next;
+    },
+  };
+  runtime.HermesInternal = { enablePromiseRejectionTracker: installTracker };
+  mockConsume.mockResolvedValueOnce([
+    "AndroidRuntimeCrash",
+    "AndroidNativeCrash",
+  ]);
+  startTelemetry();
+  startTelemetry();
+  await Promise.resolve();
+  expect(mockConsume.mock.calls).toEqual([[expo.version]]);
+  expect(post).toHaveBeenCalledTimes(2);
+
+  // Leave the sign-in report pending while the app signs in and signs out.
+  let release!: (value: Response) => void;
+  post.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
+  const auth = useAuthStore.getState;
+  await auth().login("google");
+  expect(auth().status).toBe("signedIn");
+  const privateText =
+    "private@example.org https://private.invalid/sign/token +919999999999 12.33,74.04 ₹594.25";
+  const error = new Error(privateText);
+  error.stack = [
+    "Error: " + privateText,
+    "    at private (address at index.android.bundle:1:9134)",
+    "    at external (https://private.invalid/sign/token:45:774)",
+  ].join("\n");
+  post.mockRejectedValueOnce(error);
+  reportError("RenderError", error);
+  handler(error, true);
+  expect(prior).toHaveBeenCalledWith(error, true);
+  installTracker.mock.calls[0][0].onUnhandled(11, error);
+  await auth().logout();
+  expect(auth().status).toBe("signedOut");
+  release(new Response(null, { status: 503 }));
+
+  trackOutcome("order_submission", "rejected");
+  trackOutcome("shop_review", privateText as "success");
+  const requests = post.mock.calls.map(([request]) => {
+    expect(request).toMatchObject({
+      method: "POST",
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
     });
-    expect(events.map(({ event }) => event)).toEqual([
-      "shop_review",
-      "$exception",
-      "order_submission",
-    ]);
-    expect(events[0].properties).toEqual({
-      outcome: "success",
-      $geoip_disable: true,
-    });
-    expect(events[1].properties).toEqual({
-      component: "app",
-      category: "render",
-      $geoip_disable: true,
-      $exception_level: "error",
-      $exception_list: [
-        {
-          type: "RenderError",
-          value: "app_error",
-          mechanism: { type: "generic", handled: true },
-          stacktrace: {
-            type: "raw",
-            frames: [{ platform: "web:javascript", lineno: 12, colno: 34 }],
-          },
-        },
-      ],
-    });
-    expect(events[2].properties).toEqual({
-      outcome: "rejected",
-      $geoip_disable: true,
-    });
-    expect(events[0].distinct_id).toBe(events[1].distinct_id);
-    expect(events[0].distinct_id).not.toBe(events[2].distinct_id);
-    for (const event of events) {
-      expect(event.options).toEqual({ process_person_profile: false });
-      expect(event.distinct_id).toMatch(/^[0-9a-f-]{36}$/);
-      expect(event.session_id).toBeUndefined();
-    }
-  } finally {
-    await sdk.shutdown();
-  }
+    expect(request.headers).toEqual({ "Content-Type": "application/json" });
+    const wire = JSON.parse(String(request.body));
+    expect(wire).toEqual(telemetryRequestSchema.parse(wire));
+    expect(wire.platform).toBe("android");
+    return wire;
+  });
+  expect(
+    fetchMock.mock.calls
+      .filter(([url]) => url !== endpoint)
+      .map(([url]) => url),
+  ).toEqual(["https://api.test/api/users/me"]);
+  expect(JSON.stringify(requests)).not.toMatch(
+    /private|token|919999999999|12\.33|594\.25|@|https:|owner|tenantId|shopId/i,
+  );
+
+  const crash = {
+    event: "app_error",
+    component: "app",
+    release: expo.version,
+    category: "unexpected",
+  };
+  const frames = [{ line: 1, column: 9134 }];
+  expect(requests.map(({ report }) => report)).toEqual([
+    { ...crash, kind: "AndroidRuntimeCrash" },
+    { ...crash, kind: "AndroidNativeCrash" },
+    { event: "sign_in", outcome: "success" },
+    { ...crash, category: "render", kind: "RenderError", frames },
+    { ...crash, kind: "UnhandledError", frames },
+    { ...crash, kind: "UnhandledRejection", frames },
+    { event: "order_submission", outcome: "rejected" },
+  ]);
+  expect(new Set(requests.map(({ salt }) => salt)).size).toBe(4);
+  expect(new Set(requests.slice(2, 6).map(({ salt }) => salt)).size).toBe(1);
+  expect(requests[6].salt).not.toBe(requests[2].salt);
 });

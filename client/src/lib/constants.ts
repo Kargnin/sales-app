@@ -5,6 +5,8 @@ export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL?.replace(
   "",
 );
 
+export const UMAMI_ENABLED = process.env.EXPO_PUBLIC_UMAMI_ENABLED === "true";
+
 export const FIREBASE_SETTINGS = {
   projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,

@@ -23,18 +23,31 @@ import ordersRouter from './routes/orders.routes.js';
 import productsRouter from './routes/products.routes.js';
 import { notificationsRouter } from './routes/notifications.routes.js';
 import dashboardRouter from './routes/dashboard.routes.js';
+import { telemetry } from './routes/telemetry.routes.js';
 
 export const app = express();
 
 // ─── Global Middleware ───────────────────────────────
 app.use(helmet());
 app.use(cors({ origin: config.PUBLIC_APP_ORIGIN, credentials: true }));
-app.use(requestId);
-app.use(requestLogger);
 app.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+
+// CORS alone cannot stop a browser submitting a cookie-bearing form.
+const trustedOrigin: express.RequestHandler = (req, res, next) => {
+  if (req.headers.origin && req.headers.origin !== config.PUBLIC_APP_ORIGIN) {
+    res.status(403).json({ error: 'Untrusted request origin' });
+    return;
+  }
+  next();
+};
+
+// Reports have a smaller body limit and never enter the request logger.
+app.post('/api/telemetry', trustedOrigin, telemetry);
+app.use(requestId);
+app.use(requestLogger);
 
 // Better Auth consumes the raw request, including Apple's form POST.
 // Publish only the provider, session and Expo browser endpoints we use.
@@ -58,14 +71,7 @@ app.all(
   handleAuth,
 );
 
-// CORS alone cannot stop a browser submitting a cookie-bearing form.
-app.use((req, res, next) => {
-  if (req.headers.origin && req.headers.origin !== config.PUBLIC_APP_ORIGIN) {
-    res.status(403).json({ error: 'Untrusted request origin' });
-    return;
-  }
-  next();
-});
+app.use(trustedOrigin);
 app.use(express.json({ limit: '1mb' }));
 
 // ─── Routes ──────────────────────────────────────────

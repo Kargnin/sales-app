@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { z } from 'zod';
 import { isGoogleLocalProfile } from '@sales-app/shared';
 
 function requireEnv(key: string): string {
@@ -69,6 +70,19 @@ export function visitS3Endpoint(value: string, project: string) {
   return origin;
 }
 
+export function umamiSettings(env: NodeJS.ProcessEnv) {
+  if (
+    env.NODE_ENV !== 'production' ||
+    !env.GCLOUD_PROJECT ||
+    env.GCLOUD_PROJECT.trim().startsWith('demo-') ||
+    env.FIRESTORE_EMULATOR_HOST ||
+    env.FIREBASE_AUTH_EMULATOR_HOST
+  )
+    return undefined;
+  const website = z.string().uuid().safeParse(env.UMAMI_WEBSITE_ID?.trim());
+  return website.success ? website.data : undefined;
+}
+
 const production = process.env.NODE_ENV === 'production';
 const project = firebaseProject(process.env);
 const port = parseInt(process.env.PORT || '3001', 10);
@@ -93,6 +107,7 @@ if (googleLocal && (port !== 3001 || webOrigin !== 'http://localhost:8081'))
 
 export const config = {
   PUBLIC_APP_ORIGIN: webOrigin,
+  UMAMI_WEBSITE_ID: umamiSettings(process.env),
   BETTER_AUTH_URL: apiUrl,
   BETTER_AUTH_SECRET: secret('BETTER_AUTH_SECRET'),
   AUTH_PROVIDERS: {

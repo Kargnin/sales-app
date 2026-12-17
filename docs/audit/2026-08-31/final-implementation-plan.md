@@ -1,12 +1,12 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. SAL-02 passed [CI at `f3d0220`](https://github.com/Kargnin/sales-app/actions/runs/49994006474). [SAL-03](./admin-first-backlog.md#sal-03--build-available-shops-and-my-submissions) passed local checks and awaits CI. The next numbered Salesman task is [SAL-04](./admin-first-backlog.md#sal-04--complete-salesman-shop-registration).
+Updated 17 December 2026. SAL-03 passed [CI at `9e637f0`](https://github.com/Kargnin/sales-app/actions/runs/49995755618). [Umami reporting](./implementation-status.md#umami-reporting) passed independent local checks and awaits CI. The next numbered task is [SAL-04](./admin-first-backlog.md#sal-04--complete-salesman-shop-registration).
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 
 ## Decision status
 
-No main v1 product, domain, or architecture decision is open. The accepted decisions are recorded through `DEC-043` in the [decision log](./decision-log.md), with durable architecture choices in [`docs/adr/`](../../adr/).
+No main v1 product, domain, or architecture decision is open. The accepted decisions are recorded through `DEC-044` in the [decision log](./decision-log.md), with durable architecture choices in [`docs/adr/`](../../adr/).
 
 Implementation must not stop to ask about routine validation, UI microcopy, retry behavior, HTTP status selection, library organization, scheduler cadence, batch size, ordinary failure states, or similar edge cases. Use the smallest safe v1 behavior, test it, and document it.
 
@@ -46,7 +46,7 @@ If current code conflicts with an accepted requirement, the requirement wins unt
 
 | Stage                   | Ordered tasks                                                                                                                          | Exit gate                                                                                                                 |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Decisions               | `FND-01`                                                                                                                               | Complete through `DEC-043`.                                                                                               |
+| Decisions               | `FND-01`                                                                                                                               | Complete through `DEC-044`.                                                                                               |
 | Shared foundation       | `FND-02 → FND-03 → FND-04 → FND-05 → FND-06 → FND-07 → FND-08`                                                                         | Firestore, contracts, authorization, Better Auth, evidence, safe retries and retention pass independent review and tests. |
 | Admin domain and UI     | `ADM-00 → ADM-01 → ADM-02 → ADM-03 → ADM-04 → ADM-05 → ADM-06 → ADM-07 → ADM-08 → ADM-09 → ADM-10 → ADM-11 → ADM-12 → ADM-13 → ADM-14` | The Admin milestone passes its full acceptance matrix.                                                                    |
 | Salesman domain and UI  | `SAL-01 → SAL-02 → SAL-03 → SAL-04 → SAL-05 → SAL-06 → SAL-07 → SAL-08 → SAL-09`                                                       | The connected Salesman journey passes on representative Android hardware.                                                 |
@@ -73,7 +73,7 @@ If current code conflicts with an accepted requirement, the requirement wins unt
 - **ADM-04–05** completes the minimal Shop and Product forms, lifecycle and lists, with native maps and a complete non-map Admin web path.
 - **ADM-06–08** delivers the first day-to-day workflow. Enter a phone Order, review authoritative prices, submit once, view the immutable summary, record partial or full collection and fulfil the Order. Also test cancellation, independent Holds, repayment, corrections and optional Documenso requests. ADM-08 owns authenticated summary and link controls. RET-02 owns the public page.
 - **ADM-09–12** completes Team, Visit review using the existing Order Holds, accurate Dashboard metrics, profile, settings and Tenant closure. Hide unsupported entry points.
-- **ADM-13–14** measures accessibility, responsiveness and performance, verifies PostHog diagnostics and runs the full Admin acceptance matrix. Pass this gate before Salesman UI begins.
+- **ADM-13–14** measures accessibility, responsiveness and performance, verifies the diagnostics in that build and runs the full Admin acceptance matrix. Pass this gate before Salesman UI begins.
 
 ### 3. Salesman
 
@@ -81,4 +81,4 @@ If current code conflicts with an accepted requirement, the requirement wins unt
 
 ### 4. Retailer and release
 
-**RET-01–02** delivers the redacted public Order Summary, tracking and cancellation rules. **REL-01** verifies protected hosted Firestore, the private evidence bucket, sign-in, Documenso and PostHog, restore and purge replay, physical devices, and Android and iOS release builds. Record build, store submission, approval and availability separately. Preparing the app for stores does not authorize publication.
+**RET-01–02** delivers the redacted public Order Summary, tracking and cancellation rules. **REL-01** verifies protected hosted Firestore, the private evidence bucket, sign-in, Documenso and opt-in Umami reporting under DEC-044, restore and purge replay, physical devices, and Android and iOS release builds. Record build, store submission, approval and availability separately. Preparing the app for stores does not authorize publication.

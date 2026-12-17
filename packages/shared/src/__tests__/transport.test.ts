@@ -15,6 +15,7 @@ import {
   pageQuerySchema,
   registerSalesmanSchema,
   sanitizeTelemetry,
+  telemetryRequestSchema,
   salesmanSchema,
   sessionSchema,
   teamQuerySchema,
@@ -218,7 +219,7 @@ describe('Membership and session contracts', () => {
   });
 });
 
-describe('PostHog payload allowlist', () => {
+describe('Umami payload allowlist', () => {
   const privateData = {
     email: 'admin@example.org',
     phone: '+919876543210',
@@ -237,6 +238,8 @@ describe('PostHog payload allowlist', () => {
       event: 'app_error',
       component: 'orders',
       category: 'network',
+      kind: 'UnhandledError',
+      release: '1.0.0',
     };
     expect(sanitizeTelemetry({ ...submission, ...privateData })).toEqual(
       submission,
@@ -244,6 +247,48 @@ describe('PostHog payload allowlist', () => {
     expect(sanitizeTelemetry({ ...diagnostic, ...privateData })).toEqual(
       diagnostic,
     );
+  });
+
+  it('keeps only a random salt, platform and bounded diagnostic fields', () => {
+    const frame = { line: 1, column: 1234567 };
+    const report = {
+      event: 'app_error',
+      component: 'app',
+      category: 'render',
+      kind: 'RenderError',
+      release: '1.0.0',
+      frames: [frame],
+    };
+    const envelope = {
+      salt: '4e91d304-2f1a-4d95-a044-157cccb92d76',
+      platform: 'web',
+      report,
+    };
+    expect(
+      telemetryRequestSchema.parse({
+        ...envelope,
+        ...privateData,
+        report: {
+          ...report,
+          ...privateData,
+          frames: [{ ...frame, ...privateData }],
+        },
+      }),
+    ).toEqual(envelope);
+    for (const extra of [
+      { salt: privateData.email },
+      { platform: privateData.url },
+      { report: { ...report, kind: privateData.token } },
+      { report: { ...report, release: privateData.url } },
+      { report: { ...report, frames: Array(25).fill(frame) } },
+      ...[-1, 0.5, 100_000_000, '12'].map((line) => ({
+        report: { ...report, frames: [{ ...frame, line }] },
+      })),
+    ]) {
+      expect(
+        telemetryRequestSchema.safeParse({ ...envelope, ...extra }).success,
+      ).toBe(false);
+    }
   });
 
   it('ignores unknown events and arbitrary values in allowed fields without throwing', () => {
@@ -258,6 +303,8 @@ describe('PostHog payload allowlist', () => {
         event: 'app_error',
         component: 'orders',
         category: privateData.email,
+        kind: 'UnhandledError',
+        release: '1.0.0',
       }),
     ).toBeNull();
     expect(sanitizeTelemetry(null)).toBeNull();

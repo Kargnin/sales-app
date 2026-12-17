@@ -58,6 +58,16 @@ Use this profile for an interactive test with the Sales App Dev Google web clien
 
 The [launcher](src/google-local.ts) selects `AUTH_PROFILE=google-local`, binds the API to loopback, and supplies the local Firebase and S3Mock settings. It skips `server/.env`. Each launch generates fresh signing secrets. After restarting, sign in again and use new test Orders for link-sharing checks. The profile requires development mode, both local emulators for `demo-sales-app`, API origin `http://localhost:3001` and web origin `http://localhost:8081`. It omits Apple and its callback. Normal startup still requires both providers, including in production.
 
+## Umami reporting
+
+Leave `UMAMI_WEBSITE_ID` unset for local work and CI. For controlled REL-01 verification, use a dedicated Umami Cloud website matching the hostname of `PUBLIC_APP_ORIGIN`. Set its UUID only on the production-mode API server. Missing or invalid settings, demo projects and emulators disable reporting. The [collection API](https://docs.umami.is/docs/api/sending-stats) needs no account token. The release client must also opt in.
+
+The [relay](src/routes/telemetry.routes.ts) accepts anonymous `POST /api/telemetry` requests so it can report sign-in failures. It accepts up to 2 KiB per request and 60 requests per minute per direct peer in each API process. A reverse proxy shares that budget across its clients. Check proxy limits before rollout. This endpoint grants no application access. Treat events as untrusted diagnostics.
+
+The relay applies the [shared allowlist](../packages/shared/src/schemas/telemetry.schemas.ts) again. It sends a fixed root path, a fixed application User-Agent and a digest of the rotating random salt. Umami sees the relay’s network address. No client IP, cookies, referrer, authentication headers or browser identifiers are forwarded. Use the platform field for device breakdowns. [Error reports](https://github.com/umami-software/umami/blob/master/src/lib/errors/schema.ts) include a fresh event ID, relay receipt time, numeric release version and fixed classifications. JavaScript frames contain only a synthetic bundle name and bounded line and column numbers. Native reports have no symbols or stack.
+
+The relay returns HTTP 204 only after Umami acknowledges collection. Disabled reporting, provider failure, bot rejection and a three-second timeout return HTTP 503. The API discards provider responses, never queues retries and keeps reports out of its request log. The [relay tests](src/__tests__/telemetry.test.ts) in the emulator suite intercept the serialized traffic. At REL-01, verify one synthetic outcome and one controlled error in the hosted dashboard, inspect redaction and match JavaScript positions against the privately archived source map for the exact build.
+
 ## Private Visit photos
 
 Use synthetic data only. S3Mock does not enforce access controls. Bind it to loopback and use the `VISIT_S3_*` values from [the example](.env.example).

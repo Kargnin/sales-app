@@ -1,44 +1,78 @@
-import { Platform } from "react-native";
-import { sanitizeTelemetry, type TelemetryEvent } from "@sales-app/shared";
-import { posthogSettings } from "../../posthog.config";
-import type { createTelemetryClient } from "./telemetryClient";
+import { requireNativeModule } from "expo";
+import { randomUUID } from "expo-crypto";
+import { Platform, type ErrorUtils } from "react-native";
+import { telemetryRequestSchema, type TelemetryEvent } from "@sales-app/shared";
+import { expo } from "../../app.json";
+import { API_BASE_URL, FIREBASE_SETTINGS, UMAMI_ENABLED } from "./constants";
 
 type Outcome = Exclude<TelemetryEvent, { event: "app_error" }>;
-let client: ReturnType<typeof createTelemetryClient> | undefined;
+type ErrorKind = Extract<TelemetryEvent, { event: "app_error" }>["kind"];
+type ExitHistory = {
+  consume: (
+    release: string | null,
+  ) => Promise<Array<"AndroidRuntimeCrash" | "AndroidNativeCrash">>;
+};
 
-// Reporting is optional. Never wait for storage, remote config or delivery,
-// and never log SDK failures (they may contain payloads or credentials).
-export function startTelemetry() {
-  if (
-    __DEV__ ||
-    client ||
-    (Platform.OS === "web" && typeof window === "undefined")
-  )
-    return;
-  const settings = posthogSettings();
-  if (!settings) return;
-  try {
-    const { createTelemetryClient } =
-      require("./telemetryClient") as typeof import("./telemetryClient");
-    client = createTelemetryClient(settings.token, settings.host);
-    void client.sdk.ready().catch(() => {
-      client = undefined;
-    });
-    if (Platform.OS === "web") {
-      window.addEventListener("error", ({ error }) =>
-        reportError(error, "unexpected"),
-      );
-    }
-  } catch {
-    client = undefined;
-  }
-}
+let endpoint: string | undefined;
+let sessionSalt: string | undefined;
 
 export function resetTelemetry() {
+  sessionSalt = undefined;
+}
+
+// Keep only positions in release bundles. Hermes bytecode offsets are already
+// zero-based. Browser source columns start at one. Never send the stack itself.
+function positions(error: Error) {
+  const frames = [];
+  for (const line of error.stack?.split("\n") ?? []) {
+    if (!/^\s*at |@https:\/\//.test(line)) continue;
+    const match = line.match(
+      /(?:^|[\/ (])(?:index\.android\.bundle|main\.jsbundle|entry-[a-f0-9]{32}\.(?:js|hbc)):(\d{1,8}):(\d{1,8})\)?$/,
+    );
+    if (!match) continue;
+    const column = Number(match[2]) - (line.includes("address at ") ? 0 : 1);
+    if (column >= 0) frames.push({ line: Number(match[1]), column });
+    if (frames.length === 24) break;
+  }
+  return frames.length ? frames : undefined;
+}
+
+// This route has no identity or membership requirement. Never use the
+// authenticated request helper or wait for reporting in a business workflow.
+async function send(report: TelemetryEvent, error?: unknown) {
+  if (!endpoint) return;
   try {
-    client?.reset();
+    const previousCrash =
+      report.event === "app_error" &&
+      (report.kind === "AndroidRuntimeCrash" ||
+        report.kind === "AndroidNativeCrash");
+    if (report.event === "app_error" && error instanceof Error)
+      report.frames = positions(error);
+    const input = telemetryRequestSchema.safeParse({
+      platform: Platform.OS,
+      salt: previousCrash ? randomUUID() : (sessionSalt ??= randomUUID()),
+      report,
+    });
+    if (!input.success) return;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    try {
+      await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        redirect: "error",
+        keepalive: Platform.OS === "web",
+        signal: controller.signal,
+        body: JSON.stringify(input.data),
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
   } catch {
-    client = undefined;
+    // Discard reporting failures without logging, retrying or queueing.
   }
 }
 
@@ -46,20 +80,86 @@ export function trackOutcome(
   event: Outcome["event"],
   outcome: Outcome["outcome"],
 ) {
-  if (!client) return;
+  void send({ event, outcome });
+}
+
+export function reportError(kind: ErrorKind, error?: unknown) {
+  void send(
+    {
+      event: "app_error",
+      component: "app",
+      category: kind === "RenderError" ? "render" : "unexpected",
+      release: expo.version,
+      kind,
+    },
+    error,
+  );
+}
+
+async function checkAndroidExits() {
   try {
-    const safe = sanitizeTelemetry({ event, outcome });
-    if (safe && safe.event !== "app_error")
-      client.sdk.capture(safe.event, { outcome: safe.outcome });
+    const history = requireNativeModule<ExitHistory>("SalesExitHistory");
+    const crashes = await history.consume(endpoint ? expo.version : null);
+    for (const kind of crashes) reportError(kind);
   } catch {
-    // Telemetry must never change a command's result.
+    // Android history is best effort and independent of JS error handling.
   }
 }
 
-export function reportError(error: unknown, category: "render" | "unexpected") {
+function attachNativeHandlers() {
+  const runtime = globalThis as typeof globalThis & {
+    ErrorUtils: ErrorUtils;
+    HermesInternal: {
+      enablePromiseRejectionTracker(options: {
+        allRejections: boolean;
+        onUnhandled: (id: number, error: unknown) => void;
+        onHandled: () => void;
+      }): void;
+    };
+  };
+  const previous = runtime.ErrorUtils.getGlobalHandler();
+  runtime.ErrorUtils.setGlobalHandler((error, fatal) => {
+    reportError("UnhandledError", error);
+    previous(error, fatal);
+  });
+  runtime.HermesInternal.enablePromiseRejectionTracker({
+    allRejections: true,
+    onUnhandled: (_, error) => reportError("UnhandledRejection", error),
+    onHandled: () => {},
+  });
+}
+
+function relayUrl() {
+  if (__DEV__ || !UMAMI_ENABLED || !API_BASE_URL) return;
+  const { projectId, authHost, dbHost } = FIREBASE_SETTINGS;
+  if (!projectId || projectId.startsWith("demo-") || authHost || dbHost) return;
   try {
-    client?.sdk.captureException(error, { category });
+    const origin = new URL(API_BASE_URL);
+    if (origin.protocol === "https:" && origin.origin === API_BASE_URL)
+      return origin.origin + "/api/telemetry";
   } catch {
-    // Keep the original error handler and retry action available.
+    // No valid relay origin. Reporting stays disabled.
+  }
+}
+
+export function startTelemetry() {
+  if (endpoint || (Platform.OS === "web" && typeof window === "undefined"))
+    return;
+  endpoint = relayUrl();
+  if (Platform.OS === "android") void checkAndroidExits();
+  if (!endpoint) return;
+  if (Platform.OS === "web") {
+    window.addEventListener("error", ({ error }) =>
+      reportError("UnhandledError", error),
+    );
+    window.addEventListener("unhandledrejection", ({ reason }) =>
+      reportError("UnhandledRejection", reason),
+    );
+  } else {
+    try {
+      attachNativeHandlers();
+    } catch {
+      // A diagnostic hook must never prevent startup.
+    }
   }
 }

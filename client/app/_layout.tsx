@@ -26,7 +26,7 @@ import { ClosureRecovery } from "../src/features/settings/closure-recovery";
 startTelemetry();
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
-  useEffect(() => reportError(error, "render"), [error]);
+  useEffect(() => reportError("RenderError", error), [error]);
   return (
     <View className="flex-1 bg-canvas justify-center items-center px-6">
       <View className="w-full max-w-sm gap-4">

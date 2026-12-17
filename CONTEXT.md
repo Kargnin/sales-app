@@ -54,6 +54,10 @@
 - **Manual Link Share**: A User-initiated sharing of an acknowledged Order's Status Link. An Admin may share any same-Tenant Order and a Salesman may share only an Order they created; the action creates no delivery or receipt status and does not change Order acceptance or the Retailer Cancellation Window.
 - **Optional Order signature**: After submission, the Admin or Salesman Creator may offer the shop owner a separate Documenso signing link for the immutable Order Summary. The Retailer can decline or take no action. The Order is already accepted and its cancellation window continues unchanged.
 
+## Product diagnostics
+
+Umami receives only approved outcome and diagnostic fields through the app server when reporting is enabled. A reported outcome cannot establish a sale, payment, Visit or user identity. The server acknowledgement and business records remain authoritative. See [DEC-044](./docs/audit/2026-08-31/decision-log.md#dec-044--umami-reporting).
+
 ## Example Dialogue
 
 **Domain expert:** “A Salesman registered this Shop with a phone number and reference location; that records provenance, not an assignment.”

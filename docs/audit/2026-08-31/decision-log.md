@@ -2,7 +2,7 @@
 
 Updated 17 December 2026
 
-> **Current architecture and signing policy.** Decisions DEC-038 through DEC-041 cover Cloud Firestore, Better Auth, PostHog and optional Documenso signing. They supersede conflicting parts of DEC-013, DEC-035 and DEC-037. Earlier implementation findings record the audit snapshot. See the [current status](./implementation-status.md) for delivery progress.
+> **Current decisions.** DEC-038, DEC-039, DEC-041 and DEC-044 cover Cloud Firestore, Better Auth, optional Documenso signing and Umami. Earlier implementation findings and superseded decisions are historical. See [current status](./implementation-status.md) for delivery progress.
 
 This is the durable record of decisions made while reviewing the implementation audit. `CONTEXT.md` remains the concise domain glossary; this file records rationale, trade-offs, and effects on the implementation backlog.
 
@@ -596,9 +596,11 @@ The server may issue a Firebase custom token only to a live Better Auth session 
 
 ### DEC-040 — PostHog provides analytics and crash reports
 
+**Superseded on 17 December 2026 by [DEC-044](#dec-044--umami-reporting).** The original decision and ADM-13 evidence below describe the earlier build.
+
 **Accepted 17 December 2026.** Track a small allowlist of product events, outcomes and sanitized crash diagnostics. Exclude PII, commercial records, free text, credentials, raw URLs, tokens, photos, GPS and signed documents. Keep session replay off. Test actual outbound payloads and identity reset. A reporting failure cannot block a business action. Define the contract at FND-03, integrate during ADM-13, check the Salesman flow at SAL-09 and verify controlled hosted events and crash symbolication at REL-01.
 
-**ADM-13.** Uncaught errors and render failures use the `app` component of `app_error`. [PostHog reporting](../../../client/README.md#posthog-reporting) uses anonymous outcomes and projects diagnostic fields again after SDK enrichment, before queueing. The Android crash handler applies its own filter and generates a fresh ID per crash. Keep automatic interaction tracking, device profiles, GeoIP enrichment and replay off.
+**Historical ADM-13 build.** Uncaught errors and render failures used the `app` component of `app_error`. PostHog reporting filtered diagnostic fields after SDK enrichment and before queueing. The Android handler applied its own filter and generated a fresh ID per crash. Automatic interaction tracking, device profiles, GeoIP enrichment and replay were disabled.
 
 ### DEC-041 — Shop owners can optionally sign with Documenso
 
@@ -620,9 +622,17 @@ Offline queues, automatic replay, media sync and conflict resolution remain with
 
 Only the visiting Salesman and the same-Tenant Admin may retrieve an attached photo through the authenticated API. Clients receive a media receipt, never bucket credentials, a public object URL or another device's file URI. Unattached uploads expire 24 hours after reservation and the server retries cleanup. Attachment removes this deadline. Under DEC-036, attached evidence becomes eligible for purge one calendar year after final resolution unless review, dispute or a legal hold blocks it. FND-08 owns scheduling and coordination. REL-01 verifies [hosted storage controls](../../../server/README.md#private-visit-photos) before real evidence is collected.
 
+### DEC-044 — Umami reporting
+
+**Accepted 17 December 2026.** The owner selected Umami Cloud to replace PostHog. The Sales App website uses `bmstudio-sales-app.web.app` on the free Hobby plan in the default US region. Configuration stays private on the server. Both the [release client](../../../client/README.md#umami-reporting) and [API relay](../../../server/README.md#umami-reporting) require explicit enablement. Development, demo projects, emulators and ordinary CI keep reporting off.
+
+Only allowlisted outcomes and diagnostics can pass both checks. The client rotates its random reporting identifier when private state clears. The relay omits client credentials, IP and referrer. No raw messages, stacks, URLs, business contents, personal details, locations, images or session replay. Reporting never blocks a workflow and failures are not queued for replay.
+
+JavaScript errors carry classification, platform, release and up to 24 numeric bundle positions. Match positions locally with private source maps for the exact build. On Android API 30 and later the next enabled launch of the same release may report `REASON_CRASH` and `REASON_CRASH_NATIVE` from OS exit history. No trace, dump or OS description is collected. Earlier Android versions and iOS have JavaScript reporting only. Missing OS history and process termination can cause missed reports. A fatal JavaScript failure may produce both an error and a process exit.
+
 ## Product-decision status
 
-The decisions through `DEC-043` define the current v1 scope. No additional User decision is blocking the implementation sequence.
+The decisions through `DEC-044` define the current v1 scope. No additional User decision is blocking the implementation sequence.
 
 Non-major v1 details follow the smallest safe workflow by default. A more capable alternative is added to `docs/future-enhancements.md` when it introduces meaningful extra state, permissions, integrations, or exception handling; it is not brought back to the User as a design question unless it changes the core product or release boundary.
 

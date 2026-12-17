@@ -10,7 +10,7 @@ The initial product verifies field activity, manages Shops and Users, captures O
 
 In particular, Order acceptance is independent of on-hand stock. This matches the intended small-business workflow: an Order may be taken first and production or procurement may begin afterward.
 
-[ADR 0006](./adr/0006-firestore-and-provider-auth.md) and DEC-038–041 put Firestore, Better Auth with Google and Apple, PostHog analytics and crash reports, and optional Documenso signing in v1. A bounded authenticated read cache and targeted prefetch are current performance work. Offline mutations remain deferred.
+[ADR 0006](./adr/0006-firestore-and-provider-auth.md) and the [decision log](./audit/2026-08-31/decision-log.md) place Firestore, Better Auth with Google and Apple, optional Documenso signing and opt-in Umami reporting in v1. DEC-044 covers JavaScript errors and Android 11+ crash categories. Native iOS crash reporting, raw dumps and session replay are outside this scope. Scoped read caching and targeted prefetch remain in scope. Offline mutations remain deferred.
 
 Retention is likewise current scope under `DEC-036` and [`ADR 0004`](./adr/0004-governed-retention-and-erasure.md), not a future feature. V1 has one fixed governed policy and simple Admin offboarding/Tenant-closure commands; per-Tenant retention customization, a record-by-record privacy centre, and self-service export/deletion workflows are not implied and require a fresh product decision if evidence later justifies them.
 
