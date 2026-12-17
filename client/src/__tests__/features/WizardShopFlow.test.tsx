@@ -12,19 +12,40 @@ import { shopAdmin, store } from "../../test/shop-fixtures";
 import { useAuthStore } from "../../stores/authStore";
 
 jest.mock("expo-router", () => ({
+  useIsFocused: () => true,
   useRouter: () => ({ replace: jest.fn(), back: jest.fn() }),
 }));
-jest.mock("expo-location", () => ({
-  Accuracy: { High: 4 },
-  PermissionStatus: { GRANTED: "granted", DENIED: "denied" },
-  requestForegroundPermissionsAsync: jest.fn(),
-  getCurrentPositionAsync: jest.fn(),
-}));
 jest.mock("../../lib/constants", () => ({ API_BASE_URL: "https://api.test" }));
+
+const granted: Location.LocationPermissionResponse = {
+  status: Location.PermissionStatus.GRANTED,
+  granted: true,
+  canAskAgain: true,
+  expires: "never",
+  android: { accuracy: "fine" },
+};
+const reading: Location.LocationObject = {
+  timestamp: Date.parse("2026-10-08T01:31:24Z"),
+  mocked: false,
+  coords: {
+    latitude: 19.02,
+    longitude: 72.88,
+    accuracy: 10,
+    altitude: null,
+    altitudeAccuracy: null,
+    heading: null,
+    speed: null,
+  },
+};
 
 const fetchMock = jest.fn();
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
+  jest
+    .mocked(Location.requestForegroundPermissionsAsync)
+    .mockResolvedValue(granted);
+  jest.mocked(Location.getCurrentPositionAsync).mockResolvedValue(reading);
+  jest.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
   useAuthStore.setState({ status: "signedIn", user: shopAdmin });
   globalThis.fetch = fetchMock;
 });
@@ -78,7 +99,7 @@ it("requires a location and sends only explicit coordinates when there is no add
   expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual(first);
 });
 
-it("does not accept invalid current location evidence or save a fabricated pin", async () => {
+it("blocks submission after denial and can retry a new request with approximate permission", async () => {
   jest
     .mocked(Location.requestForegroundPermissionsAsync)
     .mockResolvedValueOnce({
@@ -86,43 +107,101 @@ it("does not accept invalid current location evidence or save a fabricated pin",
       granted: false,
       canAskAgain: true,
       expires: "never",
-    });
+    })
+    .mockResolvedValueOnce({ ...granted, android: { accuracy: "coarse" } });
+  jest.mocked(Location.getCurrentPositionAsync).mockResolvedValueOnce({
+    ...reading,
+    mocked: true,
+    coords: { ...reading.coords, accuracy: 140 },
+  });
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(store)));
   const user = await startRegistration();
   await user.press(
     screen.getByRole("button", { name: "Use current location" }),
   );
   expect(
-    await screen.findByText(/Couldn’t get a current reading/),
+    await screen.findByText(/Location permission denied/),
   ).toBeOnTheScreen();
   await user.press(screen.getByRole("button", { name: "Submit" }));
   expect(fetchMock).not.toHaveBeenCalled();
+  expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Latitude")).toHaveDisplayValue("");
+  await user.press(
+    screen.getByRole("button", { name: "Retry current location" }),
+  );
+  expect(await screen.findByText("Approximate permission")).toBeVisible();
+  expect(screen.getByText("Mock location detected")).toBeVisible();
+  expect(screen.getByText("Reported accuracy 140 m")).toBeVisible();
+  await user.press(screen.getByRole("button", { name: "Submit" }));
+  expect(await screen.findByText("Shop Registered!")).toBeVisible();
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).referenceLocation).toEqual(
+    {
+      source: "device_current",
+      latitude: reading.coords.latitude,
+      longitude: reading.coords.longitude,
+      requestedAccuracy: "high",
+      reportedHorizontalAccuracyM: 140,
+      fixTime: new Date(reading.timestamp).toISOString(),
+      permissionPrecision: "approximate",
+      mockedSignal: "mocked",
+    },
+  );
+});
+
+it("distinguishes disabled services, GPS errors and invalid accuracy, keeping manual entry available", async () => {
+  jest.mocked(Location.hasServicesEnabledAsync).mockResolvedValueOnce(false);
+  jest
+    .mocked(Location.getCurrentPositionAsync)
+    .mockRejectedValueOnce(new Error("No GPS signal"));
+  jest.mocked(Location.getCurrentPositionAsync).mockResolvedValueOnce({
+    ...reading,
+    coords: { ...reading.coords, accuracy: null },
+  });
+  const user = await startRegistration();
+  await user.press(
+    screen.getByRole("button", { name: "Use current location" }),
+  );
+  expect(await screen.findByText(/Location services are off/)).toBeVisible();
+  expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+  await user.press(
+    screen.getByRole("button", { name: "Retry current location" }),
+  );
+  expect(await screen.findByText(/GPS is unavailable/)).toBeVisible();
+  await user.press(
+    screen.getByRole("button", { name: "Retry current location" }),
+  );
+  expect(
+    await screen.findByText(/incomplete or invalid reading/),
+  ).toBeVisible();
+  await user.press(screen.getByRole("button", { name: "Submit" }));
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Longitude")).toHaveDisplayValue("");
+  await user.type(screen.getByLabelText("Latitude"), "25");
+  expect(screen.queryByText(/invalid reading/)).not.toBeOnTheScreen();
+});
+
+it("discards a late fix after cancellation", async () => {
+  let finish!: (reading: Location.LocationObject) => void;
+  jest.mocked(Location.getCurrentPositionAsync).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const user = await startRegistration();
+  await user.press(
+    screen.getByRole("button", { name: "Use current location" }),
+  );
+  await user.press(
+    await screen.findByRole("button", { name: "Cancel location request" }),
+  );
+  await user.type(screen.getByLabelText("Latitude"), "30");
+  finish(reading);
+  await user.type(screen.getByLabelText("Longitude"), "-25");
+  expect(screen.getByLabelText("Latitude")).toHaveDisplayValue("30");
+  expect(screen.queryByText("Current device location")).not.toBeOnTheScreen();
 });
 
 it("preserves provenance and the draft when the server flags an earlier field", async () => {
-  const timestamp = Date.parse("2026-10-08T01:31:24Z");
-  jest
-    .mocked(Location.requestForegroundPermissionsAsync)
-    .mockResolvedValueOnce({
-      status: Location.PermissionStatus.GRANTED,
-      granted: true,
-      canAskAgain: true,
-      expires: "never",
-      android: { accuracy: "fine" },
-    });
-  jest.mocked(Location.getCurrentPositionAsync).mockResolvedValueOnce({
-    timestamp,
-    mocked: false,
-    coords: {
-      latitude: 19.02,
-      longitude: 72.88,
-      accuracy: 10,
-      altitude: null,
-      altitudeAccuracy: null,
-      heading: null,
-      speed: null,
-    },
-  });
   fetchMock
     .mockResolvedValueOnce(
       new Response(
@@ -165,18 +244,26 @@ it("preserves provenance and the draft when the server flags an earlier field", 
       longitude: 72.88,
       requestedAccuracy: "high",
       reportedHorizontalAccuracyM: 10,
-      fixTime: new Date(timestamp).toISOString(),
+      fixTime: new Date(reading.timestamp).toISOString(),
       permissionPrecision: "precise",
       mockedSignal: "not_mocked",
     },
   });
 });
 
-it("marks a map tap as manual and preserves it through Back", async () => {
+it("requires an explicit pin, drops prior device evidence and preserves the moved pin through Back", async () => {
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(store)));
   const user = await startRegistration();
+  await user.press(
+    screen.getByRole("button", { name: "Use current location" }),
+  );
+  expect(await screen.findByText("Precise permission")).toBeVisible();
   await user.press(screen.getByRole("button", { name: "Pick on map" }));
   expect(screen.getByRole("button", { name: "Use pin" })).toBeDisabled();
   await fireEvent.press(screen.getByTestId("map-view"), {
+    nativeEvent: { coordinate: { latitude: 21.01, longitude: 77 } },
+  });
+  await fireEvent(screen.getByTestId("shop-location-pin"), "dragEnd", {
     nativeEvent: { coordinate: { latitude: 21, longitude: 77 } },
   });
   await user.press(screen.getByRole("button", { name: "Use pin" }));
@@ -184,4 +271,13 @@ it("marks a map tap as manual and preserves it through Back", async () => {
   await user.press(screen.getByRole("button", { name: "Continue" }));
   expect(screen.getByLabelText("Latitude")).toHaveDisplayValue("21");
   expect(screen.getByLabelText("Longitude")).toHaveDisplayValue("77");
+  await user.press(screen.getByRole("button", { name: "Submit" }));
+  expect(await screen.findByText("Shop Registered!")).toBeVisible();
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).referenceLocation).toEqual(
+    {
+      source: "manual",
+      latitude: 21,
+      longitude: 77,
+    },
+  );
 });

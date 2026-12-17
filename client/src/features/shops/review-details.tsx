@@ -3,7 +3,7 @@ import type { Shop, ShopReview, ShopHistoryEntry } from "@sales-app/shared";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
 import { cn } from "../../lib/utils";
-import { approvalLabels } from "./ShopCard";
+import { shopStatusColor, shopStatusLabel } from "./ShopCard";
 
 export function ApprovalStatus({
   shop,
@@ -17,16 +17,15 @@ export function ApprovalStatus({
       className={cn(
         "rounded-pill px-3 py-1",
         !compact && "self-start",
-        shop.approvalStatus === "pending_approval"
-          ? "bg-warning/20"
-          : shop.approvalStatus === "approved"
-            ? "bg-success/15"
-            : "bg-mascot-peach",
+        shopStatusColor(shop),
       )}
     >
       <Text variant="caption" color="midnight" className="font-body-medium">
-        {compact ? "Pending" : approvalLabels[shop.approvalStatus]}
-        {shop.archivedAt && " · Archived"}
+        {compact &&
+        shop.approvalStatus === "pending_approval" &&
+        !shop.archivedAt
+          ? "Pending"
+          : shopStatusLabel(shop)}
       </Text>
     </View>
   );
@@ -71,6 +70,7 @@ const eventLabels = {
   approved: "Approved",
   resubmitted: "Resubmitted for approval",
   edited: "Details updated",
+  location_confirmed: "Location confirmed",
   archived: "Archived",
   restored: "Restored",
   rejected: "Rejected",

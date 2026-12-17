@@ -121,6 +121,15 @@ Use one configuration per environment. `PUBLIC_APP_ORIGIN` is the web origin for
 
 The [emulator suite](src/__tests__/shop-review.test.ts) follows that same Shop through correction, resubmission and approval. Before hosted use, verify the two [auditLogs indexes](../firestore.indexes.json) for Shop history and the latest rejection.
 
+### Shop location confirmation
+
+1. In the local emulator, use the [Shop registration example](../docs/audit/2026-08-31/minimal-v1-data-contracts.md#payload-examples) to post a Shop to `/api/shops`. Start with a fresh UUID. Supply the primary phone with a leading `+` and country code. Omitting the address or sending blank text or `null` creates a Shop without an address.
+2. As Admin, read `GET /api/shops/{id}` and review the source, accuracy, fix time, precision and mock signal when available. Post `submissionId`, `expectedVersion` and `expectedReferenceLocationRevisionId` to `/api/shops/{id}/reference-location/confirm`. Take both version and revision ID from that reviewed Shop. A stale version or revision returns HTTP 409. Retry an uncertain submission unchanged.
+3. Check the returned Shop. Approval stays unchanged. Only a precise High or Highest current fix with explicit `not_mocked` and positive reported accuracy no worse than 30 metres becomes trusted. Manual, geocoded and lower-quality proposals stay untrusted after confirmation. The Visit reading age limit applies to Visit evidence only.
+4. Patch the Shop with a new `submissionId`, the current `expectedVersion`, `addressLine: null` and a complete manual proposal. The cleared address and new pending, untrusted revision appear in the response. Omitting `referenceLocation` keeps the existing revision and decision. Archive with `POST /api/shops/{id}/archive` and find it with `GET /api/shops?includeArchived=true`. Only `/restore` may change an archived Shop. Both actions require the current version and a fresh submission ID.
+
+The [lifecycle tests](src/__tests__/shop-lifecycle.test.ts) exercise authorization, retries, the trust boundary and Visit history. A confirmation compares the current Shop with its immutable proposal in `shopReferenceLocationRevisions`. It updates the Shop projection and appends a private `location_confirmed` event to `auditLogs` with the revision ID, trust decision, policy version, actor and time. Prior proposals and Visits stay intact. Verify actual permission, mock and accuracy reporting on a physical device and the [Shop sort indexes](../firestore.indexes.json) in a protected hosted environment before release.
+
 ### Shop notification delivery
 
 Each Shop change commits an audit event. Registration by a Salesman and resubmission also queue an Admin notice. Approval and rejection queue a notice for the registering Salesman. The private `tenants/{tenantId}/shopNoticeOutbox` entry and inbox row use the audit event UUID. Delivery checks the active Tenant and recipient in the same transaction that consumes the entry and creates the row. An ineligible recipient gets no row. The audit history remains intact.
@@ -149,7 +158,7 @@ Combine filters within a row. `search` matches a case-insensitive prefix. Date b
 
 | GET path             | Filters                                                                                                                       | Sort                                                                    |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `/api/shops`         | `search` by name, `approvalStatus`, `includeArchived`                                                                         | Name ascending                                                          |
+| `/api/shops`         | `search` by name, `approvalStatus`, `includeArchived`                                                                         | `sort=name_asc` (default) or `sort=name_desc`                           |
 | `/api/products`      | `search` by name, `includeArchived`                                                                                           | Name ascending                                                          |
 | `/api/orders`        | `shopId`, `search` by snapshot Shop name, one `status` (fulfilment, Payment, Refund or `pending_collection`), `from`, `until` | Newest first. Search sorts by Shop name, then newest first              |
 | `/api/visits`        | `shopId`, exact `shopName`, `salesmanId`, `reviewStatus`, `from`, `until`                                                     | Latest start first                                                      |

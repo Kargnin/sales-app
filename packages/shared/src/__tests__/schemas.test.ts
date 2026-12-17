@@ -193,15 +193,19 @@ describe('Shop registration', () => {
     referenceLocation,
   };
   it('normalizes names and empty addresses', () => {
-    expect(createShopSchema.parse({ ...shop, addressLine: '  ' })).toEqual({
+    const empty = createShopSchema.parse({ ...shop, addressLine: '  ' });
+    expect(empty).toEqual({
       ...shop,
       name: 'Corner Store',
       addressLine: null,
     });
+    expect(createShopSchema.parse(empty)).toEqual(empty);
   });
   it.each([
     undefined,
     '919876543210',
+    '+0123456789',
+    '+91 98765 43210',
     '+1234567',
     '+1234567890123456',
     '+12345abcde',

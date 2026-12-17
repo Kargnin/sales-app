@@ -62,8 +62,10 @@ function NotificationBell() {
 
 function GlobalHeader() {
   const insets = useSafeAreaInsets();
-  const activeTab = useSegments().at(1);
+  const segments = useSegments();
+  const activeTab = segments.at(1);
   const openDrawer = useUIStore((s) => s.openDrawer);
+  if (activeTab === "shops" && segments.at(2)) return null;
   const title =
     activeTab === "dashboard"
       ? greeting()
@@ -142,6 +144,7 @@ function AdminTabs({ user }: { user: User }) {
                 name={item.name}
                 options={{
                   title: item.tabLabel,
+                  tabBarHideOnKeyboard: item.name === "shops",
                   tabBarIcon: ({ color, focused }) => (
                     <Ionicons
                       name={focused ? item.activeIcon : item.icon}

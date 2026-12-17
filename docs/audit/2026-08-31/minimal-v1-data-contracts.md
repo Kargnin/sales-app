@@ -60,12 +60,12 @@ Later Product renames, price changes, archival, or restoration never rewrite a s
 
 ### User-writable fields
 
-| Field               | Create   | Update                         | Contract                                                                                                                            |
-| ------------------- | -------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `name`              | Required | Optional replacement           | Trimmed text, 1–160 characters. Duplicate names are allowed because distinct outlets may share a trading name.                      |
-| `primaryPhone`      | Required | Optional replacement           | E.164 value: `+` followed by 8–15 digits. The UI may accept local formatting, but the API receives and stores the normalized value. |
-| `addressLine`       | Optional | Optional replacement or `null` | One trimmed line, at most 240 characters; empty text becomes `null`. It is a human-readable aid, not location evidence.             |
-| `referenceLocation` | Required | Optional complete replacement  | One valid proposal from the tagged union below. Partial coordinate updates are forbidden.                                           |
+| Field               | Create             | Update                         | Contract                                                                                                                        |
+| ------------------- | ------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `name`              | Required           | Optional replacement           | Trimmed text, 1–160 characters. Duplicate names are allowed because distinct outlets may share a trading name.                  |
+| `primaryPhone`      | Required           | Optional replacement           | E.164 with `+` followed by 8–15 digits beginning with a nonzero country code. The API receives and stores the normalized value. |
+| `addressLine`       | Optional or `null` | Optional replacement or `null` | One trimmed line of at most 240 characters. Empty text becomes `null`. An address is a human-readable aid only.                 |
+| `referenceLocation` | Required           | Optional complete replacement  | One valid proposal from the tagged union below. Partial coordinate updates are forbidden.                                       |
 
 ### Required reference-location proposal
 
@@ -148,7 +148,7 @@ The full Visit rules remain those in DEC-005, DEC-006, and DEC-011; this contrac
 
 ## API boundaries
 
-All commands are online-only, authenticated and Tenant-scoped. Reject client-supplied server fields. The client adds a UUID `submissionId` to the JSON body of Product and Shop create and edit commands and Shop approval, rejection, resubmission, archive and restore commands. This is request metadata, separate from the user-writable fields. Retry an unchanged attempt with the same ID. Reusing a committed ID with a different actor, command, resource or validated payload within that Tenant returns HTTP 409.
+All commands are online-only, authenticated and Tenant-scoped. Reject client-supplied server fields. The client adds a UUID `submissionId` to the JSON body of Product and Shop create and edit commands and Shop approval, rejection, resubmission, location confirmation, archive and restore commands. This is request metadata, separate from the user-writable fields. Retry an unchanged attempt with the same ID. Reusing a committed ID with a different actor, command, resource or validated payload within that Tenant returns HTTP 409.
 
 ### Product
 
@@ -165,7 +165,7 @@ An archived Product cannot be edited or selected for a new Order until restored.
 - `PATCH /api/shops/:id` — Admin, or the registering Salesman while the Shop is rejected. Submit `submissionId`, `expectedVersion` and user-field replacements. A location replacement must be the complete tagged union.
 - `POST /api/shops/:id/resubmit` — the registering Salesman submits `submissionId` and `expectedVersion` to move a rejected Shop back to pending approval.
 - `POST /api/shops/:id/approve` and `/reject` — Admin. Submit `submissionId` and `expectedVersion`. Rejection requires a reason.
-- `POST /api/shops/:id/reference-location/confirm` — Admin; requires `expectedReferenceLocationRevisionId` so a stale revision cannot be confirmed.
+- `POST /api/shops/:id/reference-location/confirm` — Admin. Submit `submissionId`, `expectedVersion` and `expectedReferenceLocationRevisionId` from the reviewed Shop. The [confirmation transaction](../../../server/README.md#shop-location-confirmation) appends the decision and updates the Shop projection while preserving the original evidence.
 - `POST /api/shops/:id/archive` and `/restore` — Admin. Submit `submissionId` and `expectedVersion`. Only restore can change an archived Shop. Approval stays unchanged.
 - `GET /api/shops` and `/:id` — Admin may read all same-Tenant records; Salesmen may read Available Shops and their own submissions. Reads expose current location revision, confirmation, and trust state but never permit the client to write them.
 - `GET /api/shops/:id/review` — Admin only. Read the current Shop, registrant, latest rejection reason and a bounded page of lifecycle events. The [review API](../../../server/README.md#shop-review) retains the same Shop identity through resubmission.

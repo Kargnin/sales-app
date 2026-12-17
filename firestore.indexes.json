@@ -20,6 +20,14 @@
       "collectionGroup": "shops",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "archivedAt", "order": "ASCENDING" },
+        { "fieldPath": "nameKey", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "shops",
+      "queryScope": "COLLECTION",
+      "fields": [
         { "fieldPath": "approvalStatus", "order": "ASCENDING" },
         { "fieldPath": "nameKey", "order": "ASCENDING" }
       ]
@@ -29,8 +37,25 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "approvalStatus", "order": "ASCENDING" },
+        { "fieldPath": "nameKey", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "shops",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "approvalStatus", "order": "ASCENDING" },
         { "fieldPath": "archivedAt", "order": "ASCENDING" },
         { "fieldPath": "nameKey", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "shops",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "approvalStatus", "order": "ASCENDING" },
+        { "fieldPath": "archivedAt", "order": "ASCENDING" },
+        { "fieldPath": "nameKey", "order": "DESCENDING" }
       ]
     },
     {
@@ -47,9 +72,28 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "registeredByUserId", "order": "ASCENDING" },
+        { "fieldPath": "archivedAt", "order": "ASCENDING" },
+        { "fieldPath": "nameKey", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "shops",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "registeredByUserId", "order": "ASCENDING" },
         { "fieldPath": "approvalStatus", "order": "ASCENDING" },
         { "fieldPath": "archivedAt", "order": "ASCENDING" },
         { "fieldPath": "nameKey", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "shops",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "registeredByUserId", "order": "ASCENDING" },
+        { "fieldPath": "approvalStatus", "order": "ASCENDING" },
+        { "fieldPath": "archivedAt", "order": "ASCENDING" },
+        { "fieldPath": "nameKey", "order": "DESCENDING" }
       ]
     },
     {

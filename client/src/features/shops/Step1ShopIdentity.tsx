@@ -5,14 +5,18 @@ import { Text } from "../../components/ui/text";
 import type { ShopDraft } from "./shop-form";
 
 export function Step1ShopIdentity() {
-  const { control } = useFormContext<ShopDraft>();
+  const {
+    control,
+    formState: { isSubmitting },
+  } = useFormContext<ShopDraft>();
   return (
     <View className="gap-4 py-4">
-      <Text variant="heading" color="charcoal">
+      <Text variant="heading" color="charcoal" role="heading">
         Shop Identity
       </Text>
       <FormInputController
         control={control}
+        editable={!isSubmitting}
         name="name"
         label="Shop name"
         placeholder="Shree General Store"
@@ -22,6 +26,7 @@ export function Step1ShopIdentity() {
       <View className="gap-1">
         <FormInputController
           control={control}
+          editable={!isSubmitting}
           name="primaryPhone"
           label="Primary phone"
           placeholder="+919876543210"
@@ -29,7 +34,7 @@ export function Step1ShopIdentity() {
           required
         />
         <Text variant="caption">
-          Include the country code. Enter + followed by 8 to 15 digits.
+          Include + and the country code, e.g. +91 98765 43210.
         </Text>
       </View>
     </View>

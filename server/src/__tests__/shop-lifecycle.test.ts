@@ -12,6 +12,7 @@ import {
   registerAdmin,
   registerSalesman,
   session,
+  shopInput,
 } from './helpers/fixtures.js';
 import { app } from './helpers/http.js';
 
@@ -43,6 +44,193 @@ describe('Shop lifecycle', () => {
       .map((row) => row.data())
       .sort((a, b) => a.version - b.version);
   }
+
+  const device = {
+    source: 'device_current',
+    latitude: 19,
+    longitude: 73,
+    requestedAccuracy: 'highest',
+    reportedHorizontalAccuracyM: 30,
+    permissionPrecision: 'precise',
+    mockedSignal: 'not_mocked',
+    fixTime: new Date().toISOString(),
+  };
+  const propose = async (actor: Actor, referenceLocation: object) =>
+    (
+      await request(app)
+        .post('/api/shops')
+        .set('Cookie', actor.cookie)
+        .send({
+          submissionId: randomUUID(),
+          ...shopInput,
+          addressLine: null,
+          referenceLocation,
+        })
+        .expect(201)
+    ).body;
+  const confirm = 'reference-location/confirm';
+
+  it('only lets the Admin confirm the reviewed, current location once, independently of approval', async () => {
+    const shop = await propose(registrant, device);
+    const { id, currentReferenceLocationRevisionId: revisionId } = shop;
+    const input = {
+      ...command(1),
+      expectedReferenceLocationRevisionId: revisionId,
+    };
+    expect(shop.referenceLocation).toMatchObject({
+      ...device,
+      proposedByUserId: registrant.id,
+      confirmationStatus: 'pending',
+      trustStatus: 'untrusted',
+    });
+    await act(registrant, id, confirm, input).expect(403);
+    await act(outsider, id, confirm, input).expect(404);
+    await act(admin, id, confirm, command(1)).expect(400);
+    await act(admin, id, confirm, { ...input, trustStatus: 'trusted' }).expect(
+      400,
+    );
+    await act(admin, id, confirm, {
+      ...input,
+      expectedReferenceLocationRevisionId: randomUUID(),
+    }).expect(409);
+    const submit = () => act(admin, id, confirm, input).expect(200);
+    const [{ body }, retry] = await Promise.all([submit(), submit()]);
+    expect(retry.body).toEqual(body);
+    expect(body).toMatchObject({
+      version: 2,
+      approvalStatus: 'pending_approval',
+      currentReferenceLocationRevisionId: revisionId,
+      referenceLocation: {
+        ...shop.referenceLocation,
+        confirmationStatus: 'confirmed',
+        confirmedByUserId: admin.id,
+        confirmedAt: body.updatedAt,
+        trustStatus: 'trusted',
+      },
+    });
+    await act(admin, id, confirm, { ...input, ...command(2) }).expect(409);
+    const { body: approved } = await act(
+      admin,
+      id,
+      'approve',
+      command(2),
+    ).expect(200);
+    expect(approved.referenceLocation).toEqual(body.referenceLocation);
+    const { body: review } = await request(app)
+      .get(path(id) + '/review')
+      .set('Cookie', admin.cookie)
+      .expect(200);
+    expect(review.history).toMatchObject([
+      { eventType: 'approved' },
+      { eventType: 'location_confirmed', actorUserId: admin.id, version: 2 },
+      { eventType: 'pending_approval' },
+    ]);
+    const notices = await tenantRef(admin.tenantId)
+      .collection('notifications')
+      .where('relatedEntityId', '==', id)
+      .get();
+    expect(notices.size).toBe(2);
+  });
+
+  it.each([
+    shopInput.referenceLocation,
+    { ...shopInput.referenceLocation, source: 'geocoded' },
+    { ...device, permissionPrecision: 'approximate' },
+    { ...device, mockedSignal: 'mocked' },
+    { ...device, mockedSignal: 'unknown' },
+    { ...device, reportedHorizontalAccuracyM: 30.1 },
+  ])(
+    'keeps a confirmed but ineligible reference untrusted: %o',
+    async (proposal) => {
+      const shop = await propose(admin, proposal);
+      const { body } = await act(admin, shop.id, confirm, {
+        ...command(1),
+        expectedReferenceLocationRevisionId:
+          shop.currentReferenceLocationRevisionId,
+      }).expect(200);
+      expect(body.referenceLocation).toMatchObject({
+        ...proposal,
+        confirmationStatus: 'confirmed',
+        trustStatus: 'untrusted',
+        confirmedByUserId: admin.id,
+      });
+    },
+  );
+
+  it('rejects a location when the reviewed details differ from the recorded evidence', async () => {
+    const shop = await propose(admin, { ...device, mockedSignal: 'unknown' });
+    const ref = tenantRef(admin.tenantId).collection('shops').doc(shop.id);
+    await ref.update({ 'referenceLocation.mockedSignal': 'not_mocked' });
+    await act(admin, shop.id, confirm, {
+      ...command(1),
+      expectedReferenceLocationRevisionId:
+        shop.currentReferenceLocationRevisionId,
+    }).expect(409);
+    expect((await ref.get()).get('referenceLocation.trustStatus')).toBe(
+      'untrusted',
+    );
+    expect(await history(shop.id)).toHaveLength(1);
+  });
+
+  it('requires fresh confirmation on replacement and preserves Visit, proposal and decision history', async () => {
+    const shop = await propose(admin, { ...device, requestedAccuracy: 'high' });
+    const { id, currentReferenceLocationRevisionId: revisionId } = shop;
+    const input = {
+      ...command(1),
+      expectedReferenceLocationRevisionId: revisionId,
+    };
+    const { body: confirmed } = await act(admin, id, confirm, input).expect(
+      200,
+    );
+    expect(confirmed.referenceLocation.trustStatus).toBe('trusted');
+    const { body: visit } = await request(app)
+      .post('/api/visits')
+      .set('Cookie', registrant.cookie)
+      .send({ submissionId: randomUUID(), shopId: id, photo: missingPhoto })
+      .expect(201);
+    const { body: replacement } = await request(app)
+      .patch(path(id))
+      .set('Cookie', admin.cookie)
+      .send({ ...command(2), referenceLocation: device })
+      .expect(200);
+    expect(replacement.currentReferenceLocationRevisionId).not.toBe(revisionId);
+    expect(replacement.referenceLocation).toMatchObject({
+      ...device,
+      revisionNumber: 2,
+      confirmationStatus: 'pending',
+      confirmedByUserId: null,
+      confirmedAt: null,
+      trustStatus: 'untrusted',
+    });
+    await act(admin, id, confirm, input).expect(200, replacement);
+    const stale = await act(admin, id, confirm, {
+      ...input,
+      ...command(3),
+    }).expect(409);
+    expect(stale.body.current).toEqual(replacement);
+    await act(admin, id, 'archive', command(3)).expect(200);
+    await act(admin, id, confirm, {
+      ...command(4),
+      expectedReferenceLocationRevisionId:
+        replacement.currentReferenceLocationRevisionId,
+    }).expect(409);
+    const tenant = tenantRef(admin.tenantId);
+    const original = await tenant
+      .collection('shopReferenceLocationRevisions')
+      .doc(revisionId)
+      .get();
+    expect(original.data()).toEqual(shop.referenceLocation);
+    const historic = await tenant.collection('visits').doc(visit.id).get();
+    expect(historic.get('referenceLocationRevisionId')).toBe(revisionId);
+    expect((await history(id))[1]).toMatchObject({
+      eventType: 'location_confirmed',
+      referenceLocationRevisionId: revisionId,
+      trustStatus: 'trusted',
+      trustPolicyVersion: 1,
+      actorUserId: admin.id,
+      createdAt: confirmed.referenceLocation.confirmedAt,
+    });
+  });
 
   it('keeps the same Shop and review history across correction, explicit resubmission and approval', async () => {
     const original = await createShop(registrant);

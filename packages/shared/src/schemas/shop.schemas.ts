@@ -38,6 +38,17 @@ export const referenceLocationSchema = z.discriminatedUnion('source', [
 ]);
 export type ReferenceLocationProposal = z.infer<typeof referenceLocationSchema>;
 
+// V1 applies this rule only after an Admin confirms the exact proposal.
+// The proposal schema already requires a High or Highest fix.
+export function confirmedLocationTrust(proposal: ReferenceLocationProposal) {
+  return proposal.source === 'device_current' &&
+    proposal.permissionPrecision === 'precise' &&
+    proposal.mockedSignal === 'not_mocked' &&
+    proposal.reportedHorizontalAccuracyM <= 30
+    ? 'trusted'
+    : 'untrusted';
+}
+
 const addressLineSchema = z
   .string()
   .trim()
@@ -47,8 +58,13 @@ const addressLineSchema = z
 export const createShopSchema = z
   .object({
     name: z.string().trim().min(1).max(160),
-    primaryPhone: z.string().regex(/^\+[0-9]{8,15}$/),
-    addressLine: addressLineSchema.transform((s) => s || null).optional(),
+    primaryPhone: z
+      .string()
+      .regex(
+        /^\+[1-9]\d{7,14}$/,
+        'Include + and the country code, with 8 to 15 digits in total.',
+      ),
+    addressLine: addressLineSchema.transform((s) => s || null).nullish(),
     referenceLocation: referenceLocationSchema,
   })
   .strict();
@@ -60,7 +76,6 @@ export type CreateShopCommand = z.infer<typeof createShopCommandSchema>;
 
 const shopEdit = createShopSchema.partial().extend({
   expectedVersion: versionSchema,
-  addressLine: createShopSchema.shape.addressLine.nullable(),
 });
 const hasEdit = ({
   name,
@@ -86,6 +101,9 @@ const transition = submissionSchema.extend({
 export const shopTransitionSchemas = {
   approve: transition,
   reject: transition.extend({ reason: z.string().trim().min(1).max(500) }),
+  'confirm-location': transition.extend({
+    expectedReferenceLocationRevisionId: entityIdSchema,
+  }),
   resubmit: transition,
   archive: transition,
   restore: transition,
@@ -126,13 +144,7 @@ export const shopReferenceLocationRevisionSchema = z
       );
     }
     if (!revision.confirmedAt || !revision.confirmedByUserId) return false;
-    return (
-      revision.trustStatus === 'untrusted' ||
-      (revision.source === 'device_current' &&
-        revision.permissionPrecision === 'precise' &&
-        revision.mockedSignal === 'not_mocked' &&
-        revision.reportedHorizontalAccuracyM <= 30)
-    );
+    return revision.trustStatus === confirmedLocationTrust(revision);
   }, 'Inconsistent location confirmation or trust');
 export type ShopReferenceLocationRevision = z.infer<
   typeof shopReferenceLocationRevisionSchema
@@ -159,6 +171,7 @@ export type Shop = z.infer<typeof shopSchema>;
 
 export const shopQuerySchema = listQuery({
   search: z.string().trim().max(160).optional(),
+  sort: z.enum(['name_asc', 'name_desc']).optional(),
   approvalStatus: z.nativeEnum(ShopStatus).optional(),
   includeArchived: z.enum(['true', 'false']).optional(),
 });
@@ -186,6 +199,7 @@ export const shopHistoryEntrySchema = z.discriminatedUnion('eventType', [
       'approved',
       'resubmitted',
       'edited',
+      'location_confirmed',
       'archived',
       'restored',
     ]),

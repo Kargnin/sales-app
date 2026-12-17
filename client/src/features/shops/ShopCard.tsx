@@ -1,4 +1,4 @@
-import { View, TouchableOpacity, Linking } from "react-native";
+import { View, TouchableOpacity } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { Shop } from "@sales-app/shared";
 import { Text } from "../../components/ui/text";
@@ -10,6 +10,20 @@ export const approvalLabels = {
   pending_approval: "Pending Approval",
 };
 
+export function shopStatusColor(shop: Shop) {
+  if (shop.archivedAt) return "bg-stone-border";
+  if (shop.approvalStatus === "pending_approval") return "bg-warning/20";
+  return shop.approvalStatus === "approved"
+    ? "bg-success/15"
+    : "bg-mascot-peach";
+}
+
+export function shopStatusLabel(shop: Shop) {
+  return (
+    approvalLabels[shop.approvalStatus] + (shop.archivedAt ? " · Archived" : "")
+  );
+}
+
 interface ShopCardProps {
   shop: Shop;
   onPress: () => void;
@@ -17,17 +31,27 @@ interface ShopCardProps {
 }
 
 export function ShopCard({ shop, onPress, onReview }: ShopCardProps) {
+  const pending =
+    shop.approvalStatus === "pending_approval" && !shop.archivedAt;
+  const status = shopStatusLabel(shop);
   return (
-    <View className="bg-surface border border-stone-border rounded-xl p-3 pt-9 mt-8 flex-1 gap-3 items-center">
+    <View className="bg-surface border border-stone-border rounded-10 p-3 pt-9 mt-8 flex-1 gap-3 items-center">
       <View className="absolute -top-7 w-14 h-14 rounded-full bg-surface-recessed items-center justify-center border-2 border-surface">
-        <Ionicons name="storefront" size={28} color="#ff3e00" />
+        <Ionicons name="storefront" size={28} />
       </View>
       <TouchableOpacity
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`Shop ${shop.name}`}
+        accessibilityLabel={`Shop ${shop.name}, ${status}, ${shop.primaryPhone}`}
         className="min-h-[48px] w-full gap-1 items-center flex-1"
       >
+        <Text
+          variant="caption"
+          color="midnight"
+          className={`rounded-pill px-2 py-1 text-center font-body-medium ${shopStatusColor(shop)}`}
+        >
+          {status}
+        </Text>
         <Text
           variant="heading-sm"
           color="charcoal"
@@ -42,27 +66,18 @@ export function ShopCard({ shop, onPress, onReview }: ShopCardProps) {
           </Text>
         )}
         <Text variant="caption" className="text-center">
-          {approvalLabels[shop.approvalStatus]}
-          {shop.archivedAt && " · Archived"}
+          {shop.primaryPhone}
         </Text>
       </TouchableOpacity>
       <Button
-        variant="secondary"
         className="w-full px-1"
-        accessibilityLabel={`Call ${shop.name}`}
-        onPress={() => Linking.openURL(`tel:${shop.primaryPhone}`)}
+        accessibilityLabel={
+          pending ? `Review ${shop.name}` : `View details for ${shop.name}`
+        }
+        onPress={pending ? onReview : onPress}
       >
-        {shop.primaryPhone}
+        {pending ? "Review shop" : "View details"}
       </Button>
-      {shop.approvalStatus === "pending_approval" && !shop.archivedAt && (
-        <Button
-          className="w-full px-1"
-          accessibilityLabel={`Review ${shop.name}`}
-          onPress={onReview}
-        >
-          Review shop
-        </Button>
-      )}
     </View>
   );
 }

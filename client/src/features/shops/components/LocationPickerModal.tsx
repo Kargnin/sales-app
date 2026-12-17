@@ -24,9 +24,11 @@ export function LocationPickerModal({
       animationType={reducedMotion ? "none" : "slide"}
       onRequestClose={onClose}
     >
-      <SafeAreaView className="flex-1 bg-canvas">
+      <SafeAreaView style={{ flex: 1 }}>
         <MapView
           style={{ flex: 1 }}
+          loadingEnabled
+          toolbarEnabled={false}
           initialRegion={
             initialLocation && {
               latitude: initialLocation.latitude,
@@ -37,14 +39,27 @@ export function LocationPickerModal({
           }
           onPress={(event) => setPin(event.nativeEvent.coordinate)}
         >
-          {pin && <Marker coordinate={pin} testID="shop-location-pin" />}
+          {pin && (
+            <Marker
+              coordinate={pin}
+              testID="shop-location-pin"
+              draggable
+              onDragEnd={(event) => setPin(event.nativeEvent.coordinate)}
+            />
+          )}
         </MapView>
-        <View className="gap-3 p-4">
-          <Text variant="label-medium">
+        <View className="gap-3 p-4 bg-canvas">
+          <Text variant="label-medium" accessibilityLiveRegion="polite">
             {pin
               ? `${pin.latitude}, ${pin.longitude}`
               : "Tap the map to place the shop pin."}
           </Text>
+          {pin && (
+            <Text variant="caption">
+              Drag the pin or tap again to move it. This saves manual
+              coordinates.
+            </Text>
+          )}
           <Button disabled={!pin} onPress={() => pin && onConfirmLocation(pin)}>
             Use pin
           </Button>

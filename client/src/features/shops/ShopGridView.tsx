@@ -1,39 +1,19 @@
-import { View, ScrollView, RefreshControl } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { FlatList, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { ReactElement } from "react";
+import type { Shop } from "@sales-app/shared";
 import { Text } from "../../components/ui/text";
 import { Card } from "../../components/ui/card";
 import { ShopCard } from "./ShopCard";
-import type { Shop } from "@sales-app/shared";
 
 interface ShopGridViewProps {
   shops: Shop[];
-  isLoading?: boolean;
-  isRefetching?: boolean;
-  onRefresh?: () => void;
+  isLoading: boolean;
+  isRefetching: boolean;
+  onRefresh: () => void;
   onShopPress: (shop: Shop) => void;
   onReview: (shop: Shop) => void;
-}
-
-function SkeletonShopGrid() {
-  return (
-    <View className="flex-row flex-wrap px-4 gap-3 pt-6">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <Card
-          key={`shop-skeleton-${i}`}
-          className="w-full min-[360px]:w-[48%] h-64 gap-3 opacity-60 pt-10 relative"
-        >
-          <View className="absolute -top-6 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full bg-stone-border" />
-          <View className="gap-2 p-1 items-center">
-            <View className="bg-stone-border rounded w-[70%] h-4 mt-2" />
-            <View className="bg-stone-border rounded w-[90%] h-3" />
-            <View className="bg-stone-border rounded w-[60%] h-3" />
-            <View className="bg-stone-border rounded-full w-full h-8 mt-3" />
-          </View>
-        </Card>
-      ))}
-    </View>
-  );
+  footer: ReactElement | null;
 }
 
 export function ShopGridView({
@@ -43,59 +23,60 @@ export function ShopGridView({
   onRefresh,
   onShopPress,
   onReview,
+  footer,
 }: ShopGridViewProps) {
   const insets = useSafeAreaInsets();
-
-  if (isLoading) {
-    return <SkeletonShopGrid />;
-  }
-
+  const { width, fontScale } = useWindowDimensions();
+  const columns = Math.min(
+    4,
+    Math.max(1, Math.floor((width - 20) / (170 * Math.max(1, fontScale)))),
+  );
   return (
-    <ScrollView
+    <FlatList
+      key={columns}
+      numColumns={columns}
+      data={shops}
+      keyExtractor={(shop) => shop.id}
       keyboardShouldPersistTaps="handled"
       contentInsetAdjustmentBehavior="automatic"
-      refreshControl={
-        onRefresh ? (
-          <RefreshControl
-            refreshing={Boolean(isRefetching)}
-            onRefresh={onRefresh}
-            tintColor="#343433"
-            colors={["#343433"]}
+      refreshing={isRefetching}
+      onRefresh={onRefresh}
+      contentContainerStyle={{
+        paddingHorizontal: 10,
+        paddingBottom: insets.bottom + 84,
+      }}
+      renderItem={({ item }) => (
+        <View
+          style={{ width: `${100 / columns}%`, paddingHorizontal: 6 }}
+          className="pb-3"
+        >
+          <ShopCard
+            shop={item}
+            onPress={() => onShopPress(item)}
+            onReview={() => onReview(item)}
           />
-        ) : undefined
-      }
-      contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
-      className="flex-1"
-    >
-      {shops.length === 0 ? (
-        <View className="items-center px-8 pt-16">
-          <View className="w-20 h-20 rounded-full bg-surface-recessed items-center justify-center mb-4">
-            <Ionicons name="storefront-outline" size={40} color="#848281" />
-          </View>
-          <Text
-            variant="heading-sm"
-            color="charcoal"
-            className="text-center mb-2"
-          >
-            No shops found
-          </Text>
-          <Text variant="body" color="ash" className="text-center leading-6">
-            Try adjusting your search or filters to see available shops.
-          </Text>
-        </View>
-      ) : (
-        <View className="flex-row flex-wrap px-4 gap-3 pt-2">
-          {shops.map((shop) => (
-            <View key={shop.id} className="w-full min-[360px]:w-[48%]">
-              <ShopCard
-                shop={shop}
-                onPress={() => onShopPress(shop)}
-                onReview={() => onReview(shop)}
-              />
-            </View>
-          ))}
         </View>
       )}
-    </ScrollView>
+      ListEmptyComponent={
+        isLoading ? (
+          <View
+            className="gap-3 p-2"
+            accessible
+            accessibilityLabel="Loading shops"
+          >
+            <View className="bg-stone-border rounded-10 h-48" />
+            <View className="bg-stone-border rounded-10 h-48" />
+          </View>
+        ) : (
+          <Card className="m-2 gap-2">
+            <Text variant="heading-sm" color="charcoal">
+              No shops found
+            </Text>
+            <Text>Try another name or filter, or register a shop.</Text>
+          </Card>
+        )
+      }
+      ListFooterComponent={footer}
+    />
   );
 }

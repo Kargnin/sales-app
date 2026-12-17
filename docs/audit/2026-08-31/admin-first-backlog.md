@@ -2,7 +2,7 @@
 
 Updated 17 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-02 passed CI. ADM-03 adds the Shop review queue. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-03 passed CI. ADM-04 covers Shop administration and location evidence. Checked items describe evidence for that task only. Finish and accept Admin before building the Salesman experience.
 
 ## Working rules
 
@@ -323,7 +323,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `ADM-00`–`ADM-02`
 
-**Status:** Independent local review, 596 tests and the Android emulator walkthrough passed. CI pending.
+**Status:** Independent local review, 596 tests and the Android emulator walkthrough passed. [CI at `18119ae`](https://github.com/Kargnin/sales-app/actions/runs/49953955311) passed after rerunning the Client job.
 
 - [x] Add pending count/filter and a dedicated approval queue.
 - [x] Build detail review with every accepted v1 Shop field plus trusted-location evidence, creator, and lifecycle history; do not show deferred profile media.
@@ -331,7 +331,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [x] Show rejection reason and history, and support the later Salesman correction/resubmission deep link without creating a duplicate Shop.
 - [x] Replace the Shop list's incorrect “Review Approval” Order action with the real review route; leave genuine New Order entry-point repair to `ADM-07`.
 - [x] Ensure the Salesman receives a correctly linked approval/rejection notification for the later client.
-- [ ] Verify Client, Server and Shared CI before merge.
+- [x] Verify Client, Server and Shared [CI at `18119ae`](https://github.com/Kargnin/sales-app/actions/runs/49953955311).
 
 **Demo.** Open **Shops awaiting approval** on the Dashboard or **Pending approvals** in Shops. Select **Review shop** for a pending Shop. The same action in Notifications goes directly to that review. Review the registrant, location evidence and history, then reject with a reason. In the [emulator example](../../../server/src/__tests__/shop-review.test.ts), the registering Salesman corrects the location and resubmits the same Shop. Approve it on the new version. Both decision notices point to that Shop. The example also races two Admin sessions and checks that only one decision commits.
 
@@ -343,19 +343,24 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 
 **Dependencies:** `FND-03`, `FND-07`, `ADM-01`
 
-- [ ] Implement the accepted [minimal v1 Shop contract](./minimal-v1-data-contracts.md#shop-v1): name, normalized primary phone, nullable one-line address, and mandatory complete reference-location proposal; remove or hide every unaccepted prototype field.
-- [ ] Persist the optional one-line address without flattening or inventing city/state/PIN fields; keep it distinct from location evidence.
-- [ ] Require a valid coordinate proposal for every new Shop; never fabricate coordinates. Model permission denied, unavailable GPS, manual pin, and explicit retry.
-- [ ] Replace Expo `Location.Accuracy.Balanced` with `High`/`Highest`; capture and retain source/reported accuracy instead of treating the requested tier as proof. See [Expo SDK 56 Location](https://docs.expo.dev/versions/v56.0.0/sdk/location/).
-- [ ] Normalize primary phone to E.164 and validate the complete location union, coordinate range, reported accuracy, fix time, permission precision, mocked signal, and source. Keep manual/geocoded proposals untrusted; derive trust only after Admin confirmation of qualifying evidence at 30 m accuracy or better.
-- [ ] Store location proposals as immutable Revisions, reset trust on replacement, and make historical Visits retain the exact Revision used for verification.
-- [ ] Support intentional nullable field clearing.
-- [ ] Remove or hide Shop profile image, owner name, additional owners/contacts, structured address, and other fields excluded by the accepted contract.
-- [ ] Make all CTA/copy status-aware, including pending/approved/rejected/archived.
-- [ ] Add bounded search/filter/sort and virtualized list behavior. On native, retain the embedded map and add marker clustering/viewport queries only as scale requires; render only the active list or map view.
-- [ ] On web, remove or hide the Map view toggle, full-map/expand-map picker actions, and coordinate-only map placeholder. Keep non-map Shop list/search/detail, address, coordinates, reference-location source/trust/evidence, and an external Open in Maps action.
-- [ ] Let web create/edit satisfy the mandatory reference-location proposal without an embedded map, using a supported current-device capture that meets the accepted evidence contract, geocoded text, or explicit manual coordinate entry. Never depend on a draggable pin or treat manual/geocoded coordinates as trusted.
-- [ ] Add client workflow tests for create/edit/archive, location-source/trust/revision behavior, denied-location failures, native map behavior, and the web non-map path. Assert that web exposes neither misleading map controls nor a fake map surface.
+**Status:** Independent local review, 620 tests and the Android emulator walkthrough passed. CI pending.
+
+- [x] Implement the accepted [minimal v1 Shop contract](./minimal-v1-data-contracts.md#shop-v1): name, normalized primary phone, nullable one-line address, and mandatory complete reference-location proposal; remove or hide every unaccepted prototype field.
+- [x] Persist the optional one-line address without flattening or inventing city/state/PIN fields; keep it distinct from location evidence.
+- [x] Require a valid coordinate proposal for every new Shop; never fabricate coordinates. Model permission denied, unavailable GPS, manual pin, and explicit retry.
+- [x] Replace Expo `Location.Accuracy.Balanced` with `High`/`Highest`; capture and retain source/reported accuracy instead of treating the requested tier as proof. See [Expo SDK 56 Location](https://docs.expo.dev/versions/v56.0.0/sdk/location/).
+- [x] Normalize primary phone to E.164 and validate the complete location union, coordinate range, reported accuracy, fix time, permission precision, mocked signal, and source. Keep manual/geocoded proposals untrusted; derive trust only after Admin confirmation of qualifying evidence at 30 m accuracy or better.
+- [x] Store location proposals as immutable Revisions, reset trust on replacement, and make historical Visits retain the exact Revision used for verification.
+- [x] Support intentional nullable field clearing.
+- [x] Remove or hide Shop profile image, owner name, additional owners/contacts, structured address, and other fields excluded by the accepted contract.
+- [x] Make all CTA/copy status-aware, including pending/approved/rejected/archived.
+- [x] Add bounded search/filter/sort and virtualized list behavior. On native, retain the embedded map and add marker clustering/viewport queries only as scale requires; render only the active list or map view.
+- [x] On web, remove or hide the Map view toggle, full-map/expand-map picker actions, and coordinate-only map placeholder. Keep non-map Shop list/search/detail, address, coordinates, reference-location source/trust/evidence, and an external Open in Maps action.
+- [x] Let web create/edit satisfy the mandatory reference-location proposal without an embedded map, using a supported current-device capture that meets the accepted evidence contract, geocoded text, or explicit manual coordinate entry. Never depend on a draggable pin or treat manual/geocoded coordinates as trusted.
+- [x] Add client workflow tests for create/edit/archive, location-source/trust/revision behavior, denied-location failures, native map behavior, and the web non-map path. Assert that web exposes neither misleading map controls nor a fake map surface.
+- [ ] Verify Client, Server and Shared CI before merge.
+
+**Demo.** In Shops, choose **Register Shop**, supply a name and phone with country code, then enter coordinates. On Android also try **Use current location** or **Pick on map**. Save and open the Shop. Use **Confirm location** to confirm the displayed revision. A manual pin stays untrusted. Edit the address and replace the location. Check that the new revision awaits its own confirmation. Archive the Shop, find it with **Include archived**, then restore it. See the [server checks](../../../server/README.md#shop-location-confirmation) and [verification record](./implementation-status.md#adm-04--shop-administration-and-location-evidence).
 
 **Acceptance:** every accepted v1 Shop field round-trips without silent mutation; all new Shops have a real reference location; trust and history invariants hold; no deferred prototype field leaks into the form/API; no CTA navigates to a missing route or contradicts Shop state. Native keeps its functional map; web completes the same non-map Shop administration and location-evidence work without advertising an embedded map.
 
@@ -520,6 +525,7 @@ These are Admin-enabling tasks, not a detour into the Salesman build.
 - [ ] Design explicit phone, tablet, and desktop layouts for Admin-dense screens.
 - [ ] Use virtualized lists and render only active expensive views.
 - [ ] Audit keyboard/focus, screen-reader labels, touch targets, contrast, reduced motion, text scaling, validation announcement, and bright-light readability.
+- [ ] Keep **Continue** visible while entering a Shop phone number on Android. In the ADM-04 emulator check, pressing Back to dismiss the numeric keyboard revealed the button. After a failed Shops refresh, verify Retry also restores the pending count without another pull.
 - [ ] Integrate PostHog analytics and crash reports using the DEC-040 allowlist. Check outbound analytics and crash payloads for sensitive data, prevent session replay, reset on sign-out and verify reporting outages do not delay or break the app.
 - [ ] Measure cold and warm navigation, prefetch behavior and private-data cleanup under slow connections and User changes.
 - [ ] Profile native list/map/detail transitions and web list/detail transitions with large Tenant datasets on representative devices; do not load an embedded map on web.
@@ -868,4 +874,4 @@ The `FUT-*` entries below are deferred reference material, not executable v1 tas
 
 ## Execution pointer
 
-Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-04` after local acceptance and push of `ADM-03`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.
+Use the [final v1 implementation plan](./final-implementation-plan.md) for the one-at-a-time sequence. `FND-01` through `FND-08` are complete. Start `ADM-05` after local acceptance and push of `ADM-04`. Salesman UI starts only after `ADM-14` passes. Connectors and every `FUT-*` item remain deferred.

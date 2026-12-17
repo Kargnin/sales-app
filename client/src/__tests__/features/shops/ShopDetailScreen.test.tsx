@@ -1,5 +1,6 @@
-import { render, screen, userEvent } from "@testing-library/react-native";
+import { act, render, screen, userEvent } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { shopTransitionSchemas, type Shop } from "@sales-app/shared";
 import { Platform } from "react-native";
 import AllShopsScreen from "../../../../app/(admin)/shops/index";
 import ShopDetailScreen from "../../../../app/(admin)/shops/[id]";
@@ -40,16 +41,19 @@ beforeEach(() => {
           totalVisits: 0,
         })
       : fetchMock(input, init);
-  fetchMock.mockResolvedValueOnce(response(store));
 });
 afterEach(() => {
   globalThis.fetch = originalFetch;
   fetchMock.mockReset();
 });
 
-async function renderShop() {
+async function renderShop(shop: Shop = store) {
+  fetchMock.mockResolvedValueOnce(response(shop));
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    defaultOptions: {
+      mutations: { gcTime: Infinity, networkMode: "always" },
+      queries: { retry: false, gcTime: Infinity },
+    },
   });
   await render(
     <QueryClientProvider client={queryClient}>
@@ -84,6 +88,9 @@ it("clears an address without replacing location and keeps the receipt if refres
     .mockRejectedValueOnce(new TypeError("offline"));
   await user.press(screen.getByRole("button", { name: "Edit shop" }));
   await user.clear(screen.getByLabelText("Address (optional)"));
+  await user.press(button("Replace location"));
+  await user.type(screen.getByLabelText("Latitude"), "12");
+  await user.press(button("Keep current location"));
   await user.press(screen.getByRole("button", { name: "Save changes" }));
   expect(await screen.findByText(/Unable to reach/)).toBeOnTheScreen();
   expect(client.getQueryData(detailKey)).toEqual(updated);
@@ -194,4 +201,141 @@ describe("Android Maps configuration", () => {
       }
     },
   );
+});
+
+const button = (name: string) => screen.getByRole("button", { name });
+const endpoint = `https://api.test/api/shops/${store.id}`;
+
+it("confirms a manual revision independently of approval and retries the same lost receipt", async () => {
+  const user = userEvent.setup();
+  const pending = { ...store, approvalStatus: "pending_approval" as const };
+  await renderShop(pending);
+  const confirmed = {
+    ...pending,
+    version: 4,
+    referenceLocation: {
+      ...pending.referenceLocation,
+      confirmationStatus: "confirmed",
+      confirmedAt: store.updatedAt,
+      confirmedByUserId: shopAdmin.id,
+    },
+  };
+  fetchMock
+    .mockRejectedValueOnce(new Error("lost response"))
+    .mockResolvedValueOnce(response(confirmed))
+    .mockResolvedValueOnce(response(confirmed));
+  await user.press(button("Confirm location"));
+  expect(screen.getByText(/stays untrusted after confirmation/)).toBeVisible();
+  await user.press(button("Cancel"));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await user.press(button("Confirm location"));
+  await user.press(button("Confirm revision"));
+  expect(await screen.findByText(/Couldn’t confirm the result/)).toBeVisible();
+  await user.press(button("Confirm revision"));
+  expect(await screen.findByText("Confirmed · Untrusted")).toBeVisible();
+  expect(button("Review shop")).toBeEnabled();
+  expect(
+    screen.queryByRole("button", { name: "Confirm location" }),
+  ).not.toBeOnTheScreen();
+  const [path, config] = fetchMock.mock.calls[1];
+  expect(path).toBe(endpoint + "/reference-location/confirm");
+  expect(config.method).toBe("POST");
+  expect(
+    shopTransitionSchemas["confirm-location"].parse(JSON.parse(config.body)),
+  ).toEqual({
+    submissionId: expect.any(String),
+    expectedVersion: 3,
+    expectedReferenceLocationRevisionId: store.referenceLocation.id,
+  });
+  expect(fetchMock.mock.calls[2][1].body).toBe(config.body);
+});
+
+it("drops the pending confirmation when the reference revision changes", async () => {
+  const user = userEvent.setup();
+  const client = await renderShop();
+  await user.press(button("Confirm location"));
+  const revision = "145b6572-c7bc-4ab5-bebe-abec92d6a3b1";
+  await act(() => {
+    client.setQueryData(detailKey, {
+      ...store,
+      version: 4,
+      currentReferenceLocationRevisionId: revision,
+      referenceLocation: {
+        ...store.referenceLocation,
+        id: revision,
+        revisionNumber: 3,
+      },
+    });
+  });
+  expect(await screen.findByText(/This shop has changed/)).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Confirm revision" }),
+  ).not.toBeOnTheScreen();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await user.press(button("Confirm location"));
+  expect(screen.getByText(/Revision 3 · 19/)).toBeVisible();
+});
+
+it("archives and restores a rejected shop only after acknowledgement, retaining its approval", async () => {
+  const user = userEvent.setup();
+  const rejected = { ...store, approvalStatus: "rejected" as const };
+  const archived = {
+    ...rejected,
+    version: 4,
+    archivedByUserId: shopAdmin.id,
+    archivedAt: store.updatedAt,
+  };
+  const restored = { ...rejected, version: 5 };
+  await renderShop(rejected);
+  let finish!: (result: Response) => void;
+  fetchMock
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValueOnce(response(archived))
+    .mockResolvedValueOnce(response(restored))
+    .mockResolvedValueOnce(response(restored));
+  await user.press(button("Archive shop"));
+  await user.press(button("Confirm archive"));
+  expect(button("Confirm archive")).toBeDisabled();
+  expect(screen.queryByText("Rejected · Archived")).not.toBeOnTheScreen();
+  await act(() => finish(response(archived)));
+  expect(await screen.findByText("Rejected · Archived")).toBeVisible();
+  expect(
+    screen.queryByRole("button", {
+      name: /Edit shop|Review shop|Confirm location|Archive shop/,
+    }),
+  ).not.toBeOnTheScreen();
+  await user.press(button("Restore shop"));
+  await user.press(button("Confirm restore"));
+  expect(await screen.findByText("Rejected")).toBeVisible();
+  expect(button("Approval history")).toBeEnabled();
+  for (const [index, action, version] of [
+    [1, "archive", 3],
+    [3, "restore", 4],
+  ] as const) {
+    const [path, config] = fetchMock.mock.calls[index];
+    expect(path).toBe(endpoint + "/" + action);
+    expect(config.method).toBe("POST");
+    expect(
+      shopTransitionSchemas[action].parse(JSON.parse(config.body)),
+    ).toEqual({
+      submissionId: expect.any(String),
+      expectedVersion: version,
+    });
+  }
+});
+
+it("removes cached detail and dismisses all actions on denial", async () => {
+  const user = userEvent.setup();
+  const client = await renderShop();
+  fetchMock.mockResolvedValueOnce(response({ error: "Not allowed" }, 403));
+  await user.press(button("Archive shop"));
+  await user.press(button("Confirm archive"));
+  expect(await screen.findByText("This shop is unavailable.")).toBeVisible();
+  expect(client.getQueryData(detailKey)).toBeUndefined();
+  expect(screen.queryByText(store.primaryPhone)).not.toBeOnTheScreen();
+  expect(screen.queryByRole("button")).not.toBeOnTheScreen();
 });

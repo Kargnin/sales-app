@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Transaction } from 'firebase-admin/firestore';
 import {
   canEditShop,
   canReadShop,
+  confirmedLocationTrust,
   hasPermission,
   shopSchema,
   type AuthPayload,
@@ -84,6 +86,11 @@ function shopReceipt(actor: AuthPayload) {
   };
 }
 
+const locationRef = (tenantId: string, revisionId: string) =>
+  tenantRef(tenantId)
+    .collection('shopReferenceLocationRevisions')
+    .doc(revisionId);
+
 // The Shop contains the current revision for single-read lists. Historical
 // references point to the original captured proposal even after replacement.
 function addLocation(
@@ -107,12 +114,7 @@ function addLocation(
     trustStatus: 'untrusted',
     trustPolicyVersion: 1,
   };
-  tx.create(
-    tenantRef(actor.tenantId)
-      .collection('shopReferenceLocationRevisions')
-      .doc(revision.id),
-    revision,
-  );
+  tx.create(locationRef(actor.tenantId, revision.id), revision);
   return revision;
 }
 
@@ -217,6 +219,36 @@ export async function changeShop(
               updated.referenceLocation.id;
           }
           event = { eventType: 'edited' };
+          break;
+        }
+        case 'confirm-location': {
+          const proposal = current.referenceLocation;
+          if (proposal.id !== command.expectedReferenceLocationRevisionId)
+            throw new CommandError(409, 'Shop location has changed', current);
+          if (proposal.confirmationStatus !== 'pending')
+            throw new CommandError(409, 'Location already confirmed', current);
+
+          // Verify that the reviewed projection matches the immutable proposal.
+          // Store the decision on the Shop and its audit event only.
+          const original = await tx.get(
+            locationRef(actor.tenantId, proposal.id),
+          );
+          if (
+            proposal.shopId !== id ||
+            !isDeepStrictEqual(original.data(), proposal)
+          )
+            throw new CommandError(
+              409,
+              'Location evidence does not match the Shop',
+            );
+          updated.referenceLocation = {
+            ...proposal,
+            confirmationStatus: 'confirmed',
+            confirmedByUserId: actor.sub,
+            confirmedAt: updated.updatedAt,
+            trustStatus: confirmedLocationTrust(proposal),
+          };
+          event = { eventType: 'location_confirmed' };
           break;
         }
         case 'approve':

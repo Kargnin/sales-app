@@ -1,5 +1,11 @@
 import { useState, useCallback, useRef, useEffect, Component } from "react";
-import { View, TouchableOpacity, ScrollView } from "react-native";
+import {
+  View,
+  TouchableOpacity,
+  ScrollView,
+  KeyboardAvoidingView,
+  Keyboard,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import type { AnyZodObject } from "zod";
@@ -10,7 +16,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Text } from "../ui/text";
 import { Button } from "../ui/button";
 import { WizardStepIndicator } from "./WizardStepIndicator";
-import { cn } from "../../lib/utils";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -22,6 +27,7 @@ export interface WizardStep {
   /** The step UI. Calls `onDataChange` to feed data back to the wizard. */
   component: React.FC<{
     onDataChange: (data: Record<string, any>) => void;
+    isSubmitting: boolean;
     /** Per-field validation errors from the last validate + continue attempt. */
     fieldErrors: Record<string, string>;
     /** Previously accumulated data so the step can restore state on remount. */
@@ -221,6 +227,7 @@ export function Wizard({ config }: WizardProps) {
 
     // 2. Submit on the last step, otherwise advance
     if (isLastStep) {
+      Keyboard.dismiss();
       setIsSubmitting(true);
       setServerFields(undefined);
       setSubmitError(null);
@@ -265,24 +272,28 @@ export function Wizard({ config }: WizardProps) {
   const showBackButton = currentStep > 0;
 
   return (
-    <View
+    <KeyboardAvoidingView
+      behavior={process.env.EXPO_OS === "ios" ? "padding" : undefined}
       className="flex-1 bg-canvas"
-      style={{ paddingBottom: tabBarClearance }}
+      style={{ paddingTop: insets.top, paddingBottom: tabBarClearance }}
     >
       {/* ---- Header ---- */}
       <View className="flex-row items-center justify-between px-4 py-3 border-b border-stone-border bg-surface">
-        <TouchableOpacity
-          onPress={currentStep > 0 ? handleBack : onClose}
-          disabled={isSubmitting}
-          className="w-11 h-11 rounded-full items-center justify-center bg-surface-recessed"
-          accessibilityLabel={
-            currentStep > 0 ? "Go back to previous step" : "Close wizard"
-          }
-          accessibilityRole="button"
-        >
-          <Ionicons name="chevron-back" size={20} color="#474645" />
-        </TouchableOpacity>
+        {showBackButton ? (
+          <TouchableOpacity
+            onPress={handleBack}
+            disabled={isSubmitting}
+            className="w-12 h-12 rounded-full items-center justify-center bg-surface-recessed"
+            accessibilityLabel="Go back to previous step"
+            accessibilityRole="button"
+          >
+            <Ionicons name="chevron-back" size={20} color="#474645" />
+          </TouchableOpacity>
+        ) : (
+          <View className="w-12" />
+        )}
         <Text
+          role="heading"
           variant="heading-sm"
           color="charcoal"
           numberOfLines={1}
@@ -293,7 +304,7 @@ export function Wizard({ config }: WizardProps) {
         <TouchableOpacity
           onPress={onClose}
           disabled={isSubmitting}
-          className="w-11 h-11 rounded-full items-center justify-center bg-surface-recessed"
+          className="w-12 h-12 rounded-full items-center justify-center bg-surface-recessed"
           accessibilityLabel="Close wizard"
           accessibilityRole="button"
         >
@@ -306,25 +317,35 @@ export function Wizard({ config }: WizardProps) {
 
       {/* ---- Step content ---- */}
       <ScrollView
-        className="flex-1 px-4"
+        className="flex-1"
+        key={currentStep}
+        contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: 16 }}
+        contentContainerStyle={{ paddingBottom: 16, paddingHorizontal: 16 }}
       >
-        {/* key={currentStep} forces a fresh useForm per step */}
-        <WizardStepWrapper
-          key={currentStep}
-          step={currentStepConfig}
-          initialData={dataRef.current}
-          onFormReady={handleFormReady}
-        >
-          <StepErrorBoundary onClose={onClose}>
-            <ActiveStepComponent
-              onDataChange={handleDataChange}
-              fieldErrors={{}}
-              initialData={dataRef.current}
-            />
-          </StepErrorBoundary>
-        </WizardStepWrapper>
+        <View className="w-full max-w-xl self-center">
+          <Text
+            variant="caption"
+            className="mt-2"
+            accessibilityLiveRegion="polite"
+          >
+            Step {currentStep + 1} of {steps.length}
+          </Text>
+          <WizardStepWrapper
+            step={currentStepConfig}
+            initialData={dataRef.current}
+            onFormReady={handleFormReady}
+          >
+            <StepErrorBoundary onClose={onClose}>
+              <ActiveStepComponent
+                isSubmitting={isSubmitting}
+                onDataChange={handleDataChange}
+                fieldErrors={{}}
+                initialData={dataRef.current}
+              />
+            </StepErrorBoundary>
+          </WizardStepWrapper>
+        </View>
       </ScrollView>
 
       {/* ---- Submission error banner ---- */}
@@ -342,12 +363,7 @@ export function Wizard({ config }: WizardProps) {
       )}
 
       {/* ---- Navigation footer ---- */}
-      <View
-        className={cn(
-          "flex-row gap-3 px-4 py-3 border-t border-stone-border bg-surface",
-          !showBackButton && "justify-end",
-        )}
-      >
+      <View className="flex-row w-full max-w-xl self-center gap-3 px-4 py-3 border-t border-stone-border bg-surface">
         {showBackButton && (
           <View className="flex-1">
             <Button
@@ -359,7 +375,7 @@ export function Wizard({ config }: WizardProps) {
             </Button>
           </View>
         )}
-        <View className={showBackButton ? "flex-1" : "flex-1"}>
+        <View className="flex-1">
           <Button
             variant="primary"
             onPress={handleNext}
@@ -370,6 +386,6 @@ export function Wizard({ config }: WizardProps) {
           </Button>
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

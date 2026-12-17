@@ -33,6 +33,7 @@ describe('Staff permissions', () => {
       'tenant:close',
       'shops:approve',
       'shops:reject',
+      'shops:confirm-location',
       'shops:archive',
       'products:edit',
       'products:restore',

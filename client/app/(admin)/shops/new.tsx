@@ -24,7 +24,9 @@ const steps: WizardConfig["steps"] = [
   {
     key: "shop-location",
     title: "Location Details",
-    component: () => <Step2ShopLocation />,
+    component: ({ isSubmitting }) => (
+      <Step2ShopLocation disabled={isSubmitting} />
+    ),
     validationSchema: shopFormSchema
       .pick({ addressLine: true, referenceLocation: true })
       .strip(),
@@ -43,9 +45,7 @@ export default function RegisterNewShopScreen() {
     return (
       <ShopRegisteredSuccess
         shopName={createdShop.name}
-        onAnimationComplete={() =>
-          router.replace(`/(admin)/shops/${createdShop.id}`)
-        }
+        onViewShop={() => router.replace(`/(admin)/shops/${createdShop.id}`)}
       />
     );
   }
@@ -66,7 +66,9 @@ export default function RegisterNewShopScreen() {
       return shop.id;
     },
     onClose: () => {
-      if (!submitted.current) router.back();
+      if (submitted.current) return;
+      if (router.canGoBack()) router.back();
+      else router.replace("/(admin)/shops");
     },
   };
 

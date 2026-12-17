@@ -1,14 +1,10 @@
 import { render, screen, userEvent } from "@testing-library/react-native";
-import { ShopBottomSheetItem } from "../../../features/shops/components/ShopBottomSheetItem";
+import { ShopMapItem } from "../../../features/shops/components/ShopMapItem";
 import { store } from "../../../test/shop-fixtures";
 
 it("shows the one-line address and approval state", async () => {
   await render(
-    <ShopBottomSheetItem
-      shop={store}
-      onSelect={jest.fn()}
-      onShopPress={jest.fn()}
-    />,
+    <ShopMapItem shop={store} onSelect={jest.fn()} onShopPress={jest.fn()} />,
   );
   expect(screen.getByText(store.name)).toBeOnTheScreen();
   expect(screen.getByText("12 Market Road")).toBeOnTheScreen();
@@ -24,11 +20,7 @@ it("opens the same pending shop when an address is absent", async () => {
   } as const;
   const details = jest.fn();
   await render(
-    <ShopBottomSheetItem
-      shop={pending}
-      onSelect={jest.fn()}
-      onShopPress={details}
-    />,
+    <ShopMapItem shop={pending} onSelect={jest.fn()} onShopPress={details} />,
   );
   expect(screen.getByText("Pending Approval")).toBeOnTheScreen();
   expect(screen.queryByText("Place Order")).not.toBeOnTheScreen();

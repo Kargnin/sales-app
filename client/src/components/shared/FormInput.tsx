@@ -56,7 +56,9 @@ export function FormInput({
       <View
         className={cn(
           "bg-surface border rounded-lg px-3 flex-row items-center",
-          multiline ? "min-h-[100px] py-3 items-start" : "h-11 justify-center",
+          multiline
+            ? "min-h-[100px] py-3 items-start"
+            : "min-h-[48px] justify-center",
           error
             ? "border-ember-orange"
             : isFocused
@@ -69,7 +71,7 @@ export function FormInput({
           accessibilityLabel={label}
           className={cn(
             "flex-1 font-body text-[15px] text-charcoal leading-[22.05px] p-0",
-            multiline && "min-h-[72px]",
+            multiline ? "min-h-[72px]" : "min-h-[46px]",
             !editable && "opacity-60",
           )}
           placeholder={placeholder}

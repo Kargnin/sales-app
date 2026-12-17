@@ -3,19 +3,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import AllShopsScreen from "../../../../app/(admin)/shops/index";
 import ShopDetailScreen from "../../../../app/(admin)/shops/[id]";
 import { RecentVisitsList } from "../../../features/dashboard/recent-visits-list";
-import { store, bakery } from "../../../test/shop-fixtures";
+import RegisterNewShopScreen from "../../../../app/(admin)/shops/new";
+import { useAuthStore } from "../../../stores/authStore";
+import { store, bakery, shopAdmin } from "../../../test/shop-fixtures";
 
 jest.mock("../../../lib/constants", () => ({
   API_BASE_URL: "https://api.test",
 }));
-jest.mock("../../../stores/authStore", () => ({
-  withSession: (send: () => Promise<unknown>) => send(),
-  useAuthStore: (selector: (state: unknown) => unknown) =>
-    selector({
-      user: { role: "admin", id: "admin", tenantId: "business" },
-    }),
-}));
 jest.mock("expo-router", () => ({
+  useRouter: () => ({ replace: jest.fn(), back: jest.fn() }),
   useIsFocused: () => true,
   useLocalSearchParams: () => ({ id: "4939da4d-19eb-45c1-be3a-fdb311874194" }),
   useNavigation: () => ({ addListener: () => jest.fn() }),
@@ -37,6 +33,7 @@ const pagination = {
 };
 
 beforeEach(() => {
+  useAuthStore.setState({ status: "signedIn", user: shopAdmin });
   globalThis.fetch = async (input, init) =>
     String(input).endsWith("/api/dashboard/metrics")
       ? response({
@@ -54,7 +51,10 @@ afterEach(() => {
 
 async function renderScreen(element: React.ReactElement) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    defaultOptions: {
+      mutations: { gcTime: Infinity, networkMode: "always" },
+      queries: { retry: false, gcTime: Infinity },
+    },
   });
   await render(
     <QueryClientProvider client={client}>{element}</QueryClientProvider>,
@@ -86,7 +86,7 @@ it("consumes paged shop lists and hides embedded map controls for web", async ()
   await user.press(screen.getByRole("button", { name: "Next" }));
   expect(await screen.findByText(bakery.name)).toBeOnTheScreen();
   expect(fetchMock.mock.calls[1][0]).toEqual(
-    `https://api.test/api/shops?cursor=${cursor}&limit=10`,
+    `https://api.test/api/shops?cursor=${cursor}&limit=10&sort=name_asc`,
   );
 });
 
@@ -132,7 +132,12 @@ it("rejects invalid visit lists and shows session and review separately after re
   expect(screen.getByText(/Needs review/)).toBeOnTheScreen();
   expect(screen.queryByText("Completed")).not.toBeOnTheScreen();
   expect(
-    client.getQueryData(["business", "admin", "visits", { page: 1, limit: 5 }]),
+    client.getQueryData([
+      shopAdmin.tenantId,
+      shopAdmin.id,
+      "visits",
+      { page: 1, limit: 5 },
+    ]),
   ).toEqual({ visits, pagination });
 });
 
@@ -166,7 +171,7 @@ it("starts a new server search from page one and combines it with the approval f
   await user.type(screen.getByLabelText("Search by name"), "Corner");
   expect(await screen.findByText(bakery.name)).toBeOnTheScreen();
   expect(fetchMock.mock.calls[2][0]).toBe(
-    "https://api.test/api/shops?page=1&limit=10&search=Corner",
+    "https://api.test/api/shops?page=1&limit=10&search=Corner&sort=name_asc",
   );
   await user.press(
     screen.getByRole("button", { name: "Filter and sort options" }),
@@ -177,6 +182,162 @@ it("starts a new server search from page one and combines it with the approval f
   await user.press(screen.getByRole("button", { name: "Apply filters" }));
   expect(await screen.findByText("No shops found")).toBeOnTheScreen();
   expect(fetchMock.mock.calls[3][0]).toBe(
-    "https://api.test/api/shops?page=1&limit=10&search=Corner&approvalStatus=pending_approval",
+    "https://api.test/api/shops?page=1&limit=10&search=Corner&sort=name_asc&approvalStatus=pending_approval",
+  );
+});
+
+const button = (name: string) => screen.getByRole("button", { name });
+
+it("registers on web with a country code and manual coordinates, then offers an explicit next action", async () => {
+  const user = userEvent.setup();
+  fetchMock.mockResolvedValueOnce(response(store));
+  await renderScreen(<RegisterNewShopScreen />);
+  await user.paste(
+    screen.getByLabelText("Shop name"),
+    "  Shree General Store ",
+  );
+  const phone = screen.getByLabelText("Primary phone");
+  await user.paste(phone, "9876543210");
+  await user.press(button("Continue"));
+  expect(screen.getByText(/country code, with 8 to 15/)).toBeVisible();
+  await user.clear(phone);
+  await user.paste(phone, "+91 (98765) 432-10");
+  await user.press(button("Continue"));
+  expect(
+    screen.queryByRole("button", { name: /Pick on map|Use current location/ }),
+  ).not.toBeOnTheScreen();
+  expect(screen.queryByTestId("shop-map-canvas")).not.toBeOnTheScreen();
+  await user.paste(
+    screen.getByLabelText("Address (optional)"),
+    " 12 Market Road ",
+  );
+  await user.paste(screen.getByLabelText("Latitude"), "19.119697");
+  await user.paste(screen.getByLabelText("Longitude"), "72.84642");
+  await user.press(button("Submit"));
+  expect(await screen.findByText("Shop Registered!")).toBeVisible();
+  expect(button("View shop")).toBeEnabled();
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+    name: store.name,
+    primaryPhone: store.primaryPhone,
+    addressLine: store.addressLine,
+    referenceLocation: {
+      source: "manual",
+      latitude: 19.119697,
+      longitude: 72.84642,
+    },
+    submissionId: expect.any(String),
+  });
+});
+
+it("edits identity and replaces trusted device evidence with an unconfirmed web proposal", async () => {
+  const user = userEvent.setup();
+  const trusted = {
+    ...store,
+    version: 2,
+    referenceLocation: {
+      ...store.referenceLocation,
+      source: "device_current",
+      requestedAccuracy: "highest",
+      reportedHorizontalAccuracyM: 10,
+      fixTime: store.updatedAt,
+      permissionPrecision: "precise",
+      mockedSignal: "not_mocked",
+      confirmationStatus: "confirmed",
+      trustStatus: "trusted",
+      confirmedAt: store.updatedAt,
+      confirmedByUserId: shopAdmin.id,
+      id: bakery.referenceLocation.id,
+      revisionNumber: 1,
+    },
+    currentReferenceLocationRevisionId: bakery.referenceLocation.id,
+  };
+  const saved = {
+    ...store,
+    name: "Updated store",
+    primaryPhone: "+919876543211",
+  };
+  fetchMock
+    .mockResolvedValueOnce(response(trusted))
+    .mockResolvedValueOnce(response(saved))
+    .mockResolvedValueOnce(response(saved));
+  await renderScreen(<ShopDetailScreen />);
+  expect(await screen.findByText("Confirmed · Trusted")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Confirm location" }),
+  ).not.toBeOnTheScreen();
+  await user.press(button("Edit shop"));
+  for (const [label, value] of [
+    ["Shop name", saved.name],
+    ["Primary phone", "+91 98765 43211"],
+  ]) {
+    const field = screen.getByLabelText(label);
+    await user.clear(field);
+    await user.paste(field, value);
+  }
+  await user.press(button("Replace location"));
+  await user.paste(screen.getByLabelText("Latitude"), "19.119697");
+  await user.paste(screen.getByLabelText("Longitude"), "72.84642");
+  await user.press(button("Save changes"));
+  expect(await screen.findByText("Manual pin · Revision 2")).toBeVisible();
+  expect(screen.getByText("Awaiting confirmation · Untrusted")).toBeVisible();
+  expect(screen.getByText(saved.name)).toBeVisible();
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    expectedVersion: 2,
+    name: saved.name,
+    primaryPhone: saved.primaryPhone,
+    referenceLocation: {
+      source: "manual",
+      latitude: 19.119697,
+      longitude: 72.84642,
+    },
+    submissionId: expect.any(String),
+  });
+});
+
+it("orders all pages on the server and starts again when archived records are included", async () => {
+  const user = userEvent.setup();
+  const page = {
+    ...pagination,
+    nextCursor: "z".repeat(80),
+    totalCount: 11,
+    totalPages: 2,
+    limit: 10,
+  };
+  const archived = {
+    ...store,
+    approvalStatus: "pending_approval",
+    archivedByUserId: shopAdmin.id,
+    archivedAt: store.updatedAt,
+  };
+  fetchMock
+    .mockResolvedValueOnce(response({ shops: [bakery], pagination: page }))
+    .mockResolvedValueOnce(response({ shops: [store], pagination: page }))
+    .mockResolvedValueOnce(
+      response({
+        shops: [bakery],
+        pagination: { ...page, currentPage: 2, nextCursor: null },
+      }),
+    )
+    .mockResolvedValueOnce(response({ shops: [archived], pagination }));
+  await renderScreen(<AllShopsScreen />);
+  await screen.findByText(bakery.name);
+  await user.press(button("Filter and sort options"));
+  await user.press(button("Sort by Name (Z-A)"));
+  await user.press(button("Apply filters"));
+  await screen.findByText(store.name);
+  await user.press(button("Next"));
+  await screen.findByText(bakery.name);
+  expect(fetchMock.mock.calls[2][0]).toContain(
+    `cursor=${page.nextCursor}&limit=10&sort=name_desc`,
+  );
+  await user.press(button("Filter and sort options"));
+  await user.press(button("Include archived"));
+  await user.press(button("Apply filters"));
+  expect(await screen.findByText("Pending Approval · Archived")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: /Review|Switch to Map/ }),
+  ).not.toBeOnTheScreen();
+  expect(fetchMock.mock.calls[3][0]).toContain(
+    "page=1&limit=10&sort=name_desc&includeArchived=true",
   );
 });

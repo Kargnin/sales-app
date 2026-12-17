@@ -126,6 +126,25 @@ describe('Scoped list boundaries', () => {
     ).toHaveLength(1);
   });
 
+  it('sorts the entire matching Shop list and binds the cursor to its direction', async () => {
+    const first = await createShop(admin, 'Grocery A');
+    const last = await createShop(admin, 'Grocery Z');
+    const filters = { search: 'grocery', approvalStatus: 'approved', limit: 1 };
+    const descending = { ...filters, sort: 'name_desc' };
+    const page = await read(admin, 'shops', descending).expect(200);
+    expect(ids(page.body.shops)).toEqual([last.id]);
+    const cursor = page.body.pagination.nextCursor;
+    const next = await read(admin, 'shops', { ...descending, cursor }).expect(
+      200,
+    );
+    expect(ids(next.body.shops)).toEqual([first.id]);
+    const ascending = { ...filters, sort: 'name_asc' };
+    await read(admin, 'shops', { ...ascending, cursor }).expect(400);
+    expect(
+      ids((await read(admin, 'shops', ascending).expect(200)).body.shops),
+    ).toEqual([first.id]);
+  });
+
   it('can reach a deep Product page by cursor while capping direct offsets', async () => {
     const catalog = products(admin.tenantId);
     const original = await createProduct(admin, 'Bar 000');

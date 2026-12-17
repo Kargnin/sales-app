@@ -365,12 +365,14 @@ jest.mock("react-native-maps", () => {
   };
 });
 
-// expo-location — used by ShopMapCanvas "Near Me" button
+// expo-location — foreground Shop capture and map recentering
 jest.mock("expo-location", () => ({
   getForegroundPermissionsAsync: jest.fn(),
   requestForegroundPermissionsAsync: jest.fn(),
   getCurrentPositionAsync: jest.fn(),
-  Accuracy: { Balanced: 3, High: 3, Low: 1 },
+  hasServicesEnabledAsync: jest.fn(),
+  Accuracy: { High: 4 },
+  PermissionStatus: { GRANTED: "granted", DENIED: "denied" },
 }));
 
 // ── Silence noisy native module warnings ────────────────────────────────────

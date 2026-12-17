@@ -56,7 +56,7 @@ router.get('/', authorize('shops:read'), async (req, res) => {
         filters,
         req.user!,
         'shops',
-        [['nameKey', 'asc']],
+        [['nameKey', filters.sort === 'name_desc' ? 'desc' : 'asc']],
         shopData,
       ),
     ),
@@ -138,7 +138,9 @@ for (const action of Object.keys(
   shopTransitionSchemas,
 ) as ShopTransitionAction[]) {
   router.post(
-    '/:id/' + action,
+    action === 'confirm-location'
+      ? '/:id/reference-location/confirm'
+      : '/:id/' + action,
     authorize(`shops:${action}`),
     validate(shopTransitionSchemas[action]),
     async (req, res) => {

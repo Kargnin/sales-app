@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   productSchema,
+  referenceLocationSchema,
   shopHistoryEntrySchema,
   shopReferenceLocationRevisionSchema,
   shopTransitionSchemas,
@@ -25,8 +26,13 @@ describe('Catalog wire contracts', () => {
   it('requires the submission and current version on every named Shop transition', () => {
     const input = { submissionId: id, expectedVersion: 1 };
     for (const [action, schema] of Object.entries(shopTransitionSchemas)) {
-      const body =
-        action === 'reject' ? { ...input, reason: 'Wrong phone' } : input;
+      const body = {
+        ...input,
+        ...(action === 'reject' && { reason: 'Wrong phone' }),
+        ...(action === 'confirm-location' && {
+          expectedReferenceLocationRevisionId: id,
+        }),
+      };
       expect(schema.parse(body)).toEqual(body);
       for (const fields of [
         { submissionId: undefined },
@@ -50,6 +56,41 @@ describe('Catalog wire contracts', () => {
         reason: '  Wrong phone  ',
       }).reason,
     ).toBe('Wrong phone');
+  });
+
+  it('only accepts a reviewed revision ID for location confirmation', () => {
+    const confirm = shopTransitionSchemas['confirm-location'];
+    const command = { submissionId: id, expectedVersion: 1 };
+    expect(confirm.safeParse(command).success).toBe(false);
+    const body = { ...command, expectedReferenceLocationRevisionId: id };
+    for (const fields of [
+      { expectedReferenceLocationRevisionId: 'invalid' },
+      { trustStatus: 'trusted' },
+      { confirmedAt: capturedAt },
+      { confirmedByUserId: id },
+      { referenceLocation: device },
+    ])
+      expect(confirm.safeParse({ ...body, ...fields }).success).toBe(false);
+  });
+
+  it('validates complete current-device evidence including the fix offset', () => {
+    const proposal = { ...device, fixTime: '2026-12-16T14:50:00+05:30' };
+    expect(referenceLocationSchema.parse(proposal)).toEqual(proposal);
+    for (const fields of [
+      { requestedAccuracy: 'balanced' },
+      { reportedHorizontalAccuracyM: 0 },
+      { reportedHorizontalAccuracyM: null },
+      { permissionPrecision: 'unknown' },
+      { mockedSignal: undefined },
+      { fixTime: '2026-12-16T14:50:00' },
+      { fixTime: '2026-02-31T14:50:00Z' },
+      { source: 'manual' },
+      { trustStatus: 'trusted' },
+      { serverReceivedAt: capturedAt },
+    ])
+      expect(
+        referenceLocationSchema.safeParse({ ...proposal, ...fields }).success,
+      ).toBe(false);
   });
 
   it('keeps lifecycle fields out of a valid Shop edit', () => {
@@ -133,6 +174,7 @@ describe('Catalog wire contracts', () => {
       revision,
     );
     for (const fields of [
+      { trustStatus: 'untrusted' },
       { reportedHorizontalAccuracyM: 31 },
       { confirmationStatus: 'pending' },
       { mockedSignal: 'unknown' },

@@ -5,7 +5,6 @@ import {
   deviceLocationSchema,
   referenceLocationSchema,
 } from "@sales-app/shared";
-import * as Location from "expo-location";
 
 // Keep editable text separate from coordinates. Number("") would turn a
 // missing latitude or longitude into a plausible point on the map.
@@ -23,7 +22,10 @@ const manualPin = z
   .strict();
 
 export const shopFormSchema = createShopSchema.extend({
-  primaryPhone: z.string().trim().pipe(createShopSchema.shape.primaryPhone),
+  primaryPhone: z
+    .string({ required_error: "Enter a phone number with its country code." })
+    .transform((value) => value.replace(/[ ()-]/g, ""))
+    .pipe(createShopSchema.shape.primaryPhone),
   referenceLocation: z
     .discriminatedUnion("source", [manualPin, deviceLocationSchema])
     .pipe(referenceLocationSchema),
@@ -32,31 +34,3 @@ export const editShopFormSchema = shopFormSchema.partial({
   referenceLocation: true,
 });
 export type ShopDraft = z.input<typeof editShopFormSchema>;
-
-export async function captureCurrentLocation() {
-  const permission = await Location.requestForegroundPermissionsAsync();
-  if (!permission.granted)
-    throw new Error("Allow location access to capture your current position.");
-
-  const precision = permission.android?.accuracy ?? permission.ios?.accuracy;
-  if (!precision || precision === "none") {
-    throw new Error("Location permission details are unavailable.");
-  }
-
-  const { coords, timestamp, mocked } = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.High,
-  });
-
-  return deviceLocationSchema.parse({
-    source: "device_current",
-    latitude: coords.latitude,
-    longitude: coords.longitude,
-    requestedAccuracy: "high",
-    reportedHorizontalAccuracyM: coords.accuracy,
-    fixTime: new Date(timestamp).toISOString(),
-    permissionPrecision:
-      precision === "fine" || precision === "full" ? "precise" : "approximate",
-    mockedSignal:
-      mocked === undefined ? "unknown" : mocked ? "mocked" : "not_mocked",
-  });
-}

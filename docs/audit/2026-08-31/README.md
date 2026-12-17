@@ -1,6 +1,6 @@
 # Sales App implementation audit
 
-Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). The [ADM-03 demo](./admin-first-backlog.md#adm-03--implement-the-shop-approval-queue-and-review-workflow) follows a pending Shop through review, correction and approval. The September validation results below are historical. They do not establish readiness for the current stack.
+Updated 17 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). The [ADM-04 demo](./admin-first-backlog.md#adm-04--finish-shop-create-edit-detail-list-native-map-and-archive-ux) covers Shop registration, editing, location confirmation, archive and restore. The September validation results below are historical. They do not establish readiness for the current stack.
 
 ## Reports
 

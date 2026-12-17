@@ -1,165 +1,75 @@
 import { useState } from "react";
-import { View, ScrollView, Share, Linking } from "react-native";
 import {
-  router,
-  Stack,
-  useLocalSearchParams,
-  useNavigation,
-} from "expo-router";
+  View,
+  ScrollView,
+  Share,
+  Linking,
+  useWindowDimensions,
+} from "react-native";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useQueryClient } from "@tanstack/react-query";
-import { useForm, FormProvider } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  hasPermission,
-  shopSchema,
-  updateShopSchema,
-  type Shop,
-} from "@sales-app/shared";
+import { entityIdSchema, hasPermission, type Shop } from "@sales-app/shared";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
 import { Card } from "../../../src/components/ui/card";
-import { useShop } from "../../../src/hooks/queries/useShops";
-import { usePrivateKey } from "../../../src/hooks/usePrivateKey";
-import { useCommand } from "../../../src/hooks/useCommand";
-import { useEditGuard } from "../../../src/hooks/useEditGuard";
-import {
-  Step1ShopIdentity,
-  Step2ShopLocation,
-  getShopMaps,
-} from "../../../src/features/shops";
-import { approvalLabels } from "../../../src/features/shops/ShopCard";
-import { editShopFormSchema } from "../../../src/features/shops/shop-form";
-import { useAuthStore } from "../../../src/stores/authStore";
-import { ApiError, setApiErrors } from "../../../src/lib/apiClient";
-
+import { LoadError } from "../../../src/components/shared/LoadError";
+import { useShop, type ShopAction } from "../../../src/hooks/queries/useShops";
+import { useOnline } from "../../../src/hooks/useOnline";
+import { getShopMaps } from "../../../src/features/shops";
+import { EditShopForm } from "../../../src/features/shops/edit-shop-form";
+import { ApprovalStatus } from "../../../src/features/shops/review-details";
+import { ShopConfirmation } from "../../../src/features/shops/shop-confirmation";
 import { LocationEvidence } from "../../../src/features/shops/location-evidence";
+import { useAuthStore } from "../../../src/stores/authStore";
 
-function EditShopForm({ shop, onClose }: { shop: Shop; onClose: () => void }) {
-  const insets = useSafeAreaInsets();
-  const navigation = useNavigation();
-  const queryClient = useQueryClient();
-  const key = usePrivateKey("shops");
-  const submit = useCommand(key);
-  const methods = useForm({
-    resolver: zodResolver(editShopFormSchema),
-    defaultValues: {
-      name: shop.name,
-      primaryPhone: shop.primaryPhone,
-      addressLine: shop.addressLine ?? "",
-    },
-  });
-  const {
-    handleSubmit,
-    setError,
-    formState: { errors, isDirty, isSubmitting },
-  } = methods;
-
-  const save = async () => {
-    if (isSubmitting) return false;
-    let saved = false;
-    await handleSubmit(
-      async ({ name, primaryPhone, addressLine, referenceLocation }) => {
-        const changes = {
-          ...(name !== shop.name && { name }),
-          ...(primaryPhone !== shop.primaryPhone && { primaryPhone }),
-          ...(addressLine !== shop.addressLine && { addressLine }),
-          ...(referenceLocation && { referenceLocation }),
-        };
-        if (!Object.keys(changes).length) {
-          setError("root", { message: "Change a shop detail before saving." });
-          return;
-        }
-        try {
-          const updated = await submit(`/api/shops/${shop.id}`, shopSchema, {
-            method: "PATCH",
-            body: updateShopSchema.parse({
-              expectedVersion: shop.version,
-              ...changes,
-            }),
-          });
-          queryClient.setQueryData([...key, shop.id], updated);
-          void queryClient.invalidateQueries({ queryKey: key });
-          saved = true;
-          onClose();
-        } catch (error) {
-          if (
-            error instanceof ApiError &&
-            error.status === 409 &&
-            error.current !== undefined
-          ) {
-            void queryClient.invalidateQueries({ queryKey: key });
-            setError("root", {
-              message:
-                "This shop has changed. Discard your edits and reopen the latest version.",
-            });
-          } else {
-            setApiErrors(error, setError);
-          }
-        }
-      },
-    )();
-    return saved;
-  };
-
-  const { ConfirmationModal, handleBackPress } = useEditGuard({
-    isEditing: true,
-    hasChanges: isDirty,
-    onSave: save,
-    onDiscard: onClose,
-    navigation,
-  });
-
+function Unavailable() {
   return (
-    <FormProvider {...methods}>
-      <Stack.Screen options={{ title: "Edit Shop" }} />
-      <ScrollView
-        className="flex-1 bg-canvas"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
-        keyboardShouldPersistTaps="handled"
-        contentInsetAdjustmentBehavior="automatic"
-      >
-        <View className="px-4 max-w-xl self-center w-full gap-3">
-          <Step1ShopIdentity />
-          <Step2ShopLocation current={shop.referenceLocation} />
-          {errors.root?.message && (
-            <Text role="alert">{errors.root.message}</Text>
-          )}
-          <Button disabled={!isDirty} loading={isSubmitting} onPress={save}>
-            Save changes
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={isSubmitting}
-            onPress={handleBackPress}
-          >
-            Cancel
-          </Button>
-        </View>
-      </ScrollView>
-      {ConfirmationModal}
-    </FormProvider>
+    <View className="flex-1 bg-canvas p-4">
+      <Text role="alert">This shop is unavailable.</Text>
+    </View>
   );
 }
 
 export default function ShopDetailScreen() {
-  const { shopMaps, mapsError } = getShopMaps();
   const { id } = useLocalSearchParams<{ id: string }>();
+  if (!entityIdSchema.safeParse(id).success) return <Unavailable />;
+  return <Details key={id} id={id} />;
+}
+
+function Details({ id }: { id: string }) {
+  const { shopMaps, mapsError } = getShopMaps();
   const insets = useSafeAreaInsets();
-  const { data: shop, isLoading, error, refetch } = useShop(id);
-  const canEdit = useAuthStore(
-    (state) => state.user && hasPermission(state.user.role, "shops:edit"),
-  );
-  // Retain the version that the user actually started editing across refetches.
+  const wide = useWindowDimensions().width >= 768;
+  const { detail, change, denied, conflict, focused } = useShop(id);
+  const { data: shop, isPending, error, refetch } = detail;
+  const online = useOnline();
+  const role = useAuthStore((state) => state.user?.role);
+  // Keep the version and location revision the Admin actually reviewed.
   const [editing, setEditing] = useState<Shop | null>(null);
+  const [confirmation, setConfirmation] = useState<{
+    action: ShopAction;
+    shop: Shop;
+  } | null>(null);
   const [actionError, setActionError] = useState("");
 
+  if (denied) return <Unavailable />;
   if (editing)
-    return <EditShopForm shop={editing} onClose={() => setEditing(null)} />;
-  if (isLoading) {
+    return (
+      <EditShopForm
+        shop={editing}
+        changed={conflict || shop?.version !== editing.version}
+        onSubmit={(body) => change.mutateAsync({ action: "edit", body })}
+        onClose={() => {
+          setEditing(null);
+          change.reset();
+        }}
+      />
+    );
+  if (isPending) {
     return (
       <View
         className="flex-1 bg-canvas gap-4 px-4 pt-4"
+        accessible
         accessibilityLabel="Loading shop"
       >
         <View className="bg-stone-border rounded w-[60%] h-7" />
@@ -178,93 +88,172 @@ export default function ShopDetailScreen() {
     }
   };
 
+  const changed = confirmation && confirmation.shop.version !== shop?.version;
+  const disabled = !online || !!error || detail.isFetching || change.isPending;
+  const begin = (action: ShopAction) => {
+    if (!shop || disabled) return;
+    change.reset();
+    setConfirmation({ action, shop });
+  };
   const location = shop?.referenceLocation;
   return (
     <ScrollView
       className="flex-1 bg-canvas"
-      contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
+      contentContainerStyle={{ paddingBottom: insets.bottom + 84 }}
       contentInsetAdjustmentBehavior="automatic"
     >
       <Stack.Screen options={{ title: "Shop Details" }} />
-      <View className="px-4 pt-4 gap-4 max-w-xl self-center w-full">
-        {error && (
-          <Card className="gap-3">
-            <Text role="alert">{error.message}</Text>
-            <Button variant="secondary" onPress={() => refetch()}>
-              Retry
-            </Button>
-          </Card>
+      <View className="p-4 gap-4 max-w-4xl self-center w-full">
+        {error && <LoadError message={error.message} onRetry={refetch} />}
+        {!online && <Text role="alert">Reconnect to make changes.</Text>}
+        {(conflict || (changed && !change.isPending)) && (
+          <Text role="alert">
+            This shop has changed. Check the latest details before continuing.
+          </Text>
         )}
-        {shop && location && (
+        {shop && location && role && (
           <>
-            <View className="gap-1">
-              <Text variant="heading" color="charcoal">
+            <View className="gap-2">
+              <ApprovalStatus shop={shop} />
+              <Text variant="display" role="heading" color="midnight">
                 {shop.name}
               </Text>
-              <Text>
-                {approvalLabels[shop.approvalStatus]}
-                {shop.archivedAt && " · Archived"}
-              </Text>
+              {shop.archivedAt ? (
+                <Text>Archived shops can’t receive new visits or orders.</Text>
+              ) : shop.approvalStatus === "rejected" ? (
+                <Text>
+                  The registering salesman can correct and resubmit this shop.
+                </Text>
+              ) : shop.approvalStatus === "pending_approval" ? (
+                <Text>Approval is required for visits and orders.</Text>
+              ) : null}
             </View>
-            <Card className="gap-3">
-              <Text variant="heading-sm" color="charcoal">
-                Business Information
-              </Text>
-              <Text>{shop.primaryPhone}</Text>
-              {shop.addressLine && <Text>{shop.addressLine}</Text>}
-              <View className="flex-row flex-wrap gap-2">
+            <View className={wide ? "flex-row gap-4" : "gap-4"}>
+              <View className={wide ? "flex-1 gap-4" : "gap-4"}>
+                <Card className="gap-3">
+                  <Text role="heading" variant="heading-sm" color="charcoal">
+                    Business information
+                  </Text>
+                  <Text>{shop.primaryPhone}</Text>
+                  <Text>{shop.addressLine ?? "No address provided"}</Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      className="px-4"
+                      onPress={() => openLink(`tel:${shop.primaryPhone}`)}
+                    >
+                      Call shop
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      className="px-4"
+                      onPress={() =>
+                        openLink(`https://wa.me/${shop.primaryPhone.slice(1)}`)
+                      }
+                    >
+                      WhatsApp
+                    </Button>
+                    {process.env.EXPO_OS !== "web" && (
+                      <Button
+                        variant="secondary"
+                        className="px-4"
+                        onPress={() =>
+                          Share.share({
+                            message: [
+                              shop.name,
+                              shop.primaryPhone,
+                              shop.addressLine,
+                            ]
+                              .filter(Boolean)
+                              .join("\n"),
+                          }).catch(() =>
+                            setActionError("Unable to share shop details."),
+                          )
+                        }
+                      >
+                        Share
+                      </Button>
+                    )}
+                  </View>
+                  {actionError && <Text role="alert">{actionError}</Text>}
+                </Card>
                 <Button
                   variant="secondary"
-                  onPress={() => openLink(`tel:${shop.primaryPhone}`)}
+                  onPress={() => router.push(`/shop-approvals/${shop.id}`)}
                 >
-                  Call shop
+                  {shop.approvalStatus === "pending_approval" &&
+                  !shop.archivedAt
+                    ? "Review shop"
+                    : "Approval history"}
                 </Button>
-                <Button
-                  variant="secondary"
-                  onPress={() =>
-                    openLink(`https://wa.me/${shop.primaryPhone.slice(1)}`)
-                  }
-                >
-                  WhatsApp
-                </Button>
-                <Button
-                  variant="secondary"
-                  onPress={() =>
-                    Share.share({
-                      message: [shop.name, shop.primaryPhone, shop.addressLine]
-                        .filter(Boolean)
-                        .join("\n"),
-                    }).catch(() =>
-                      setActionError("Unable to share shop details."),
-                    )
-                  }
-                >
-                  Share
-                </Button>
+                {!shop.archivedAt && hasPermission(role, "shops:edit") && (
+                  <Button
+                    disabled={disabled}
+                    onPress={() => {
+                      change.reset();
+                      setEditing(shop);
+                    }}
+                  >
+                    Edit shop
+                  </Button>
+                )}
               </View>
-            </Card>
-            <LocationEvidence location={location}>
-              {mapsError && <Text role="alert">{mapsError}</Text>}
-              {shopMaps && (
-                <View className="h-44 rounded-xl overflow-hidden border border-stone-border">
-                  <shopMaps.ShopMapCanvas
-                    shops={[shop]}
-                    selectedShopId={shop.id}
-                  />
-                </View>
-              )}
-            </LocationEvidence>
-            <Button
-              variant="secondary"
-              onPress={() => router.push(`/shop-approvals/${shop.id}`)}
-            >
-              {shop.approvalStatus === "pending_approval" && !shop.archivedAt
-                ? "Review shop"
-                : "Approval history"}
-            </Button>
-            {actionError && <Text role="alert">{actionError}</Text>}
-            {canEdit && !shop.archivedAt && (
-              <Button onPress={() => setEditing(shop)}>Edit shop</Button>
+              <View className={wide ? "flex-1 gap-3" : "gap-3"}>
+                <LocationEvidence key={location.id} location={location}>
+                  {mapsError && <Text role="alert">{mapsError}</Text>}
+                  {focused && shopMaps && (
+                    <View className="h-44 rounded-10 overflow-hidden border border-stone-border">
+                      <shopMaps.ShopMapCanvas
+                        shops={[shop]}
+                        selectedShopId={shop.id}
+                      />
+                    </View>
+                  )}
+                </LocationEvidence>
+                {!shop.archivedAt &&
+                  location.confirmationStatus === "pending" &&
+                  hasPermission(role, "shops:confirm-location") && (
+                    <Button
+                      disabled={disabled}
+                      onPress={() => begin("confirm-location")}
+                    >
+                      Confirm location
+                    </Button>
+                  )}
+              </View>
+            </View>
+            {hasPermission(
+              role,
+              shop.archivedAt ? "shops:restore" : "shops:archive",
+            ) && (
+              <Button
+                variant={shop.archivedAt ? "primary" : "secondary"}
+                disabled={disabled}
+                onPress={() => begin(shop.archivedAt ? "restore" : "archive")}
+              >
+                {shop.archivedAt ? "Restore shop" : "Archive shop"}
+              </Button>
+            )}
+            {confirmation && !conflict && !changed && (
+              <ShopConfirmation
+                action={confirmation.action}
+                shop={confirmation.shop}
+                pending={change.isPending}
+                disabled={disabled}
+                error={
+                  !online
+                    ? "Reconnect before continuing."
+                    : error
+                      ? "Close and refresh before continuing."
+                      : change.error?.message
+                }
+                onCancel={() => setConfirmation(null)}
+                onConfirm={() =>
+                  change.mutate(confirmation, {
+                    onSuccess: () => setConfirmation(null),
+                  })
+                }
+              />
             )}
           </>
         )}

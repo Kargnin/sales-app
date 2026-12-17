@@ -1,6 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Linking, View } from "react-native";
-import type { ShopReferenceLocationRevision } from "@sales-app/shared";
+import type {
+  ShopReferenceLocationRevision,
+  ReferenceLocationProposal,
+} from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
@@ -61,24 +64,7 @@ export function LocationEvidence({
         )}
       </View>
       {location.source === "device_current" && (
-        <View className="bg-surface-recessed rounded-10 p-3 gap-1">
-          <Text variant="label-medium">
-            Reported accuracy {location.reportedHorizontalAccuracyM} m
-          </Text>
-          <Text>
-            Requested accuracy ·{" "}
-            {location.requestedAccuracy === "high" ? "High" : "Highest"}
-          </Text>
-          <Text>
-            {location.permissionPrecision === "precise"
-              ? "Precise permission"
-              : "Approximate permission"}
-          </Text>
-          <Text>{mockLabels[location.mockedSignal]}</Text>
-          <Text variant="caption">
-            GPS fix · {new Date(location.fixTime).toLocaleString()}
-          </Text>
-        </View>
+        <DeviceLocationEvidence location={location} />
       )}
       <Text variant="caption">
         Received · {new Date(location.serverReceivedAt).toLocaleString()}
@@ -89,5 +75,32 @@ export function LocationEvidence({
         Open in Maps
       </Button>
     </Card>
+  );
+}
+
+export function DeviceLocationEvidence({
+  location,
+}: {
+  location: Extract<ReferenceLocationProposal, { source: "device_current" }>;
+}) {
+  return (
+    <View className="bg-surface-recessed rounded-10 p-3 gap-1">
+      <Text variant="label-medium">
+        Reported accuracy {location.reportedHorizontalAccuracyM} m
+      </Text>
+      <Text>
+        Requested accuracy ·{" "}
+        {location.requestedAccuracy === "high" ? "High" : "Highest"}
+      </Text>
+      <Text>
+        {location.permissionPrecision === "precise"
+          ? "Precise permission"
+          : "Approximate permission"}
+      </Text>
+      <Text>{mockLabels[location.mockedSignal]}</Text>
+      <Text variant="caption">
+        GPS fix · {new Date(location.fixTime).toLocaleString()}
+      </Text>
+    </View>
   );
 }

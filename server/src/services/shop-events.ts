@@ -48,6 +48,11 @@ export function recordShopEvent(
     version: shop.version,
     createdAt: shop.updatedAt,
     eventType,
+    ...(eventType === 'location_confirmed' && {
+      referenceLocationRevisionId: shop.currentReferenceLocationRevisionId,
+      trustStatus: shop.referenceLocation.trustStatus,
+      trustPolicyVersion: shop.referenceLocation.trustPolicyVersion,
+    }),
     ...(eventType === 'rejected'
       ? { reason: event.reason, cancelledOrderCount: event.cancelledOrderCount }
       : { reason: null }),

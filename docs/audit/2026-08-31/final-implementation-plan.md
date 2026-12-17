@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 17 December 2026. ADM-02 passed [CI at `0aaa7b8`](https://github.com/Kargnin/sales-app/actions/runs/49950060908). Start ADM-04 after local acceptance and push of [ADM-03](./admin-first-backlog.md#adm-03--implement-the-shop-approval-queue-and-review-workflow). Client, Server and Shared CI must pass before merge.
+Updated 17 December 2026. ADM-03 passed [CI at `18119ae`](https://github.com/Kargnin/sales-app/actions/runs/49953955311). Start ADM-05 after local acceptance and push of [ADM-04](./admin-first-backlog.md#adm-04--finish-shop-create-edit-detail-list-native-map-and-archive-ux). Client, Server and Shared CI must pass before merge.
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 
