@@ -2,7 +2,7 @@
 
 Updated 21 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-14 passed CI. The [Admin gate](./admin-acceptance.md) cleared the way for the Salesman milestone. SAL-01 through SAL-05 and the [loading and error checks](./loading-and-error-states.md) passed CI. Checked items describe evidence for that task only.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-14 passed CI. The [Admin gate](./admin-acceptance.md) cleared the way for the Salesman milestone. SAL-01 through SAL-06 and the [loading and error checks](./loading-and-error-states.md) passed CI. Checked items describe evidence for that task only.
 
 ## Working rules
 
@@ -719,7 +719,8 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 - [x] Verify atomic creation of the Visit Review Hold in the API and display it in the Salesman receipt for an already linked Order. SAL-06 adds the field Order form.
 - [x] Require server acknowledgement for start and completion; on interruption, refetch authoritative Session state before an idempotent retry.
 - [x] Return a clear success/review summary and correct Visit-linked notification.
-- [ ] Repeat the GPS and camera workflow on physical Android hardware at SAL-09. Verify the two collection indexes for unfinished Sessions in a protected hosted environment before release.
+- [x] Confirm hosted readiness of the two collection indexes for unfinished Sessions. SAL-07 includes the metadata check.
+- [ ] Repeat the GPS and camera workflow on physical Android hardware at SAL-09 and verify hosted queries at REL-01.
 
 **Demo.** Use the [native walkthrough](../../../client/README.md#check-in-and-finish-a-visit) and the [recovery API](../../../server/README.md#salesman-visit-recovery). Check the occupied Shop with a second account, interrupt a confirmation and verify the original Session before retrying. Compare automatic verification with Admin acceptance. See the [verification record](./implementation-status.md#sal-05--salesman-visit-sessions).
 
@@ -731,7 +732,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `ADM-05`–`ADM-08`, `SAL-05`
 
-**Status.** Independent review, 982 tests across 91 suites, three additional local probes and the Android emulator walkthrough passed. CI is pending. The Creator can share status links in the local demo setup. Live signing and the public page remain outside this check.
+**Status.** Independent review, 982 tests across 91 suites, three additional local probes and the Android emulator walkthrough passed. Client, Server and Shared passed [CI at `8ed2e88`](https://github.com/Kargnin/sales-app/actions/runs/50851499912). The Creator can share status links in the local demo setup. Live signing and the public page remain outside this check.
 
 - [x] Provide a searchable online catalog, positive requested-quantity controls, review, authoritative server commercial totals with no tax input/projection, and the accepted field-payment behavior without stock availability claims.
 - [x] Support a Visit-linked in-person Order and an authorized direct phone Order; retain the Visit link when present without making every Order depend on a Visit.
@@ -758,13 +759,17 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `SAL-05`, `SAL-06`
 
-- [ ] Add paginated lists/detail, Paid, Partially Paid, Unpaid, and Pending Collection filters, separate verification/hold/fulfilment/payment timelines, and Shop links. Pending Collection selects only Unpaid or Partially Paid Orders with a positive collectible balance, and Partially Paid uses a text label plus yellow indicator without creating another destination.
-- [ ] Show immutable submitted contents and any whole-Order cancellation outcome without presenting a replacement Order as a revision of the original.
-- [ ] Show corrected effective collected totals, refunded and still-refundable amounts, Refund history, and Refund Status on same-Tenant Cancelled Orders, without exposing Admin-only Payment Correction records/reasons or conflating repayment with Payment Correction or Order cancellation.
-- [ ] Show corrected fulfilment truth without hiding that Admin corrected an earlier record; keep internal reasons permission-safe.
-- [ ] Show active, expired, force-closed, review-required, accepted, and rejected Visit outcomes accurately.
-- [ ] Add correction/retry navigation and notification deep links.
-- [ ] Show when a rejected Visit left its Order held, released, or cancelled without implying that the Visit outcome changed.
+**Status.** Independent review, 997 tests across 91 suites, three additional browser probes and the Android emulator walkthrough passed. CI is pending.
+
+- [x] Add paginated lists/detail, Paid, Partially Paid, Unpaid, and Pending Collection filters, separate verification/hold/fulfilment/payment timelines, and Shop links. Pending Collection selects only Unpaid or Partially Paid Orders with a positive collectible balance, and Partially Paid uses a text label plus yellow indicator without creating another destination.
+- [x] Show immutable submitted contents and any whole-Order cancellation outcome without presenting a replacement Order as a revision of the original.
+- [x] Show corrected effective collected totals, refunded and still-refundable amounts, Refund history, and Refund Status on same-Tenant Cancelled Orders, without exposing Admin-only Payment Correction records/reasons or conflating repayment with Payment Correction or Order cancellation.
+- [x] Show corrected fulfilment truth without hiding that Admin corrected an earlier record; keep internal reasons permission-safe.
+- [x] Show active, expired, force-closed, review-required, accepted, and rejected Visit outcomes accurately.
+- [x] Add correction/retry navigation and notification deep links.
+- [x] Show when a rejected Visit left its Order held, released, or cancelled without implying that the Visit outcome changed.
+
+**Demo.** In **Orders**, compare **Pending collection** and **Refund due**. Check that only the Refund filters include a colleague’s eligible Orders. Under **Visits** → **History**, filter by date and verification, open a rejected Visit, then choose **View order**. Return to the same page. Open a linked notice and check that an archived Shop keeps its submitted name without a live link. See [API checks](../../../server/README.md#salesman-visit-and-order-history) and [results](./implementation-status.md#sal-07--salesman-visit-and-order-history).
 
 **Acceptance:** the Salesman can trace every server-acknowledged Visit/Order outcome and understand any required follow-up.
 

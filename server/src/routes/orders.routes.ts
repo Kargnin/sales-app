@@ -1,8 +1,9 @@
 import { Router, type Request, type Response } from 'express';
 import { CommandError } from '../db/errors.js';
-import { entityId, shops } from '../db/schema.js';
+import { checkActor, entityId, shops } from '../db/schema.js';
 import {
   hasPermission,
+  isTeamRefundFilter,
   canReadOrder,
   canReadShop,
   orderTransitionSchemas,
@@ -20,7 +21,7 @@ import {
   validate,
 } from '../middleware/index.js';
 import {
-  orderListItem,
+  visibleOrderItem,
   orderDetail,
   orderSummary,
   cancelPublicOrder,
@@ -81,33 +82,17 @@ async function listOrders(req: Request, res: Response) {
   const { tenantId, role, sub } = req.user!;
   const filters = parseQuery(orderQuerySchema, req);
   let query = inDateRange(orders(tenantId), 'createdAt', filters);
-  // Only these server-derived status keys identify Cancelled Orders with
-  // money collected. Ordinary history stays scoped to the Creator.
-  const refundFilter =
-    filters.status === 'due' ||
-    filters.status === 'partially_refunded' ||
-    filters.status === 'refunded';
-  if (!hasPermission(role, 'orders:read-all') && !refundFilter)
+  if (
+    !hasPermission(role, 'orders:read-all') &&
+    !isTeamRefundFilter(filters.status)
+  )
     query = query.where('createdByUserId', '==', sub);
   if (req.params.shopId !== undefined) {
     if (filters.shopId && filters.shopId !== req.params.shopId)
       throw new CommandError(400, 'Conflicting Shop filters');
     filters.shopId = entityId(req.params.shopId);
   }
-  if (filters.shopId) {
-    const id = filters.shopId;
-    const resource = (await shops(tenantId).doc(id).get()).data();
-    // An archived outlet still has Order history and may need a Refund.
-    // Filtering those snapshots grants no access to the Shop itself.
-    if (
-      resource?.tenantId !== tenantId ||
-      resource.id !== id ||
-      (!canReadShop(req.user!, resource) &&
-        resource.approvalStatus !== 'approved')
-    )
-      throw new CommandError(404, 'Shop not found');
-    query = query.where('shopId', '==', id);
-  }
+  if (filters.shopId) query = query.where('shopId', '==', filters.shopId);
   if (filters.status)
     query = query.where('statusKeys', 'array-contains', filters.status);
   query = searchPrefix(query, 'shopNameKey', filters.search);
@@ -127,7 +112,22 @@ async function listOrders(req: Request, res: Response) {
         (order) => {
           if (!canReadOrder(req.user!, order))
             throw new CommandError(403, 'Cannot read this Order');
-          return orderListItem(order);
+          return visibleOrderItem(req.user!, order);
+        },
+        async (tx) => {
+          await checkActor(tx, req.user!, 'orders:read');
+          if (!filters.shopId) return {};
+          const ref = shops(tenantId).doc(filters.shopId);
+          const resource = (await tx.get(ref)).data();
+          // Filtering archived snapshots grants no access to the Shop itself.
+          if (
+            resource?.tenantId !== tenantId ||
+            resource.id !== ref.id ||
+            (!canReadShop(req.user!, resource) &&
+              resource.approvalStatus !== 'approved')
+          )
+            throw new CommandError(404, 'Shop not found');
+          return {};
         },
       ),
     ),

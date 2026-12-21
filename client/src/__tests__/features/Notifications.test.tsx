@@ -3,7 +3,11 @@ import { act, screen, userEvent, waitFor } from "@testing-library/react-native";
 import { focusManager, onlineManager } from "@tanstack/react-query";
 import { renderRouter } from "expo-router/testing-library";
 import { router } from "expo-router";
-import type { Notification, NotificationList } from "@sales-app/shared";
+import {
+  salesmanOrderDetailSchema,
+  type Notification,
+  type NotificationList,
+} from "@sales-app/shared";
 import { queryClient } from "../../lib/queryClient";
 import { useAuthStore } from "../../stores/authStore";
 import { shopAdmin, store, pendingReview } from "../../test/shop-fixtures";
@@ -52,10 +56,12 @@ const list = jest.fn();
 const count = jest.fn();
 const patch = jest.fn();
 const session = jest.fn();
+const readOrder = jest.fn();
 const button = (name: string | RegExp) => screen.findByRole("button", { name });
 
 beforeEach(() => {
   session.mockReturnValue(shopAdmin);
+  readOrder.mockReturnValue(orderDetail);
   list.mockImplementation(() => reply(first));
   count.mockReturnValue(1);
   globalThis.fetch = jest.fn(
@@ -66,7 +72,13 @@ beforeEach(() => {
       if (path === "/api/notifications/unread-count")
         return reply({ unreadCount: count() });
       if (path === "/api/notifications") return list(url.searchParams);
-      if (path === "/api/orders/" + orderDetail.id) return reply(orderDetail);
+      if (path === "/api/orders/" + orderDetail.id) return reply(readOrder());
+      if (path === "/api/orders/" + orderDetail.id + "/signing")
+        return reply({
+          orderId: orderDetail.id,
+          status: "disabled",
+          updatedAt: null,
+        });
       if (init?.method === "PATCH") return patch(path, init.body);
       if (path === "/api/shops/" + store.id + "/review")
         return reply(pendingReview);
@@ -100,7 +112,7 @@ afterEach(() => {
   onlineManager.setOnline(true);
   focusManager.setFocused(undefined);
   globalThis.fetch = originalFetch;
-  [list, count, patch, session].forEach((mock) => mock.mockReset());
+  [list, count, patch, session, readOrder].forEach((mock) => mock.mockReset());
 });
 
 it("opens the inbox from the bell, follows a Shop link and returns to the source with a fresh count", async () => {
@@ -138,6 +150,16 @@ const approved = {
 it("opens the Salesman inbox from Shops without linking to Admin screens", async () => {
   const user = userEvent.setup();
   session.mockReturnValue(salesman);
+  readOrder.mockReturnValue(
+    salesmanOrderDetailSchema.strip().parse({
+      ...orderDetail,
+      shopAvailable: true,
+      fulfilmentStage: "dispatched",
+      history: orderDetail.history.map(
+        ({ actorUserId, reason, ...entry }) => entry,
+      ),
+    }),
+  );
   list.mockImplementation(() =>
     reply({
       ...first,
@@ -148,6 +170,7 @@ it("opens the Salesman inbox from Shops without linking to Admin screens", async
           id: store.id,
           type: "order_status",
           destination: "order_detail",
+          relatedEntityId: orderDetail.id,
           title: "Order dispatched",
         },
         {
@@ -175,10 +198,17 @@ it("opens the Salesman inbox from Shops without linking to Admin screens", async
   expect(await button("View visit")).toBeEnabled();
   expect(
     screen.queryByRole("button", {
-      name: /View order|Review shop/,
+      name: /Review shop/,
     }),
   ).not.toBeOnTheScreen();
   expect(await button("Mark all as read")).toBeEnabled();
+  await user.press(await button("View order"));
+  expect(await screen.findByText("Dispatched · Current")).toBeVisible();
+  expect(
+    screen.getByText("Created by you · " + salesman.username),
+  ).toBeVisible();
+  await user.press(await button("Back"));
+  expect(await screen.findByText("Order dispatched")).toBeVisible();
   await user.press(await button("Back"));
   expect(await button("Available Shops")).toBeSelected();
   expect(patch).not.toHaveBeenCalled();

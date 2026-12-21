@@ -228,7 +228,16 @@ describe('Order lifecycle commands', () => {
       { eventType: 'submitted', version: 1 },
     ]);
     const field = await read(id, seller);
-    expect(field.history[0].eventType).toBe('fulfilment_corrected');
+    expect(field.fulfilmentStage).toBe('not_started');
+    expect(field.history[0]).toMatchObject({
+      eventType: 'fulfilment_corrected',
+      fulfilmentStage: 'not_started',
+      supersedesVersion: 2,
+    });
+    expect(field.history[1]).toMatchObject({
+      version: 2,
+      fulfilmentStage: 'preparing',
+    });
     expect(JSON.stringify(field)).not.toContain(reason);
     expect(field).not.toHaveProperty('allowedActions');
     await direct(order).expect(409);
@@ -577,7 +586,12 @@ describe('Order lifecycle commands', () => {
       reason,
       createdAt: result.body.resolvedAt,
     });
-    expect(await read(id, seller)).not.toHaveProperty('visit');
+    expect((await read(id, seller)).visit).toEqual({
+      startedAt: detail.visit.startedAt,
+      reviewStatus: 'admin_rejected',
+      resolvedAt: result.body.resolvedAt,
+      lateCompletedAt: null,
+    });
     await change(id, 'release-for-fulfilment', mutation(2)).expect(400);
     const release = decision(2);
     const released = await change(id, 'release-for-fulfilment', release).expect(

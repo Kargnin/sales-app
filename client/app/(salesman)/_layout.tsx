@@ -24,7 +24,7 @@ function FieldTabs({ role }: { role: UserRole }) {
           name="field/index"
           options={{
             title: "Shops",
-            tabBarAccessibilityLabel: "Shops, tab, 1 of 3",
+            tabBarAccessibilityLabel: "Shops, tab, 1 of 4",
             tabBarIcon: ({ color, focused }) => (
               <Ionicons
                 name={focused ? "storefront" : "storefront-outline"}
@@ -41,7 +41,7 @@ function FieldTabs({ role }: { role: UserRole }) {
           options={{
             title: "Visits",
             tabBarAccessibilityLabel:
-              "Visits, tab, 2 of 3" +
+              "Visits, tab, 2 of 4" +
               (count ? ", " + count + " unfinished" : ""),
             tabBarBadge: count || undefined,
             tabBarIcon: ({ color, focused }) => (
@@ -54,12 +54,28 @@ function FieldTabs({ role }: { role: UserRole }) {
           }}
         />
       </Tabs.Protected>
+      <Tabs.Protected guard={hasPermission(role, "orders:read")}>
+        <Tabs.Screen
+          name="field/orders"
+          options={{
+            title: "Orders",
+            tabBarAccessibilityLabel: "Orders, tab, 3 of 4",
+            tabBarIcon: ({ color, focused }) => (
+              <Ionicons
+                name={focused ? "cart" : "cart-outline"}
+                color={color}
+                size={22}
+              />
+            ),
+          }}
+        />
+      </Tabs.Protected>
       <Tabs.Protected guard={hasPermission(role, "profile:read")}>
         <Tabs.Screen
           name="field/me"
           options={{
             title: "Me",
-            tabBarAccessibilityLabel: "Me, tab, 3 of 3",
+            tabBarAccessibilityLabel: "Me, tab, 4 of 4",
             tabBarIcon: ({ color, focused }) => (
               <Ionicons
                 name={focused ? "person" : "person-outline"}

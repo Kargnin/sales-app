@@ -305,6 +305,15 @@ Run `npm run test:emulator --workspace=server` for the [connected field Orders](
 4. To test a late finish, have Admin force-close the Session between that second review and submission. The Order and Visit completion commit together. The Session stays closed. The Order has a Visit Review Hold and its 24-hour cancellation window starts immediately. Have Admin accept the Visit and start preparation.
 5. To recover a lost response, look up the submission ID and read `GET /api/orders/{id}` for current [Salesman detail](../packages/shared/src/schemas/order.schemas.ts). An identical retry returns the original acknowledgement. Only the fresh detail reflects later collections, Refunds, Hold changes and fulfilment. The Creator can share a valid status link and use the separate [optional signing action](#optional-order-signing).
 
+### Salesman Visit and Order history
+
+Run `npm run test:emulator --workspace=server` with the synthetic accounts in the [Visit](src/__tests__/field-visits.test.ts), [Order](src/__tests__/field-orders.test.ts) and [access](src/__tests__/salesman-access.test.ts) suites.
+
+1. As a Salesman, page through `GET /api/visits?limit=1` using `pagination.nextCursor` with the same filters. This includes all your attempts. The [unfinished Sessions list](#salesman-visit-recovery) excludes completed work. A non-null `lateCompletedAt` confirms submission after timeout or force-close.
+2. As Admin, reject a completed Visit with an Order. Compare `GET /api/visits/sessions/{visitId}` with `GET /api/orders/{orderId}` as the Creator. The Visit keeps its rejection and resolution time through the Order Review Hold, release or cancellation. Archive the Shop and verify both details retain the original Shop name with `shopAvailable` false.
+3. On a phone Order, [correct a fulfilment mistake](#order-lifecycle) and a [Payment](#order-submission-and-ledger). Check the Creator sees the corrected stage, the superseded version and effective collections. Internal reasons, ledger notes and Payment Correction records stay private. `GET /api/orders?status=pending_collection` excludes cancelled and fully paid Orders.
+4. After paid cancellation, [find the Refund](#salesman-access-demo) as a colleague. Check the financial history and remaining balance. The response omits the Creator’s Visit ID, review and operational timeline. The colleague cannot open the Visit or share the Order.
+
 ### Order submission and ledger
 
 Run the [API examples](src/__tests__/orders-payments.test.ts) and [concurrency checks](src/__tests__/order-concurrency.test.ts) on the local emulators. Use a new UUID `submissionId` for each command, keeping it unchanged only when retrying the same operation.

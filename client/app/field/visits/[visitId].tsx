@@ -4,8 +4,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   entityIdSchema,
   hasPermission,
-  type FieldVisit,
+  type fieldVisitSessionSchema,
   type User,
+  type z,
 } from "@sales-app/shared";
 import { PageHeader } from "../../../src/components/layout/page-header";
 import { RouteGuard } from "../../../src/components/layout/route-guard";
@@ -14,6 +15,11 @@ import { WizardExitGuard } from "../../../src/components/shared/wizard-exit-guar
 import { Button } from "../../../src/components/ui/button";
 import { Card } from "../../../src/components/ui/card";
 import { Text } from "../../../src/components/ui/text";
+import {
+  holdLabels,
+  orderReference,
+  rejectedVisitOrderOutcome,
+} from "../../../src/features/orders/order-labels";
 import {
   evidenceLabels,
   photoReasons,
@@ -110,25 +116,20 @@ function Session({ user, id }: { user: User; id: string }) {
               <Text variant="display" color="midnight" role="heading">
                 {visit.shopName}
               </Text>
-              <Summary visit={visit} />
-              {done ? (
-                <>
-                  {visit.orderId && hasPermission(user.role, "orders:read") && (
-                    <Button
-                      disabled={!current}
-                      onPress={() =>
+              <Summary
+                {...data}
+                current={current}
+                onOrder={
+                  hasPermission(user.role, "orders:read")
+                    ? (orderId) =>
                         router.push({
                           pathname: "/field/orders/[id]",
-                          params: { id: visit.orderId! },
+                          params: { id: orderId },
                         })
-                      }
-                    >
-                      View order
-                    </Button>
-                  )}
-                  <Button onPress={close}>Done</Button>
-                </>
-              ) : (
+                    : undefined
+                }
+              />
+              {!done && (
                 <>
                   {!busy && uncertain ? (
                     <Text role="alert">
@@ -138,19 +139,21 @@ function Session({ user, id }: { user: User; id: string }) {
                   ) : error instanceof Error ? (
                     <Text role="alert">{error.message}</Text>
                   ) : null}
-                  {hasPermission(user.role, "orders:submit") && !uncertain && (
-                    <Button
-                      disabled={!current || busy}
-                      onPress={() =>
-                        router.push({
-                          pathname: "/field/orders/new",
-                          params: { visitId: visit.id },
-                        })
-                      }
-                    >
-                      Finish with Order
-                    </Button>
-                  )}
+                  {data.shopAvailable &&
+                    hasPermission(user.role, "orders:submit") &&
+                    !uncertain && (
+                      <Button
+                        disabled={!current || busy}
+                        onPress={() =>
+                          router.push({
+                            pathname: "/field/orders/new",
+                            params: { visitId: visit.id },
+                          })
+                        }
+                      >
+                        Finish with Order
+                      </Button>
+                    )}
                   <Button
                     variant="secondary"
                     loading={busy}
@@ -170,6 +173,28 @@ function Session({ user, id }: { user: User; id: string }) {
                   )}
                 </>
               )}
+              {!data.shopAvailable ? (
+                <Text>
+                  This shop is no longer available for visits or orders.
+                </Text>
+              ) : (
+                hasPermission(user.role, "shops:read") &&
+                (done || !uncertain) && (
+                  <Button
+                    variant="secondary"
+                    disabled={!current || busy}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/field/shops/[shopId]",
+                        params: { shopId: visit.shopId },
+                      })
+                    }
+                  >
+                    View shop
+                  </Button>
+                )
+              )}
+              {done && <Button onPress={close}>Done</Button>}
             </>
           )}
         </View>
@@ -178,7 +203,15 @@ function Session({ user, id }: { user: User; id: string }) {
   );
 }
 
-function Summary({ visit }: { visit: FieldVisit }) {
+function Summary({
+  visit,
+  order,
+  current,
+  onOrder,
+}: z.output<typeof fieldVisitSessionSchema> & {
+  current: boolean;
+  onOrder?: (id: string) => void;
+}) {
   const active = visit.sessionStatus === "active";
   const done = finished(visit);
   const review = visit.reviewStatus === "review_required";
@@ -197,25 +230,37 @@ function Summary({ visit }: { visit: FieldVisit }) {
               ? "Visit in progress"
               : sessionLabels[visit.sessionStatus]}
         </Text>
+        <Text>Started {formatTimestamp(visit.startedAt)}</Text>
+        {visit.endedAt && (
+          <Text>
+            {sessionLabels[visit.sessionStatus]}{" "}
+            {formatTimestamp(visit.endedAt)}
+          </Text>
+        )}
+        {visit.lateCompletedAt && (
+          <Text>
+            Late completion received {formatTimestamp(visit.lateCompletedAt)}.
+            The session stayed closed.
+          </Text>
+        )}
+        {visit.resolvedAt && (
+          <Text>
+            {visit.reviewStatus === "auto_verified"
+              ? "Verified"
+              : "Reviewed by Admin"}{" "}
+            {formatTimestamp(visit.resolvedAt)}
+          </Text>
+        )}
         {done ? (
           <>
-            {visit.lateCompletedAt && (
+            {review && <Text>The Admin will review your visit.</Text>}
+            {visit.reviewStatus === "admin_rejected" && (
               <Text>
-                {sessionLabels[visit.sessionStatus]} · Late completion received{" "}
-                {formatTimestamp(visit.lateCompletedAt)}. The session stayed
-                closed.
+                If you visit again, start a new visit. This decision stays in
+                your history.
               </Text>
             )}
-            <Text>
-              {visit.orderId ? "Order linked" : "Finished without an Order"}
-            </Text>
-            {review && (
-              <Text>
-                {visit.orderId
-                  ? "The order is on hold for Admin review of this visit."
-                  : "The Admin will review your visit."}
-              </Text>
-            )}
+            {!visit.orderId && <Text>Finished without an Order</Text>}
           </>
         ) : active ? (
           <>
@@ -238,9 +283,37 @@ function Summary({ visit }: { visit: FieldVisit }) {
             and won’t reopen the session.
           </Text>
         )}
-        <Text>Started {formatTimestamp(visit.startedAt)}</Text>
-        {visit.endedAt && <Text>Ended {formatTimestamp(visit.endedAt)}</Text>}
       </Card>
+      {order && visit.orderId && (
+        <Card className="gap-2">
+          <Text variant="heading-sm" color="midnight" role="heading">
+            Linked order {orderReference(visit.orderId)}
+          </Text>
+          {visit.reviewStatus === "admin_rejected" ? (
+            <Text>{rejectedVisitOrderOutcome(order)}</Text>
+          ) : order.cancelledAt ? (
+            <Text>Cancelled {formatTimestamp(order.cancelledAt)}</Text>
+          ) : order.activeHolds.includes("visit_review") ? (
+            <Text>The order is on hold for Admin review of this visit.</Text>
+          ) : order.activeHolds.length === 0 ? (
+            <Text>No active holds</Text>
+          ) : null}
+          {order.activeHolds.includes("cancellation") &&
+            (visit.reviewStatus !== "admin_rejected" ||
+              order.activeHolds.includes("order_review")) && (
+              <Text>{holdLabels.cancellation} hold</Text>
+            )}
+          {onOrder && (
+            <Button
+              variant="secondary"
+              disabled={!current}
+              onPress={() => onOrder(visit.orderId!)}
+            >
+              View order
+            </Button>
+          )}
+        </Card>
+      )}
       <View className="gap-2">
         <Text variant="heading-sm" color="midnight" role="heading">
           Visit evidence

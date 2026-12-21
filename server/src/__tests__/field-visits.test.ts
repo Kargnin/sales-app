@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   fieldVisitSessionsSchema,
   fieldVisitSessionSchema,
+  visitListSchema,
 } from '@sales-app/shared';
 import {
   createProduct,
@@ -48,6 +49,52 @@ describe('Connected Salesman Visit Sessions', () => {
     });
   const finish = (id: string, submissionId = randomUUID()) =>
     post('/' + id + '/complete', seller, { submissionId });
+
+  it('pages my complete history separately from unfinished work and the Admin queue', async () => {
+    const { id: shopId } = await createShop(admin);
+    const first = (await start(shopId).expect(201)).body;
+    await post('/' + first.id + '/force-close', admin, {
+      reason: 'Private Admin instructions',
+    }).expect(200);
+    const late = (await finish(first.id).expect(200)).body;
+    const second = (await start(shopId).expect(201)).body;
+    await finish(second.id).expect(200);
+    await start(shopId, peer).expect(201);
+    const filters = { shopId, limit: 1 };
+    const history = (actor: Actor, params: object = {}) =>
+      read('/api/visits', actor, { ...filters, ...params });
+    const page = visitListSchema.parse(
+      (await history(seller).expect(200)).body,
+    );
+    expect(page.pagination.totalCount).toBe(2);
+    expect(page.visits).toMatchObject([
+      {
+        id: second.id,
+        sessionStatus: 'completed',
+        reviewStatus: 'review_required',
+        canReview: false,
+        lateCompletedAt: null,
+      },
+    ]);
+    const cursor = page.pagination.nextCursor;
+    const next = await history(seller, { cursor }).expect(200);
+    expect(next.body.visits).toMatchObject([
+      {
+        id: first.id,
+        sessionStatus: 'force_closed',
+        lateCompletedAt: late.lateCompletedAt,
+      },
+    ]);
+    expect(next.text).not.toMatch(
+      /Private|notes|photo|evidence|latitude|referenceLocation/i,
+    );
+    expect((await atShop(shopId).expect(200)).body.sessions).toEqual([]);
+    expect((await history(outsider).expect(200)).body.visits).toEqual([]);
+    await history(peer, { cursor }).expect(400);
+    await history(peer, { salesmanId: seller.id }).expect(403);
+    await history(seller, { queue: 'review' }).expect(403);
+    await detail(first.id, peer).expect(404);
+  });
 
   it('pages my unfinished work across Shops and reveals only the current visitor to peers', async () => {
     const first = (await start((await createShop(admin)).id).expect(201)).body;
@@ -115,6 +162,7 @@ describe('Connected Salesman Visit Sessions', () => {
       .expect(200);
     expect(fieldVisitSessionSchema.parse(active.body).visit).toEqual({
       ...visit,
+      resolvedAt: null,
       lateCompletedAt: null,
       orderId: null,
     });
@@ -138,6 +186,7 @@ describe('Connected Salesman Visit Sessions', () => {
       reviewStatus: 'auto_verified',
       sessionStatus: 'completed',
       endedAt: completed.endedAt,
+      resolvedAt: completed.endedAt,
     });
     expect((await atShop(visit.shopId).expect(200)).body.sessions).toEqual([]);
     await finish(visit.id, finishId).expect(200, completed);
@@ -268,6 +317,10 @@ describe('Connected Salesman Visit Sessions', () => {
         }
         const mine = await atShop(shopId).expect(200);
         expect(mine.body.sessions).toMatchObject([{ id, sessionStatus }]);
+        expect(
+          (await read('/api/visits', seller, { shopId }).expect(200)).body
+            .visits,
+        ).toMatchObject([{ id, sessionStatus, lateCompletedAt: null }]);
         expect((await detail(id).expect(200)).body.visit).toMatchObject({
           sessionStatus,
           endedAt,

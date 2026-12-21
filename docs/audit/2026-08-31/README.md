@@ -1,6 +1,6 @@
 # Sales App implementation audit
 
-Updated 21 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). SAL-05 passed [CI at `5ca31c5`](https://github.com/Kargnin/sales-app/actions/runs/50785372886). The [Salesman Order walkthrough](../../../client/README.md#salesman-order-entry) and [recovery API](../../../server/README.md#salesman-order-recovery) cover SAL-06. The earlier audit results below are historical.
+Updated 21 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). SAL-06 passed [CI at `8ed2e88`](https://github.com/Kargnin/sales-app/actions/runs/50851499912). See the [field history walkthrough](./admin-first-backlog.md#sal-07--build-salesman-visit-and-order-history) and [history API](../../../server/README.md#salesman-visit-and-order-history) for SAL-07. The earlier audit results below are historical.
 
 ## Reports
 

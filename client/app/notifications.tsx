@@ -19,6 +19,15 @@ import { useNotifications } from "../src/hooks/queries/useNotifications";
 
 function destinationFor(role: UserRole, item: Notification): Href | null {
   if (
+    item.type === "order_status" &&
+    hasPermission(role, "salesman:access") &&
+    hasPermission(role, "orders:read")
+  )
+    return {
+      pathname: "/field/orders/[id]",
+      params: { id: item.relatedEntityId },
+    };
+  if (
     item.destination === "visit_detail" &&
     hasPermission(role, "visits:complete")
   )

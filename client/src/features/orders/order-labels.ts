@@ -18,6 +18,18 @@ export const holdLabels = {
   visit_review: "Visit review",
 } satisfies Record<OrderHold, string>;
 
+// The Visit decision stands even when an Admin later releases the Order.
+export function rejectedVisitOrderOutcome(
+  order: Pick<OrderListItem, "activeHolds" | "cancelledAt">,
+) {
+  if (order.cancelledAt) return "The linked order was cancelled.";
+  if (order.activeHolds.includes("order_review"))
+    return "The order is on hold for a separate Admin decision.";
+  return order.activeHolds.includes("cancellation")
+    ? "Order review released. The cancellation hold remains."
+    : "The order was released for fulfilment.";
+}
+
 export const paymentLabels = {
   unpaid: "Unpaid",
   partially_paid: "Partially paid",

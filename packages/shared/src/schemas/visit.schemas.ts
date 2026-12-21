@@ -175,6 +175,7 @@ const visitFields = z
 export const visitListItemSchema = visitFields.extend({
   salesmanName: z.string().min(1),
   canReview: z.boolean(),
+  lateCompletedAt: isoDateSchema.nullable(),
 });
 export type VisitListItem = z.infer<typeof visitListItemSchema>;
 
@@ -193,13 +194,11 @@ export type Visit = z.infer<typeof visitSchema>;
 // A closed Session may still accept a late finish. The visiting Salesman can
 // see that acknowledgement without receiving the Admin's evidence projection.
 export const fieldVisitSchema = visitSchema.extend({
+  resolvedAt: isoDateSchema.nullable(),
   lateCompletedAt: isoDateSchema.nullable(),
   orderId: entityIdSchema.nullable(),
 });
 export type FieldVisit = z.infer<typeof fieldVisitSchema>;
-export const fieldVisitSessionSchema = z
-  .object({ serverTime: isoDateSchema, visit: fieldVisitSchema })
-  .strict();
 export const fieldVisitSessionsQuerySchema = listQuery({
   shopId: entityIdSchema.optional(),
 });

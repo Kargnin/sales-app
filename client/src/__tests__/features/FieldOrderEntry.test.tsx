@@ -46,6 +46,7 @@ const visit = fieldVisitSchema.strip().parse({
   reviewStatus: "pending_completion",
   failureReasons: [],
 });
+const session = { shopAvailable: true, order: null };
 const line = orderDetail.items[0];
 const product: Product = {
   id: line.productId,
@@ -106,6 +107,15 @@ function accept(input: CreateOrderInput, preparing = false) {
     reply(
       salesmanOrderDetailSchema.strip().parse({
         ...order,
+        shopAvailable: true,
+        visit: input.visitId
+          ? {
+              startedAt: visit.startedAt,
+              reviewStatus: "auto_verified",
+              resolvedAt: order.createdAt,
+              lateCompletedAt: null,
+            }
+          : null,
         ...(preparing && { version: 2, fulfilmentStage: "preparing" }),
         payments: [],
         refunds: [],
@@ -118,7 +128,7 @@ function accept(input: CreateOrderInput, preparing = false) {
 
 beforeEach(() => {
   readVisit.mockImplementation(() =>
-    reply({ serverTime: visit.startedAt, visit }),
+    reply({ ...session, serverTime: visit.startedAt, visit }),
   );
   preview.mockImplementation(price);
   place.mockImplementation(accept);
@@ -208,12 +218,14 @@ it("checks the visitor and finished state before showing products", async () => 
   readVisit
     .mockImplementationOnce(() =>
       reply({
+        ...session,
         serverTime: visit.startedAt,
         visit: { ...visit, salesmanId: shopAdmin.id },
       }),
     )
     .mockImplementationOnce(() =>
       reply({
+        ...session,
         serverTime: visit.expiresAt,
         visit: {
           ...visit,
@@ -297,11 +309,14 @@ it("binds in-person intake to the session through repricing and refreshes comple
   place.mockImplementationOnce((input) => {
     readVisit.mockImplementation(() =>
       reply({
+        shopAvailable: true,
+        order: { cancelledAt: null, activeHolds: [] },
         serverTime: visit.expiresAt,
         visit: {
           ...visit,
           sessionStatus: "completed",
           reviewStatus: "auto_verified",
+          resolvedAt: visit.expiresAt,
           endedAt: visit.expiresAt,
           orderId: orderDetail.id,
         },
@@ -330,6 +345,7 @@ it("stops pricing when the visit finishes elsewhere, preserving only Product qua
   await press("Increase " + product.name);
   readVisit.mockImplementationOnce(() =>
     reply({
+      ...session,
       serverTime: visit.expiresAt,
       visit: {
         ...visit,
@@ -382,7 +398,7 @@ it("rejects an acknowledgement for a different Visit and requires a status check
 it("uses the original submission after a missing receipt, even when expired, with no replay on reconnect", async () => {
   const late = { ...visit, sessionStatus: "expired", endedAt: visit.expiresAt };
   readVisit.mockImplementation(() =>
-    reply({ serverTime: visit.expiresAt, visit: late }),
+    reply({ ...session, serverTime: visit.expiresAt, visit: late }),
   );
   await open(linkedPath);
   await review();

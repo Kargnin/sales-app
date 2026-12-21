@@ -10,6 +10,7 @@ import { products } from '../db/schema.js';
 import {
   createProduct,
   createShop,
+  missingEvidence,
   orderBody,
   registerAdmin,
   registerSalesman,
@@ -41,6 +42,100 @@ describe('Connected Salesman Orders', () => {
     );
   const detail = async (path: string, actor = seller) =>
     salesmanOrderDetailSchema.parse((await get(path, actor).expect(200)).body);
+
+  it.each(['release-for-fulfilment', 'cancel'])(
+    'keeps the rejected Visit and its Order separate through %s and Shop archival',
+    async (action) => {
+      const { id: shopId } = await createShop(admin);
+      const { id: productId } = await createProduct(admin, 'History ' + action);
+      const { body: visit } = await post('visits', {
+        ...missingEvidence,
+        submissionId: randomUUID(),
+        shopId,
+      }).expect(201);
+      const { body: placed } = await post('orders', {
+        ...orderBody(shopId, productId),
+        intakeMethod: 'in_person',
+        visitId: visit.id,
+      }).expect(201);
+      const session = 'visits/sessions/' + visit.id;
+      const path = 'orders/' + placed.id;
+      const reason = 'Confidential Admin reason';
+      expect((await get(session).expect(200)).body).toMatchObject({
+        shopAvailable: true,
+        order: { activeHolds: ['visit_review'], cancelledAt: null },
+        visit: { orderId: placed.id, resolvedAt: null },
+      });
+      const { body: review } = await post(
+        'visits/' + visit.id + '/review',
+        {
+          submissionId: randomUUID(),
+          decision: 'reject',
+          reason,
+        },
+        admin,
+      ).expect(200);
+      const resolution = {
+        reviewStatus: 'admin_rejected',
+        resolvedAt: review.resolvedAt,
+      };
+      expect((await get(session).expect(200)).body).toMatchObject({
+        order: { activeHolds: ['order_review'], cancelledAt: null },
+        visit: resolution,
+      });
+      const { body: result } = await post(
+        path + '/' + action,
+        {
+          submissionId: randomUUID(),
+          expectedVersion: review.orders[0].version,
+          reason,
+        },
+        admin,
+      ).expect(200);
+      await post(
+        'shops/' + shopId + '/archive',
+        {
+          submissionId: randomUUID(),
+          expectedVersion: 1,
+        },
+        admin,
+      ).expect(200);
+      await get('shops/' + shopId).expect(404);
+      const sessionRead = await get(session).expect(200);
+      const cancelledAt = action === 'cancel' ? expect.any(String) : null;
+      expect(sessionRead.body).toMatchObject({
+        shopAvailable: false,
+        order: { activeHolds: [], cancelledAt },
+        visit: { ...resolution, orderId: placed.id },
+      });
+      const current = await detail(path);
+      expect(current).toMatchObject({
+        shopAvailable: false,
+        items: placed.items,
+        activeHolds: [],
+        cancelledAt,
+        version: result.version,
+        visitId: visit.id,
+        visit: {
+          ...resolution,
+          startedAt: visit.startedAt,
+          lateCompletedAt: null,
+        },
+        history: [
+          {
+            eventType:
+              action === 'cancel' ? 'admin_cancelled' : 'order_released',
+            activeHolds: [],
+          },
+          { eventType: 'visit_rejected', activeHolds: ['order_review'] },
+          { eventType: 'submitted', activeHolds: ['visit_review'] },
+        ],
+      });
+      expect(sessionRead.text + JSON.stringify(current)).not.toMatch(
+        /Confidential|reviewReason|reviewedByUserId|actorUserId|latitude|mediaId/,
+      );
+    },
+  );
 
   it('finds a Product, collects a phone Order and recovers current balances after a colleague refunds it', async () => {
     const { id: shopId } = await createShop(admin);
@@ -234,6 +329,12 @@ describe('Connected Salesman Orders', () => {
     expect(current).toMatchObject({
       activeHolds: [],
       fulfilmentStage: 'preparing',
+      shopAvailable: true,
+      visit: {
+        reviewStatus: 'admin_accepted',
+        lateCompletedAt: order.createdAt,
+        resolvedAt: expect.any(String),
+      },
       cancellationWindowExpiresAt: order.cancellationWindowExpiresAt,
       history: [
         { eventType: 'fulfilment_advanced', activeHolds: [] },

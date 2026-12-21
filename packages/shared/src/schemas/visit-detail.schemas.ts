@@ -3,11 +3,27 @@ import { entityIdSchema, isoDateSchema, versionSchema } from './common.schemas';
 import { orderListItemSchema } from './order.schemas';
 import { shopReferenceLocationRevisionSchema } from './shop.schemas';
 import {
+  fieldVisitSchema,
   reviewEvidenceSchema,
   visitListItemSchema,
   visitSchema,
   visitForceCloseCommandSchema,
 } from './visit.schemas';
+
+export const fieldVisitSessionSchema = z
+  .object({
+    serverTime: isoDateSchema,
+    visit: fieldVisitSchema,
+    shopAvailable: z.boolean(),
+    order: orderListItemSchema
+      .pick({ cancelledAt: true, activeHolds: true })
+      .nullable(),
+  })
+  .strict()
+  .refine(
+    ({ visit, order }) => (visit.orderId === null) === (order === null),
+    'A linked Order must include its current outcome',
+  );
 
 const reason = visitForceCloseCommandSchema.shape.reason.nullable();
 export const adminVisitDetailSchema = visitSchema
@@ -24,7 +40,6 @@ export const adminVisitDetailSchema = visitSchema
     reviewReason: reason,
     forceClosedByUserId: entityIdSchema.nullable(),
     forceCloseReason: reason,
-    lateCompletedAt: isoDateSchema.nullable(),
     evidencePurgedAt: isoDateSchema.nullable(),
   })
   .refine(

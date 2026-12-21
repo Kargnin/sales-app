@@ -8,7 +8,13 @@ import {
 } from '@sales-app/shared';
 import { db } from '../db/connection.js';
 import { CommandError } from '../db/errors.js';
-import { checkActor, entityId, shops, tenantRef } from '../db/schema.js';
+import {
+  availableShopLink,
+  checkActor,
+  entityId,
+  shops,
+  tenantRef,
+} from '../db/schema.js';
 import { memberNames } from './membership.service.js';
 import { loadOrder, orderListItem } from './order.service.js';
 import { linkedPhoto } from './visit-photo.service.js';
@@ -27,11 +33,28 @@ export function fieldVisitSession(actor: AuthPayload, visitId: string) {
       const data = (await tx.get(ref)).data();
       if (data?.id !== visitId) throw new CommandError(404, 'Visit not found');
       checkVisitOwner(actor, data);
+      const [shopAvailable, linked] = await Promise.all([
+        availableShopLink(tx, actor.tenantId, data.shopId),
+        data.orderId ? loadOrder(tx, actor.tenantId, data.orderId) : null,
+      ]);
+      const order = linked?.order;
+      if (
+        order &&
+        (order.visitId !== visitId ||
+          order.shopId !== data.shopId ||
+          order.createdByUserId !== actor.sub)
+      )
+        throw new CommandError(404, 'Linked Order not found');
       const serverTime = new Date().toISOString();
       return fieldVisitSessionSchema.parse({
         serverTime,
+        shopAvailable,
+        order: order
+          ? { cancelledAt: order.cancelledAt, activeHolds: order.activeHolds }
+          : null,
         visit: {
           ...currentVisit(data, serverTime),
+          resolvedAt: data.resolvedAt,
           lateCompletedAt: data.lateCompletedAt ?? null,
           orderId: data.orderId ?? null,
         },

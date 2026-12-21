@@ -30,7 +30,13 @@ import { config } from '../config.js';
 import { db } from '../db/connection.js';
 import { runCommand, submitOnce } from '../db/commands.js';
 import { CommandError } from '../db/errors.js';
-import { checkActor, entityId, tenantRef, type Tenant } from '../db/schema.js';
+import {
+  availableShopLink,
+  checkActor,
+  entityId,
+  tenantRef,
+  type Tenant,
+} from '../db/schema.js';
 import { notificationRecipients, notifyUser } from './notification.service.js';
 import { memberNames } from './membership.service.js';
 import { updateVisitRetention } from './visit-photo.service.js';
@@ -179,6 +185,22 @@ export function orderListItem(order: StoredOrder): OrderListItem {
   };
 }
 
+// Refund access covers a Cancelled Order's commercial and financial facts.
+// The originating Visit and its review history stay with the Admin and Creator.
+function canSeeHistory(actor: AuthPayload, order: StoredOrder) {
+  return (
+    hasPermission(actor.role, 'orders:read-all') ||
+    order.createdByUserId === actor.sub
+  );
+}
+
+export function visibleOrderItem(actor: AuthPayload, order: StoredOrder) {
+  const item = orderListItem(order);
+  return canSeeHistory(actor, order)
+    ? item
+    : { ...item, visitId: null, activeHolds: [] };
+}
+
 export function audit(
   tx: Transaction,
   order: StoredOrder,
@@ -263,7 +285,7 @@ export async function activeLink(tx: Transaction, token: string) {
     : null;
 }
 
-async function visitForReview(tx: Transaction, order: StoredOrder) {
+async function linkedVisit(tx: Transaction, order: StoredOrder) {
   if (!order.visitId) return null;
   const visit = (
     await tx.get(
@@ -278,20 +300,21 @@ async function visitForReview(tx: Transaction, order: StoredOrder) {
     visit.salesmanId !== order.createdByUserId
   )
     throw new CommandError(404, 'Linked Visit not found');
-  const {
-    startedAt,
-    reviewStatus,
-    failureReasons,
-    hadLivePhoto,
-    missingPhotoReason,
-  } = visit;
-  return {
-    startedAt,
-    reviewStatus,
-    failureReasons,
-    hadLivePhoto,
-    missingPhotoReason,
-  };
+  return visit;
+}
+
+async function orderHistory(tx: Transaction, order: StoredOrder) {
+  const events = await tx.get(
+    tenantRef(order.tenantId)
+      .collection('auditLogs')
+      .where('entityType', '==', 'order')
+      .where('entityId', '==', order.id)
+      .where('eventType', 'in', orderHistoryEntrySchema.shape.eventType.options)
+      .orderBy('version', 'desc'),
+  );
+  return events.docs.map((doc) =>
+    orderHistoryEntrySchema.strip().parse(doc.data()),
+  );
 }
 
 export function orderDetail(actor: AuthPayload, orderId: string) {
@@ -308,24 +331,15 @@ export function orderDetail(actor: AuthPayload, orderId: string) {
       const token = canShareOrder(actor, order, 'orders:share')
         ? linkToken(actor.tenantId, orderId)
         : null;
-      const [link, collections, adjustments, repayments, events] =
+      const showHistory = canSeeHistory(actor, order);
+      const [link, collections, adjustments, repayments, history, visit] =
         await Promise.all([
           token && activeLink(tx, token),
           tx.get(ref.collection('payments').orderBy('paymentDate', 'desc')),
           tx.get(ref.collection('corrections').orderBy('version', 'asc')),
           tx.get(ref.collection('refunds').orderBy('createdAt', 'desc')),
-          tx.get(
-            tenantRef(actor.tenantId)
-              .collection('auditLogs')
-              .where('entityType', '==', 'order')
-              .where('entityId', '==', orderId)
-              .where(
-                'eventType',
-                'in',
-                orderHistoryEntrySchema.shape.eventType.options,
-              )
-              .orderBy('version', 'desc'),
-          ),
+          showHistory ? orderHistory(tx, order) : [],
+          showHistory ? linkedVisit(tx, order) : null,
         ]);
       const corrections = adjustments.docs.map((doc) =>
         paymentCorrectionSchema.strip().parse(doc.data()),
@@ -340,11 +354,8 @@ export function orderDetail(actor: AuthPayload, orderId: string) {
           effectiveAmount: latest.get(payment.id) ?? payment.amountPaid,
         };
       });
-      const history = events.docs.map((doc) =>
-        orderHistoryEntrySchema.strip().parse(doc.data()),
-      );
       const detail = {
-        ...orderListItem(order),
+        ...visibleOrderItem(actor, order),
         businessName: order.businessName,
         items: order.items,
         shareUrl: link && token ? shareUrl(token) : null,
@@ -357,10 +368,7 @@ export function orderDetail(actor: AuthPayload, orderId: string) {
         for (const payment of payments) members.add(payment.recordedByUserId);
         for (const refund of detail.refunds)
           members.add(refund.recordedByUserId);
-        const [names, visit] = await Promise.all([
-          memberNames(tx, actor.tenantId, members),
-          visitForReview(tx, order),
-        ]);
+        const names = await memberNames(tx, actor.tenantId, members);
         const withRecorder = (entry: { recordedByUserId: string }) => ({
           ...entry,
           recordedByName: names.get(entry.recordedByUserId),
@@ -371,7 +379,9 @@ export function orderDetail(actor: AuthPayload, orderId: string) {
           // Only the Tenant's sole Admin can read this projection.
           creatorRole:
             order.createdByUserId === actor.sub ? 'admin' : 'salesman',
-          visit,
+          visit:
+            visit &&
+            adminOrderDetailSchema.shape.visit.unwrap().strip().parse(visit),
           payments: payments.map(withRecorder),
           refunds: detail.refunds.map(withRecorder),
           corrections,
@@ -385,6 +395,14 @@ export function orderDetail(actor: AuthPayload, orderId: string) {
       }
       return salesmanOrderDetailSchema.parse({
         ...detail,
+        shopAvailable: await availableShopLink(
+          tx,
+          actor.tenantId,
+          order.shopId,
+        ),
+        visit:
+          visit &&
+          salesmanOrderDetailSchema.shape.visit.unwrap().strip().parse(visit),
         refunds: detail.refunds.map(({ notes, reference, ...entry }) => entry),
         history: history.map(({ actorUserId, reason, ...entry }) => entry),
         payments: payments.map(

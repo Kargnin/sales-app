@@ -9,6 +9,8 @@ import {
   fieldVisitSessionSchema,
   hasPermission,
   visitCompletionReceiptSchema,
+  visitListSchema,
+  visitQuerySchema,
   visitSchema,
   visitSubmissionStatusSchema,
   type CreateVisitCommand,
@@ -33,7 +35,9 @@ const denied = (error: unknown) =>
 const rejected = (error: unknown) =>
   error instanceof ApiError && error.status < 500;
 
-export function finished(visit: FieldVisit) {
+export function finished(
+  visit: Pick<FieldVisit, "sessionStatus" | "lateCompletedAt">,
+) {
   return visit.sessionStatus === "completed" || visit.lateCompletedAt !== null;
 }
 
@@ -43,6 +47,7 @@ function owns(user: User, visit: Pick<Visit, "tenantId" | "salesmanId">) {
 
 export function useFieldSessions(
   params: z.input<typeof fieldVisitSessionsQuerySchema>,
+  enabled = true,
 ) {
   const focused = useIsFocused();
   const online = useOnline();
@@ -62,8 +67,39 @@ export function useFieldSessions(
     params,
     {
       enabled:
+        enabled &&
         online &&
         focused &&
+        !!user &&
+        hasPermission(user.role, "visits:complete"),
+      staleTime: 0,
+    },
+  );
+  return { list, online, focused, denied: denied(list.error) };
+}
+
+export function useFieldVisitHistory(
+  params: z.input<typeof visitQuerySchema>,
+  enabled: boolean,
+) {
+  const focused = useIsFocused();
+  const online = useOnline();
+  const user = useAuthStore((s) => s.user);
+  // History and unfinished work can have identical cursors or page numbers,
+  // but they have different response shapes and must never share cache keys.
+  const list = useListQuery(
+    "field-visit-history",
+    "/api/visits",
+    visitQuerySchema,
+    visitListSchema.refine(({ visits }) =>
+      visits.every((visit) => user && owns(user, visit) && !visit.canReview),
+    ),
+    params,
+    {
+      enabled:
+        enabled &&
+        focused &&
+        online &&
         !!user &&
         hasPermission(user.role, "visits:complete"),
       staleTime: 0,
@@ -243,7 +279,18 @@ export function useFieldVisit(user: User, id: string) {
         const { visitId, ...completion } = receipt;
         client.setQueryData<z.output<typeof fieldVisitSessionSchema>>(
           detailKey,
-          (old) => old && { ...old, visit: { ...old.visit, ...completion } },
+          (old) =>
+            old && {
+              ...old,
+              visit: {
+                ...old.visit,
+                ...completion,
+                resolvedAt:
+                  completion.reviewStatus === "auto_verified"
+                    ? completion.endedAt
+                    : null,
+              },
+            },
         );
         setUncertain(false);
       } catch (error) {

@@ -47,7 +47,9 @@ export function OrderDetailScreen({ user }: { user: User }) {
     if (router.canGoBack()) router.back();
     else
       router.replace(
-        user.role === "salesman" ? "/(salesman)/field" : "/(admin)/orders",
+        user.role === "salesman"
+          ? "/(salesman)/field/orders"
+          : "/(admin)/orders",
       );
   }
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -131,8 +133,21 @@ function Details({
     (cause) => cause instanceof ApiError && [403, 404].includes(cause.status),
   );
   useEffect(() => {
-    if (denied)
-      client.removeQueries({ queryKey: [tenantId, userId, "orders", id] });
+    if (!denied) return;
+    // A Payment corrected to zero can end a colleague's Refund access.
+    // Discard affected pages with their server counts and cursors, too.
+    const entries = client.getQueriesData<
+      OrderListItem | { orders: OrderListItem[] }
+    >({
+      queryKey: [tenantId, userId, "orders"],
+    });
+    for (const [queryKey, data] of entries) {
+      if (
+        queryKey[3] === id ||
+        (data && "orders" in data && data.orders.some((item) => item.id === id))
+      )
+        client.removeQueries({ queryKey, exact: true });
+    }
   }, [client, denied, id, tenantId, userId]);
   if (denied) return <Unavailable back={back} />;
 

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { memberSchema } from './auth.schemas';
-import { visitSchema } from './visit.schemas';
+import { fieldVisitSchema, visitSchema } from './visit.schemas';
 import {
   entityIdSchema,
   isoDateSchema,
@@ -180,6 +180,16 @@ export const orderQuerySchema = listQuery({
     ])
     .optional(),
 }).refine(validDateRange, 'Expected from before until');
+
+// Only these statuses identify Cancelled Orders with money collected.
+export function isTeamRefundFilter(
+  status: z.input<typeof orderQuerySchema>['status'],
+) {
+  return (
+    status === 'due' || status === 'partially_refunded' || status === 'refunded'
+  );
+}
+
 export const orderListItemSchema = tracking.extend({
   activeHolds: z.array(orderHold),
   shopId: entityIdSchema,
@@ -277,6 +287,15 @@ export const adminOrderDetailSchema = detail.extend({
 });
 export type AdminOrderDetail = z.infer<typeof adminOrderDetailSchema>;
 export const salesmanOrderDetailSchema = detail.extend({
+  shopAvailable: z.boolean(),
+  visit: fieldVisitSchema
+    .pick({
+      startedAt: true,
+      reviewStatus: true,
+      resolvedAt: true,
+      lateCompletedAt: true,
+    })
+    .nullable(),
   refunds: z.array(refundSchema.omit({ notes: true, reference: true })),
   history: z.array(fieldHistoryEntry),
   payments: z.array(fieldPaymentSchema),

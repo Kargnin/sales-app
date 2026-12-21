@@ -7,6 +7,7 @@ import type {
 import {
   entityIdSchema,
   hasPermission,
+  isAvailableShop,
   type AuthPayload,
   type Permission,
   type Product as ProductData,
@@ -123,6 +124,19 @@ export const shops = (tenantId: string) =>
   tenantRef(tenantId).collection('shops') as CollectionReference<StoredShop>;
 export const products = (tenantId: string) =>
   tenantRef(tenantId).collection('products') as CollectionReference<Product>;
+
+// History retains the submitted Shop name. Only a currently available Shop
+// can be opened from a Salesman's Visit or Order.
+export async function availableShopLink(
+  tx: Transaction,
+  tenantId: string,
+  shopId: string,
+) {
+  const shop = (await tx.get(shops(tenantId).doc(entityId(shopId)))).data();
+  if (shop?.tenantId !== tenantId || shop.id !== shopId)
+    throw new CommandError(404, 'Shop not found');
+  return isAvailableShop(shop);
+}
 
 export function activeTenant(
   actor: AuthPayload,

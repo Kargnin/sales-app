@@ -303,9 +303,10 @@ it("keeps a private invitation through provider sign-in, rejects the wrong recip
   expect(await screen.findByText("No available shops yet")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Shops" })).toBeVisible();
   expect(screen.getByText("Soap Co")).toBeVisible();
-  expect(screen.getByLabelText("Shops, tab, 1 of 3")).toBeSelected();
-  expect(screen.getByLabelText("Visits, tab, 2 of 3")).toBeVisible();
-  expect(screen.getByLabelText("Me, tab, 3 of 3")).toBeVisible();
+  expect(screen.getByLabelText("Shops, tab, 1 of 4")).toBeSelected();
+  expect(screen.getByLabelText("Visits, tab, 2 of 4")).toBeVisible();
+  expect(screen.getByLabelText("Orders, tab, 3 of 4")).toBeVisible();
+  expect(screen.getByLabelText("Me, tab, 4 of 4")).toBeVisible();
   expect(screen.queryByLabelText("Open side menu")).not.toBeOnTheScreen();
   expect(fetchMock).toHaveBeenCalledTimes(7);
   expect(

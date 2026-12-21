@@ -95,7 +95,7 @@ export default function VisitHistory() {
           onRefresh={online ? refresh : undefined}
           ListHeaderComponent={
             <View className="gap-3">
-              <HistoryShortcuts {...options} />
+              <HistoryShortcuts {...options} showQueue />
               {showResults && total !== undefined && (
                 <Text
                   role="heading"

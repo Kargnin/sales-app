@@ -1,5 +1,9 @@
 import { View } from "react-native";
-import type { OrderDetail, OrderHistoryEntry } from "@sales-app/shared";
+import type {
+  OrderDetail,
+  OrderHistoryEntry,
+  SalesmanOrderDetail,
+} from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
@@ -41,8 +45,87 @@ function useActorName(order: OrderDetail) {
   };
 }
 
+type FieldEvent = SalesmanOrderDetail["history"][number];
+
+function FieldHistory({ order }: { order: SalesmanOrderDetail }) {
+  const stages: FieldEvent[] = [];
+  const decisions: FieldEvent[] = [];
+  const corrected = new Set<number>();
+  for (const event of order.history) {
+    if (event.supersedesVersion !== null)
+      corrected.add(event.supersedesVersion);
+    if (
+      event.eventType === "submitted" ||
+      event.eventType === "fulfilment_advanced" ||
+      event.eventType === "fulfilment_corrected"
+    ) {
+      stages.push(event);
+      if (event.eventType === "submitted" && event.activeHolds.length)
+        decisions.push(event);
+    } else {
+      decisions.push(event);
+    }
+  }
+  return (
+    <>
+      <Card className="gap-3">
+        <Text variant="heading-sm" color="charcoal" role="heading">
+          Fulfilment history
+        </Text>
+        {stages.map((event) => (
+          <View
+            key={event.version}
+            className="gap-1 border-t border-stone-border pt-3"
+          >
+            <Text variant="label-medium" color="charcoal">
+              {eventLabels[event.eventType]} ·{" "}
+              {stageLabels[event.fulfilmentStage]}
+              {corrected.has(event.version) && " · Corrected later"}
+            </Text>
+            <Text variant="caption">{orderDate(event.createdAt)}</Text>
+          </View>
+        ))}
+      </Card>
+      {decisions.length > 0 && (
+        <Card className="gap-3">
+          <Text variant="heading-sm" color="charcoal" role="heading">
+            Holds and cancellation
+          </Text>
+          {order.cancellationRequest === "superseded" && (
+            <Text>
+              The cancellation request closed when the order was cancelled
+              separately.
+            </Text>
+          )}
+          {decisions.map((event) => (
+            <View
+              key={event.version}
+              className="gap-1 border-t border-stone-border pt-3"
+            >
+              <Text variant="label-medium" color="charcoal">
+                {eventLabels[event.eventType]}
+              </Text>
+              <Text variant="caption">{orderDate(event.createdAt)}</Text>
+              <Text>
+                {event.activeHolds.length > 0
+                  ? "Holds at the time · " +
+                    event.activeHolds.map((hold) => holdLabels[hold]).join(", ")
+                  : "No holds remaining"}
+              </Text>
+            </View>
+          ))}
+        </Card>
+      )}
+    </>
+  );
+}
+
 export function OrderHistory({ order }: { order: OrderDetail }) {
   const actorName = useActorName(order);
+  if (!("allowedActions" in order)) {
+    if (!order.history.length) return null;
+    return <FieldHistory order={order} />;
+  }
   return (
     <Card className="gap-3">
       <Text variant="heading-sm" color="charcoal" role="heading">
@@ -65,15 +148,15 @@ export function OrderHistory({ order }: { order: OrderDetail }) {
           </Text>
           <Text variant="caption">
             {orderDate(event.createdAt)}
-            {"actorUserId" in event && ` · ${actorName(event.actorUserId)}`} · v
-            {event.version}
+            {" · "}
+            {actorName(event.actorUserId)} · v{event.version}
           </Text>
           {event.supersedesVersion !== null && (
             <Text>
               Corrects the stage recorded in v{event.supersedesVersion}
             </Text>
           )}
-          {"reason" in event && event.reason && <Text>{event.reason}</Text>}
+          {event.reason && <Text>{event.reason}</Text>}
           {event.activeHolds.length > 0 && (
             <Text variant="caption">
               Holds ·{" "}

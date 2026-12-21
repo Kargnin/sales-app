@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   fieldVisitSessionsQuerySchema,
+  isTeamRefundFilter,
   notificationQuerySchema,
   orderQuerySchema,
   paginationSchema,
@@ -13,6 +14,21 @@ import {
 const cursor = 'x'.repeat(80);
 
 describe('Bounded list requests', () => {
+  it('limits discovery across Creators to cancelled Orders with effective collections', () => {
+    for (const status of ['due', 'partially_refunded', 'refunded'] as const)
+      expect(isTeamRefundFilter(status)).toBe(true);
+    for (const status of [
+      undefined,
+      'cancelled',
+      'not_required',
+      'paid',
+      'unpaid',
+      'partially_paid',
+      'pending_collection',
+    ] as const)
+      expect(isTeamRefundFilter(status)).toBe(false);
+  });
+
   it.each([
     shopQuerySchema,
     productQuerySchema,

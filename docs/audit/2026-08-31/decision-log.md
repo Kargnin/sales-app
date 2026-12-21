@@ -420,6 +420,8 @@ Payment Correction is Admin-only and reason-required; Salesmen cannot correct Pa
 
 **Clarified 17 December 2026.** Salesmen can search across Creators using the Due, Partially Refunded and Refunded filters. Each selects Cancelled Orders with positive effective collections in the same Tenant. Other filters and unfiltered Salesman history retain Creator scope. Archiving a Shop preserves its Order snapshots and Refund access. Sharing and signing still require the Admin or Creator.
 
+**Clarified 21 December 2026.** On a Cancelled Order created by someone else, a Salesman can see the submitted items, effective collections, amounts already returned and remaining refundable balance. The [history API](../../../server/README.md#salesman-visit-and-order-history) excludes the originating Visit ID, Visit review, active Holds and internal Order timeline from that colleague’s list and detail. Payment Correction records, original mistaken amounts, ledger notes and private reasons remain hidden from Salesmen. An archived Shop retains its historical name without a live Shop link.
+
 **Recorded in:** `CONTEXT.md`, `PRODUCT.md`, `FND-01`, `FND-03`–`FND-04`, `ADM-06`–`ADM-08`, `SAL-01`, `SAL-06`–`SAL-07`, implementation status, route traceability, documentation staleness, and risk `PAY-02`.
 
 ### DEC-029 — Payment Corrections close at the first Refund

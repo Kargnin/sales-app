@@ -37,7 +37,11 @@ type Props = {
   onChange: (next: VisitFilters) => void;
 };
 
-export function HistoryShortcuts({ filters, onChange }: Props) {
+export function HistoryShortcuts({
+  filters,
+  onChange,
+  showQueue,
+}: Props & { showQueue?: boolean }) {
   const { period, salesman, status } = filters;
   const queue = status === "review";
   return (
@@ -66,16 +70,18 @@ export function HistoryShortcuts({ filters, onChange }: Props) {
           {value}
         </Button>
       ))}
-      <Button
-        className="px-3"
-        variant={queue ? "primary" : "secondary"}
-        accessibilityState={{ selected: queue }}
-        onPress={() =>
-          onChange({ ...filters, status: queue ? undefined : "review" })
-        }
-      >
-        Review queue
-      </Button>
+      {showQueue && (
+        <Button
+          className="px-3"
+          variant={queue ? "primary" : "secondary"}
+          accessibilityState={{ selected: queue }}
+          onPress={() =>
+            onChange({ ...filters, status: queue ? undefined : "review" })
+          }
+        >
+          Review queue
+        </Button>
+      )}
       {status && status !== "review" && (
         <Button
           className="px-3"

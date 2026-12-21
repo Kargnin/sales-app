@@ -171,6 +171,7 @@ router.get('/', authorize('visits:read'), async (req, res) => {
       'expiresAt',
       'sessionStatus',
       'reviewStatus',
+      'lateCompletedAt',
       'readyForReview',
     ),
     filters,
@@ -194,6 +195,7 @@ router.get('/', authorize('visits:read'), async (req, res) => {
         ? 'expired'
         : visit.sessionStatus,
       reviewStatus: visit.reviewStatus,
+      lateCompletedAt: visit.lateCompletedAt ?? null,
       salesmanName: names.get(visit.salesmanId),
       canReview: readAll && visit.readyForReview,
     }),

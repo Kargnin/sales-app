@@ -278,14 +278,23 @@ describe('Salesman access across Shop registrations', () => {
         id: order.id,
         refundDue: '15.00',
         createdByUserId: colleague.id,
+        visitId: null,
+        activeHolds: [],
       },
     ]);
     expect(page.orders[0]).not.toHaveProperty('shareUrl');
     const { body: detail } = await read(recorder, path).expect(200);
     expect(detail).toMatchObject({
       shareUrl: null,
+      shopAvailable: true,
+      visitId: null,
+      visit: null,
+      activeHolds: [],
+      history: [],
       payments: [{ effectiveAmount: '15.00' }],
     });
+    expect(JSON.stringify(detail)).not.toContain(visit.id);
+    await read(recorder, 'visits/sessions/' + visit.id).expect(404);
     expect(JSON.stringify(detail)).not.toContain(publicTokenFrom(order));
     expect(JSON.stringify(detail)).not.toMatch(
       /Private ledger note|Duplicate|allowedActions|corrections|canCorrectPayments/,
@@ -328,6 +337,13 @@ describe('Salesman access across Shop registrations', () => {
     expect(remaining.body.orders).toMatchObject([
       { id: order.id, refundDue: '10.00' },
     ]);
+    expect((await read(recorder, path).expect(200)).body).toMatchObject({
+      shopAvailable: false,
+      refundStatus: 'partially_refunded',
+      refundDue: '10.00',
+      refundedAmount: '5.00',
+      refunds: [{ amount: '5.00', recordedByUserId: recorder.id }],
+    });
     await post(recorder, path + '/refunds', {
       ...refund,
       expectedVersion: partial.version,

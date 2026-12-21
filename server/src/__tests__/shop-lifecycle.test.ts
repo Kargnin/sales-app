@@ -411,6 +411,7 @@ describe('Shop lifecycle', () => {
       amountPaid: '5.50',
     });
     const before = await orderDetail(collector, order.id);
+    expect(before).toMatchObject({ shopAvailable: true });
     await act(admin, id, 'archive', command(1)).expect(200);
     await request(app).get(path(id)).set('Cookie', teammate.cookie).expect(404);
     const list = async (actor: Actor, includeArchived = false) =>
@@ -427,7 +428,10 @@ describe('Shop lifecycle', () => {
       { id, approvalStatus: 'approved' },
     ]);
     expect((await visitRef.get()).data()).toEqual(evidence);
-    expect(await orderDetail(collector, order.id)).toEqual(before);
+    expect(await orderDetail(collector, order.id)).toEqual({
+      ...before,
+      shopAvailable: false,
+    });
     await recordPayment(collector, order.id, {
       submissionId: randomUUID(),
       paymentMethod: 'upi',
@@ -437,6 +441,7 @@ describe('Shop lifecycle', () => {
     await act(admin, id, 'restore', restore).expect(200, body);
     expect(await list(teammate)).toEqual([body]);
     expect(await orderDetail(collector, order.id)).toMatchObject({
+      shopAvailable: true,
       paymentStatus: 'paid',
       cancelledAt: null,
       items: before.items,

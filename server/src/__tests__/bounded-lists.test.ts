@@ -335,16 +335,19 @@ describe('Scoped list boundaries', () => {
     ).toEqual([]);
 
     const actor = session(admin, 'admin');
-    const byStatus = async (status: string) =>
+    const byStatus = async (status: string, actor = admin) =>
       ids(
-        (await read(admin, 'orders', { status, shopId: shop.id }).expect(200))
+        (await read(actor, 'orders', { status, shopId: shop.id }).expect(200))
           .body.orders,
       );
+    expect(await byStatus('unpaid', salesman)).toEqual([order.id]);
     const payment = await recordPayment(actor, order.id, {
       submissionId: randomUUID(),
       paymentMethod: 'cash',
     });
     expect(await byStatus('paid')).toEqual([order.id]);
+    expect(await byStatus('paid', salesman)).toEqual([order.id]);
+    expect(await byStatus('pending_collection', salesman)).toEqual([]);
     expect(await byStatus('pending_collection')).toEqual([second.id]);
     await correctPayment(actor, order.id, payment.payment.id, {
       expectedVersion: payment.version,
@@ -353,6 +356,8 @@ describe('Scoped list boundaries', () => {
       effectiveAmount: '10.00',
     });
     expect(await byStatus('partially_paid')).toEqual([order.id]);
+    expect(await byStatus('partially_paid', salesman)).toEqual([order.id]);
+    expect(await byStatus('pending_collection', salesman)).toEqual([order.id]);
     expect(await byStatus('paid')).toEqual([]);
     expect(await byStatus('pending_collection')).toEqual([second.id, order.id]);
     const cancellation = {
@@ -367,6 +372,7 @@ describe('Scoped list boundaries', () => {
     expect(await byStatus('partially_paid')).toEqual([order.id]);
     const field = await read(salesman, 'orders', filters).expect(200);
     expect(field.body.pagination.totalCount).toBe(0);
+    expect(await byStatus('partially_paid', salesman)).toEqual([order.id]);
     expect(await byStatus('due')).toEqual([order.id]);
     await recordRefund(actor, order.id, {
       expectedVersion: 4,

@@ -4,6 +4,7 @@ import type {
   AdminOrderDetail,
   OrderDetail,
   OrderTransitionAction,
+  SalesmanOrderDetail,
   User,
 } from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
@@ -18,6 +19,7 @@ import {
   orderDate,
   orderReference,
   refundLabels,
+  rejectedVisitOrderOutcome,
   stageLabels,
 } from "./order-labels";
 import { evidenceLabels, reviewLabels } from "../visits/visit-labels";
@@ -132,6 +134,43 @@ function VisitDetails({ order }: { order: AdminOrderDetail }) {
   );
 }
 
+function FieldVisitDetails({ order }: { order: SalesmanOrderDetail }) {
+  const { visit, visitId } = order;
+  if (!visit || !visitId) return null;
+  return (
+    <View className="border-t border-stone-border pt-3 gap-2">
+      <Text role="heading" variant="heading-sm" color="charcoal">
+        Visit verification
+      </Text>
+      <Text>
+        Linked visit {orderReference(visitId)} · Started{" "}
+        {orderDate(visit.startedAt)}
+      </Text>
+      {visit.lateCompletedAt && (
+        <Text>Late completion received {orderDate(visit.lateCompletedAt)}</Text>
+      )}
+      <Text variant="label-medium" color="midnight">
+        {reviewLabels[visit.reviewStatus]}
+        {visit.resolvedAt && " · " + orderDate(visit.resolvedAt)}
+      </Text>
+      {visit.reviewStatus === "admin_rejected" && (
+        <Text>{rejectedVisitOrderOutcome(order)}</Text>
+      )}
+      <Button
+        variant="secondary"
+        onPress={() =>
+          router.push({
+            pathname: "/field/visits/[visitId]",
+            params: { visitId },
+          })
+        }
+      >
+        View visit
+      </Button>
+    </View>
+  );
+}
+
 export function OrderFulfilment({
   order,
   user,
@@ -195,12 +234,25 @@ export function OrderFulfilment({
                 ? `Created by you · ${user.username}`
                 : `Created by member ${orderReference(order.createdByUserId)}`}
             </Text>
-            {creator && order.visitId && (
-              <Text>Linked visit {orderReference(order.visitId)}</Text>
-            )}
             <Text variant="heading-sm" color="midnight" selectable>
               Order total · {formatCurrency(order.totalAmount)}
             </Text>
+            {"shopAvailable" in order &&
+              (order.shopAvailable ? (
+                <Button
+                  variant="secondary"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/field/shops/[shopId]",
+                      params: { shopId: order.shopId },
+                    })
+                  }
+                >
+                  View shop
+                </Button>
+              ) : (
+                <Text>This shop is no longer available.</Text>
+              ))}
           </>
         )}
       </View>
@@ -219,53 +271,73 @@ export function OrderFulfilment({
         </View>
       )}
       {admin && <VisitDetails order={admin} />}
+      {creator && "shopAvailable" in order && (
+        <FieldVisitDetails order={order} />
+      )}
       <View className="border-t border-stone-border pt-3 gap-3">
         <Text role="heading" variant="heading-sm" color="charcoal">
           Fulfilment
         </Text>
         <Progress order={order} />
-        <Text variant="caption">
-          Dispatch means physical departure from the warehouse or pickup. Orders
-          can’t be cancelled after dispatch.
-        </Text>
-      </View>
-      {activeHolds.map((hold) => (
-        <View key={hold} className="border-l-2 border-ember-orange pl-3 gap-2">
-          <Text variant="label-medium" color="midnight">
-            {holdLabels[hold]} hold
+        {creator &&
+          !admin &&
+          order.history.some(
+            (event) => event.eventType === "fulfilment_corrected",
+          ) && (
+            <Text>
+              An Admin corrected an earlier stage. See fulfilment history below.
+            </Text>
+          )}
+        {admin && (
+          <Text variant="caption">
+            Dispatch means physical departure from the warehouse or pickup.
+            Orders can’t be cancelled after dispatch.
           </Text>
-          {hold === "visit_review" && (
-            <Text>An Admin must review the linked visit separately.</Text>
-          )}
-          {hold === "order_review" && (
-            <>
-              <Text>
-                {admin
-                  ? "The linked visit was rejected. Decide whether this order should still go ahead."
-                  : "The linked visit was rejected. An Admin must decide whether this order should go ahead."}
-              </Text>
-              {button("release-for-fulfilment", true)}
-            </>
-          )}
-          {hold === "cancellation" && (
-            <>
-              {request && (
-                <Text>
-                  Retailer requested cancellation {orderDate(request.createdAt)}{" "}
-                  while the order was at “{stageLabels[request.fulfilmentStage]}
-                  ”.
-                </Text>
-              )}
-              {admin && (
-                <View className={actionsLayout}>
-                  {button("approve-cancellation", true)}
-                  {button("reject-cancellation")}
-                </View>
-              )}
-            </>
-          )}
-        </View>
-      ))}
+        )}
+      </View>
+      {(admin || (creator && !order.cancelledAt)) &&
+        activeHolds.map((hold) => (
+          <View
+            key={hold}
+            className="border-l-2 border-ember-orange pl-3 gap-2"
+          >
+            <Text variant="label-medium" color="midnight">
+              {holdLabels[hold]} hold
+            </Text>
+            {hold === "visit_review" && (
+              <Text>An Admin must review the linked visit separately.</Text>
+            )}
+            {hold === "order_review" && (
+              <>
+                {admin && (
+                  <Text>
+                    The linked visit was rejected. Decide whether this order
+                    should still go ahead.
+                  </Text>
+                )}
+                {button("release-for-fulfilment", true)}
+              </>
+            )}
+            {hold === "cancellation" && (
+              <>
+                {request && (
+                  <Text>
+                    Retailer requested cancellation{" "}
+                    {orderDate(request.createdAt)} while the order was at “
+                    {stageLabels[request.fulfilmentStage]}
+                    ”.
+                  </Text>
+                )}
+                {admin && (
+                  <View className={actionsLayout}>
+                    {button("approve-cancellation", true)}
+                    {button("reject-cancellation")}
+                  </View>
+                )}
+              </>
+            )}
+          </View>
+        ))}
       {admin && admin.allowedActions.length > 0 && (
         <View className={actionsLayout}>
           {next && button(next, true)}

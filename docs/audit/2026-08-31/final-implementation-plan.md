@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 21 December 2026. [SAL-05](./implementation-status.md#sal-05--salesman-visit-sessions) passed [CI at `5ca31c5`](https://github.com/Kargnin/sales-app/actions/runs/50785372886). [SAL-06](./implementation-status.md#sal-06--salesman-orders-and-receipts) passed independent local checks and awaits CI. [SAL-07](./admin-first-backlog.md#sal-07--build-salesman-visit-and-order-history) adds Salesman Visit and Order history after SAL-06 acceptance.
+Updated 21 December 2026. [SAL-06](./implementation-status.md#sal-06--salesman-orders-and-receipts) passed [CI at `8ed2e88`](https://github.com/Kargnin/sales-app/actions/runs/50851499912). [SAL-07](./implementation-status.md#sal-07--salesman-visit-and-order-history) passed independent local checks and awaits CI. [SAL-08](./admin-first-backlog.md#sal-08--complete-notifications-dashboard-profile-and-settings) follows SAL-07 acceptance.
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 
