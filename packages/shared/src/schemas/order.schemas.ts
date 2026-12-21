@@ -281,6 +281,7 @@ export const salesmanOrderDetailSchema = detail.extend({
   history: z.array(fieldHistoryEntry),
   payments: z.array(fieldPaymentSchema),
 });
+export type SalesmanOrderDetail = z.infer<typeof salesmanOrderDetailSchema>;
 export const orderDetailSchema = z.union([
   adminOrderDetailSchema,
   salesmanOrderDetailSchema,

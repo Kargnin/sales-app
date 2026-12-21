@@ -2,7 +2,9 @@ import { View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import type {
   AdminOrderDetail,
+  OrderDetail,
   OrderTransitionAction,
+  User,
 } from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
@@ -20,7 +22,7 @@ import {
 } from "./order-labels";
 import { evidenceLabels, reviewLabels } from "../visits/visit-labels";
 
-function Progress({ order }: { order: AdminOrderDetail }) {
+function Progress({ order }: { order: OrderDetail }) {
   const { width, fontScale } = useWindowDimensions();
   const horizontal = width >= 640 && fontScale <= 1.3;
   const current = stages.indexOf(order.fulfilmentStage);
@@ -132,21 +134,25 @@ function VisitDetails({ order }: { order: AdminOrderDetail }) {
 
 export function OrderFulfilment({
   order,
+  user,
   disabled,
   onChoose,
 }: {
-  order: AdminOrderDetail;
+  order: OrderDetail;
+  user: User;
   disabled: boolean;
   onChoose: (action: OrderTransitionAction) => void;
 }) {
-  const { allowedActions, activeHolds } = order;
+  const { activeHolds } = order;
+  const admin = "allowedActions" in order ? order : null;
+  const creator = order.createdByUserId === user.id;
   const { width, fontScale } = useWindowDimensions();
   const actionsLayout =
     width >= 640 && fontScale <= 1.3 ? "flex-row flex-wrap gap-2" : "gap-2";
   const request = order.history.find(
     (event) => event.eventType === "cancellation_requested",
   );
-  const next = allowedActions.find((action) =>
+  const next = admin?.allowedActions.find((action) =>
     ["start-preparing", "ready-for-dispatch", "dispatch", "deliver"].includes(
       action,
     ),
@@ -154,7 +160,7 @@ export function OrderFulfilment({
 
   function button(action: OrderTransitionAction, primary = false) {
     return (
-      allowedActions.includes(action) && (
+      admin?.allowedActions.includes(action) && (
         <Button
           variant={primary ? "primary" : "secondary"}
           className="px-4"
@@ -177,10 +183,26 @@ export function OrderFulfilment({
           Submitted {orderDate(order.createdAt)} ·{" "}
           {intakeLabels[order.intakeMethod]}
         </Text>
-        <Text variant="label-medium">
-          Created by {order.creatorName} (
-          {order.creatorRole === "admin" ? "Admin" : "Salesman"})
-        </Text>
+        {admin ? (
+          <Text variant="label-medium">
+            Created by {admin.creatorName} (
+            {admin.creatorRole === "admin" ? "Admin" : "Salesman"})
+          </Text>
+        ) : (
+          <>
+            <Text variant="label-medium">
+              {creator
+                ? `Created by you · ${user.username}`
+                : `Created by member ${orderReference(order.createdByUserId)}`}
+            </Text>
+            {creator && order.visitId && (
+              <Text>Linked visit {orderReference(order.visitId)}</Text>
+            )}
+            <Text variant="heading-sm" color="midnight" selectable>
+              Order total · {formatCurrency(order.totalAmount)}
+            </Text>
+          </>
+        )}
       </View>
       {order.cancelledAt && (
         <View className="rounded-10 bg-mascot-peach gap-1 p-3">
@@ -196,7 +218,7 @@ export function OrderFulfilment({
           )}
         </View>
       )}
-      <VisitDetails order={order} />
+      {admin && <VisitDetails order={admin} />}
       <View className="border-t border-stone-border pt-3 gap-3">
         <Text role="heading" variant="heading-sm" color="charcoal">
           Fulfilment
@@ -218,8 +240,9 @@ export function OrderFulfilment({
           {hold === "order_review" && (
             <>
               <Text>
-                The linked visit was rejected. Decide whether this order should
-                still go ahead.
+                {admin
+                  ? "The linked visit was rejected. Decide whether this order should still go ahead."
+                  : "The linked visit was rejected. An Admin must decide whether this order should go ahead."}
               </Text>
               {button("release-for-fulfilment", true)}
             </>
@@ -233,15 +256,17 @@ export function OrderFulfilment({
                   ”.
                 </Text>
               )}
-              <View className={actionsLayout}>
-                {button("approve-cancellation", true)}
-                {button("reject-cancellation")}
-              </View>
+              {admin && (
+                <View className={actionsLayout}>
+                  {button("approve-cancellation", true)}
+                  {button("reject-cancellation")}
+                </View>
+              )}
             </>
           )}
         </View>
       ))}
-      {order.allowedActions.length > 0 && (
+      {admin && admin.allowedActions.length > 0 && (
         <View className={actionsLayout}>
           {next && button(next, true)}
           {button("correct-fulfilment")}

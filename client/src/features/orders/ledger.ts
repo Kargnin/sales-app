@@ -1,6 +1,7 @@
 import {
   createPaymentBodySchema,
   type AdminOrderDetail,
+  type OrderDetail,
   type PaymentMethod,
 } from "@sales-app/shared";
 
@@ -17,7 +18,7 @@ export const methodLabels = {
 
 const paise = (amount: string) => BigInt(amount.replace(".", ""));
 
-export function ledgerLimit(order: AdminOrderDetail, choice: LedgerChoice) {
+export function ledgerLimit(order: OrderDetail, choice: LedgerChoice) {
   if (choice.action === "payment") return order.outstandingAmount;
   if (choice.action === "refund") return order.refundDue;
   // A cancelled order has zero collectible balance. Corrections still use

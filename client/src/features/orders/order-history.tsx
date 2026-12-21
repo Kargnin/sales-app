@@ -1,5 +1,5 @@
 import { View } from "react-native";
-import type { AdminOrderDetail, OrderHistoryEntry } from "@sales-app/shared";
+import type { OrderDetail, OrderHistoryEntry } from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
@@ -30,17 +30,18 @@ const eventLabels = {
   order_released: "Order released for fulfilment",
 } satisfies Record<OrderHistoryEntry["eventType"], string>;
 
-function useActorName(order: AdminOrderDetail) {
-  const admin = useAuthStore((state) => state.user);
+function useActorName(order: OrderDetail) {
+  const user = useAuthStore((state) => state.user);
   return (id: string | null) => {
     if (id === null) return "Retailer";
-    if (id === order.createdByUserId) return order.creatorName;
-    if (admin?.id === id) return admin.username;
+    if ("creatorName" in order && id === order.createdByUserId)
+      return order.creatorName;
+    if (user?.id === id) return user.username;
     return "Member " + orderReference(id);
   };
 }
 
-export function OrderHistory({ order }: { order: AdminOrderDetail }) {
+export function OrderHistory({ order }: { order: OrderDetail }) {
   const actorName = useActorName(order);
   return (
     <Card className="gap-3">
@@ -63,7 +64,8 @@ export function OrderHistory({ order }: { order: AdminOrderDetail }) {
             {stageLabels[event.fulfilmentStage]}
           </Text>
           <Text variant="caption">
-            {orderDate(event.createdAt)} · {actorName(event.actorUserId)} · v
+            {orderDate(event.createdAt)}
+            {"actorUserId" in event && ` · ${actorName(event.actorUserId)}`} · v
             {event.version}
           </Text>
           {event.supersedesVersion !== null && (
@@ -71,7 +73,7 @@ export function OrderHistory({ order }: { order: AdminOrderDetail }) {
               Corrects the stage recorded in v{event.supersedesVersion}
             </Text>
           )}
-          {event.reason && <Text>{event.reason}</Text>}
+          {"reason" in event && event.reason && <Text>{event.reason}</Text>}
           {event.activeHolds.length > 0 && (
             <Text variant="caption">
               Holds ·{" "}
@@ -88,7 +90,7 @@ export function OrderItems({
   order,
   onNew,
 }: {
-  order: AdminOrderDetail;
+  order: OrderDetail;
   onNew: () => void;
 }) {
   return (
@@ -118,7 +120,12 @@ export function OrderItems({
           {formatCurrency(order.totalAmount)}
         </Text>
       </View>
-      {order.cancelledAt ? (
+      {!("allowedActions" in order) ? (
+        <Text variant="caption">
+          Submitted items can’t be edited. Contact your Admin about any
+          mistakes.
+        </Text>
+      ) : order.cancelledAt ? (
         <>
           <Text>
             For a replacement, review current products and prices in a separate
@@ -143,11 +150,28 @@ export function OrderLedger({
   disabled,
   onChoose,
 }: {
-  order: AdminOrderDetail;
+  order: OrderDetail;
   disabled: boolean;
   onChoose: (choice: LedgerChoice) => void;
 }) {
   const actorName = useActorName(order);
+  const admin = "corrections" in order ? order : null;
+
+  function recorder(entry: OrderDetail["payments" | "refunds"][number]) {
+    const date = "paymentDate" in entry ? entry.paymentDate : entry.createdAt;
+    const receipt = "recordedByName" in entry ? entry : null;
+    return (
+      <>
+        <Text variant="caption">
+          {orderDate(date)} ·{" "}
+          {receipt ? receipt.recordedByName : actorName(entry.recordedByUserId)}
+        </Text>
+        {receipt?.reference && <Text>Ref. {receipt.reference}</Text>}
+        {receipt?.notes && <Text>{receipt.notes}</Text>}
+      </>
+    );
+  }
+
   return (
     <>
       <Card className="gap-3">
@@ -181,20 +205,21 @@ export function OrderLedger({
             className="border-t border-stone-border pt-3 gap-1"
           >
             <Text variant="label-medium">
-              {formatCurrency(payment.amountPaid)} ·{" "}
-              {methodLabels[payment.paymentMethod]}
+              {formatCurrency(
+                "amountPaid" in payment
+                  ? payment.amountPaid
+                  : payment.effectiveAmount,
+              )}{" "}
+              · {methodLabels[payment.paymentMethod]}
             </Text>
-            {payment.effectiveAmount !== payment.amountPaid && (
-              <Text variant="label-medium" color="midnight">
-                Effective · {formatCurrency(payment.effectiveAmount)}
-              </Text>
-            )}
-            <Text variant="caption">
-              {orderDate(payment.paymentDate)} · {payment.recordedByName}
-            </Text>
-            {payment.reference && <Text>Ref. {payment.reference}</Text>}
-            {payment.notes && <Text>{payment.notes}</Text>}
-            {order.corrections
+            {"amountPaid" in payment &&
+              payment.effectiveAmount !== payment.amountPaid && (
+                <Text variant="label-medium" color="midnight">
+                  Effective · {formatCurrency(payment.effectiveAmount)}
+                </Text>
+              )}
+            {recorder(payment)}
+            {admin?.corrections
               .filter((entry) => entry.paymentId === payment.id)
               .map((entry) => (
                 <View
@@ -211,7 +236,7 @@ export function OrderLedger({
                   <Text>{entry.reason}</Text>
                 </View>
               ))}
-            {order.canCorrectPayments && (
+            {admin?.canCorrectPayments && "amountPaid" in payment && (
               <Button
                 className="mt-1 px-3"
                 variant="secondary"
@@ -254,11 +279,7 @@ export function OrderLedger({
                 {formatCurrency(entry.amount)} ·{" "}
                 {methodLabels[entry.refundMethod]}
               </Text>
-              <Text variant="caption">
-                {orderDate(entry.createdAt)} · {entry.recordedByName}
-              </Text>
-              {entry.reference && <Text>Ref. {entry.reference}</Text>}
-              {entry.notes && <Text>{entry.notes}</Text>}
+              {recorder(entry)}
             </View>
           ))}
         </Card>

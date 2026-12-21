@@ -14,6 +14,7 @@ import { PageControls } from "../../../src/components/shared/PageControls";
 import { Button } from "../../../src/components/ui/button";
 import { Text } from "../../../src/components/ui/text";
 import { InboxBell } from "../../../src/features/notifications/notification-bell";
+import { FieldDraftButton } from "../../../src/features/orders/field-draft-button";
 import { FieldShopRow } from "../../../src/features/shops/field-shop-row";
 import {
   approvalFilters,
@@ -190,6 +191,7 @@ export default function FieldShops() {
             {mapsError}
           </Text>
         )}
+        {hasPermission(user.role, "orders:submit") && <FieldDraftButton />}
         <View className="flex-row items-center gap-2 px-4 pb-2">
           <View className="flex-1">
             {showResults && (

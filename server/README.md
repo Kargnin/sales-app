@@ -295,6 +295,16 @@ Use an authenticated Admin in the local emulators with an approved Shop and an a
 2. For `POST /api/orders`, use a fresh `submissionId` and send only the selected Shop, intake method and each reviewed `productId`, `quantity` and `expectedProductVersion`. To test a conflict, change the Product price before submitting. Expect HTTP 409 and repeat the preview before deciding whether to submit at the new price. An unavailable Product returns HTTP 400 with the requested `current.productId` so the User can remove the line.
 3. Simulate losing a successful response. Read `GET /api/orders/submissions/{submissionId}` in the same account. The response contains only `submissionId` and `orderId`. Open that Order if present. An unknown ID, another actor’s receipt or a different command returns `orderId: null`. A prior request could still be in flight. Reuse the submission ID on explicit retry and never replay on reconnect.
 
+### Salesman Order recovery
+
+Run `npm run test:emulator --workspace=server` for the [connected field Orders](src/__tests__/field-orders.test.ts). Use a synthetic Admin and two Salesmen in one Tenant.
+
+1. As the first Salesman, search `GET /api/products?search=mint` and [review a phone Order](#review-and-recover-an-order) for two packs at ₹25.50 each. Confirm ₹51.00 and submit once. The server records the signed-in Creator. No stock field, Visit or approval is required.
+2. Record ₹18.25 by UPI and use `mark-paid` for the remaining ₹32.75. As Admin, cancel the Order. As the second Salesman, [find the Refund](#salesman-access-demo) and record the ₹51.00 actually returned. That Salesman can read the balance but cannot open the summary or request a signing link.
+3. Start a [Visit](#salesman-visit-recovery) as the first Salesman. Preview two packs with `intakeMethod: "in_person"`. Keep the Visit ID out of the price preview. Include it as `visitId` on the final submission. Have Admin change the price before submission. HTTP 409 leaves the Session open and creates no Order. Review the new price and submit explicitly.
+4. To test a late finish, have Admin force-close the Session between that second review and submission. The Order and Visit completion commit together. The Session stays closed. The Order has a Visit Review Hold and its 24-hour cancellation window starts immediately. Have Admin accept the Visit and start preparation.
+5. To recover a lost response, look up the submission ID and read `GET /api/orders/{id}` for current [Salesman detail](../packages/shared/src/schemas/order.schemas.ts). An identical retry returns the original acknowledgement. Only the fresh detail reflects later collections, Refunds, Hold changes and fulfilment. The Creator can share a valid status link and use the separate [optional signing action](#optional-order-signing).
+
 ### Order submission and ledger
 
 Run the [API examples](src/__tests__/orders-payments.test.ts) and [concurrency checks](src/__tests__/order-concurrency.test.ts) on the local emulators. Use a new UUID `submissionId` for each command, keeping it unchanged only when retrying the same operation.

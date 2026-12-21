@@ -69,7 +69,18 @@ Use [local test accounts and storage](../server/README.md#salesman-visit-recover
 3. Return through **Visits** and choose **Finish without Order**. Check the receipt. For a Visit awaiting review, record a decision as Admin, then open **View visit** in the Salesman inbox. An Admin decision and automatic verification have distinct labels.
 4. On a separate test run, interrupt an acknowledgement. Choose **Check and retry start** or **Check and retry finish**. Each checks the server before resending an unchanged command. After leaving the form, check **Visits** for unfinished work.
 
-Run `npm test -- --runInBand FieldVisits VisitCapture visitPhoto` from `client` for the route, permission and retry tests. SAL-06 adds Salesman Order entry during a Visit.
+Run `npm test -- --runInBand FieldVisits VisitCapture visitPhoto` from `client` for the route, permission and retry tests.
+
+## Salesman Order entry
+
+Use the [local Order checks](../server/README.md#salesman-order-recovery) with an available Shop and active Products.
+
+1. Open **Shops** → **Available Shops**, select a Shop and choose **Phone order**. Search by Product name and enter quantities. Choose **Review order**, edit a quantity and **Recheck total**. Change a price as Admin before placing the Order. Verify the revised server total and choose **Confirm updated order**. Check the receipt and return to the Shop.
+2. Check in and choose **Finish with Order**. The Visit fixes the Shop and records in-person intake. Choose **Place order and finish visit**. Use **Back** to check the Visit receipt, then **View order** to reopen the Order. Repeat with missing evidence or an expired session and check the Visit Review Hold separately from fulfilment.
+3. Leave an unsent draft and restart the mobile app. On **Shops**, choose **Resume order draft**. Reselect the Visit or phone Shop and confirm where to use the saved quantities. Only Product IDs and quantities belong to the draft. The app keeps a separate submission ID for uncertain outcomes.
+4. Interrupt a submission response. Reconnect and verify no automatic submission. Choose **Check submission** to recover the receipt. If the server has no receipt, review again and retry explicitly with the same submission ID.
+
+Run `npm test -- --runInBand OrderEntry FieldVisits` from `client` for the guarded routes, revalidation, interrupted submissions and return navigation.
 
 ## Salesman Shop checks
 

@@ -167,6 +167,21 @@ function Details({
                       Start visit
                     </Button>
                   )}
+                {current &&
+                  isAvailableShop(shop) &&
+                  hasPermission(user.role, "orders:submit") && (
+                    <Button
+                      variant="secondary"
+                      onPress={() =>
+                        router.push({
+                          pathname: "/field/orders/new",
+                          params: { shopId: shop.id },
+                        })
+                      }
+                    >
+                      Phone order
+                    </Button>
+                  )}
                 {shop.approvalStatus === "pending_approval" && (
                   <Text>
                     Waiting for approval before this shop can receive visits or

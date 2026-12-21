@@ -4,7 +4,7 @@ import {
   correctPaymentBodySchema,
   createPaymentBodySchema,
   PaymentMethod,
-  type AdminOrderDetail,
+  type OrderDetail,
 } from "@sales-app/shared";
 import { FormInput } from "../../components/shared/FormInput";
 import { Button } from "../../components/ui/button";
@@ -40,7 +40,7 @@ export function LedgerForm({
   onClose,
   onSubmit,
 }: {
-  order: AdminOrderDetail;
+  order: OrderDetail;
   choice: LedgerChoice;
   pending: boolean;
   disabled: boolean;

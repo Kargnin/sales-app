@@ -17,6 +17,10 @@ import {
   type User,
 } from "@sales-app/shared";
 import { ApiError, apiClient } from "../../lib/apiClient";
+import {
+  finished,
+  type useFieldVisitDetail,
+} from "../../hooks/queries/useFieldVisits";
 import { trackOutcome } from "../../lib/telemetry";
 import { useAuthStore } from "../../stores/authStore";
 import {
@@ -32,7 +36,11 @@ type Quote = {
 };
 type Failure = { message: string; unavailable?: string };
 
-export function useOrderEntry(user: User, onAccepted: (id: string) => void) {
+export function useOrderEntry(
+  user: User,
+  onAccepted: (id: string) => void,
+  session?: ReturnType<typeof useFieldVisitDetail>,
+) {
   const items = useOrderDraft((s) => s.items);
   const submissionId = useOrderDraft((s) => s.submissionId);
   const [checked, setChecked] = useState<string | null>(null);
@@ -124,7 +132,21 @@ export function useOrderEntry(user: User, onAccepted: (id: string) => void) {
     if (!ownsSubmission(expectedSubmission)) return;
     clearOrderDraft(user);
     setQuote(undefined);
-    for (const resource of ["orders", "dashboard", "notifications"]) {
+    // Detail refresh can fail after a confirmed write. Keep only the
+    // acknowledgement in the private read cache, never the receipt's URL.
+    if (user.role === "salesman")
+      client.setQueryData(
+        [user.tenantId, user.id, "order-acknowledgement", id],
+        true,
+      );
+    // A recovered submission may have completed a Visit even when the
+    // original screen and its Visit ID are gone.
+    for (const resource of [
+      "orders",
+      "dashboard",
+      "notifications",
+      "field-visits",
+    ]) {
       void client.invalidateQueries({
         queryKey: [user.tenantId, user.id, resource],
       });
@@ -152,6 +174,13 @@ export function useOrderEntry(user: User, onAccepted: (id: string) => void) {
   }
 
   async function price(draft: OrderDraft) {
+    if (session) {
+      const { data } = await session.detail.refetch({ throwOnError: true });
+      if (!data || finished(data.visit) || data.visit.shopId !== draft.shopId)
+        throw new Error("This visit is no longer available for orders.");
+      if (useAuthStore.getState().user !== user || !onlineManager.isOnline())
+        return;
+    }
     const order = await apiClient(
       "/api/orders/preview",
       orderPreviewSchema.refine(
@@ -186,11 +215,21 @@ export function useOrderEntry(user: User, onAccepted: (id: string) => void) {
       return;
     return run(async () => {
       const { shopId, intakeMethod } = quote.order;
+      const visit = session?.detail.data?.visit;
+      if (
+        session &&
+        (!visit ||
+          finished(visit) ||
+          visit.shopId !== shopId ||
+          session.detail.error)
+      )
+        throw new Error("Check this visit before placing an order.");
       const id = submissionId ?? randomUUID();
       const body = createOrderSchema.parse({
         submissionId: id,
         shopId,
         intakeMethod,
+        ...(visit && { visitId: visit.id }),
         items: quote.order.items.map(
           ({ productId, quantity, expectedProductVersion }) => ({
             productId,
@@ -210,7 +249,9 @@ export function useOrderEntry(user: User, onAccepted: (id: string) => void) {
             (result) =>
               result.submissionId === id &&
               result.createdByUserId === user.id &&
-              result.shopId === shopId,
+              result.shopId === shopId &&
+              result.intakeMethod === intakeMethod &&
+              result.visitId === (visit?.id ?? null),
           ),
           { method: "POST", body },
         );
@@ -235,6 +276,8 @@ export function useOrderEntry(user: User, onAccepted: (id: string) => void) {
           await price({ shopId, intakeMethod, items });
           return;
         }
+        if (session && [403, 404, 409].includes(e.status))
+          void session.detail.refetch();
         throw e;
       }
     });

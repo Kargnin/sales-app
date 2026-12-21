@@ -171,15 +171,15 @@ export function useStartVisit(user: User, shopId: string) {
   };
 }
 
-export function useFieldVisit(user: User, id: string) {
+export function useFieldVisitDetail(
+  user: User,
+  id: string,
+  request?: ReturnType<typeof useVisitRequest>,
+) {
   const key = usePrivateKey(resource);
   const detailKey = [...key, id];
-  const client = useQueryClient();
-  const submit = useCommand(key);
-  const request = useVisitRequest(user);
   const online = useOnline();
   const focused = useIsFocused();
-  const [uncertain, setUncertain] = useState(false);
   const detail = useQuery<z.output<typeof fieldVisitSessionSchema>>({
     queryKey: detailKey,
     enabled: focused && online,
@@ -188,7 +188,7 @@ export function useFieldVisit(user: User, id: string) {
     // Wake up at the server's deadline or check for an earlier Admin close.
     // Only a fresh server read can change the status.
     refetchInterval: ({ state: { data, error } }) =>
-      !request.busy && !error && data?.visit.sessionStatus === "active"
+      !request?.busy && !error && data?.visit.sessionStatus === "active"
         ? Math.max(
             1000,
             Math.min(
@@ -206,8 +206,24 @@ export function useFieldVisit(user: User, id: string) {
         { signal },
       ),
   });
-  const unavailable = denied(detail.error) || denied(request.error);
+  const unavailable = denied(detail.error) || denied(request?.error);
   useDiscardDeniedData(resource, unavailable);
+  return { key, detail, detailKey, online, focused, denied: unavailable };
+}
+
+export function useFieldVisit(user: User, id: string) {
+  const client = useQueryClient();
+  const request = useVisitRequest(user);
+  const [uncertain, setUncertain] = useState(false);
+  const {
+    key,
+    detail,
+    detailKey,
+    online,
+    focused,
+    denied: unavailable,
+  } = useFieldVisitDetail(user, id, request);
+  const submit = useCommand(key);
 
   function finish() {
     return request.run(async () => {

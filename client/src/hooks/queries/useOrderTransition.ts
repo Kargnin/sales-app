@@ -36,7 +36,7 @@ export type LedgerDecision =
 
 export function useOrderTransition(id: string, version: number | undefined) {
   // Equal instalments can be separate payments. Reuse a lost request only
-  // while the Admin is reviewing the same version of this order.
+  // while reviewing the same version of this order.
   const key = usePrivateKey(`orders/${id}/${version}`);
   const client = useQueryClient();
   const submit = useCommand(key);

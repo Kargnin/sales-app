@@ -1,7 +1,12 @@
 import { ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { entityIdSchema, type FieldVisit, type User } from "@sales-app/shared";
+import {
+  entityIdSchema,
+  hasPermission,
+  type FieldVisit,
+  type User,
+} from "@sales-app/shared";
 import { PageHeader } from "../../../src/components/layout/page-header";
 import { RouteGuard } from "../../../src/components/layout/route-guard";
 import { LoadError } from "../../../src/components/shared/LoadError";
@@ -107,7 +112,22 @@ function Session({ user, id }: { user: User; id: string }) {
               </Text>
               <Summary visit={visit} />
               {done ? (
-                <Button onPress={close}>Done</Button>
+                <>
+                  {visit.orderId && hasPermission(user.role, "orders:read") && (
+                    <Button
+                      disabled={!current}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/field/orders/[id]",
+                          params: { id: visit.orderId! },
+                        })
+                      }
+                    >
+                      View order
+                    </Button>
+                  )}
+                  <Button onPress={close}>Done</Button>
+                </>
               ) : (
                 <>
                   {!busy && uncertain ? (
@@ -118,7 +138,25 @@ function Session({ user, id }: { user: User; id: string }) {
                   ) : error instanceof Error ? (
                     <Text role="alert">{error.message}</Text>
                   ) : null}
-                  <Button loading={busy} disabled={!current} onPress={finish}>
+                  {hasPermission(user.role, "orders:submit") && !uncertain && (
+                    <Button
+                      disabled={!current || busy}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/field/orders/new",
+                          params: { visitId: visit.id },
+                        })
+                      }
+                    >
+                      Finish with Order
+                    </Button>
+                  )}
+                  <Button
+                    variant="secondary"
+                    loading={busy}
+                    disabled={!current}
+                    onPress={finish}
+                  >
                     {uncertain && !busy
                       ? "Check and retry finish"
                       : "Finish without Order"}

@@ -2,7 +2,7 @@
 
 Updated 21 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-14 passed CI. The [Admin gate](./admin-acceptance.md) cleared the way for the Salesman milestone. SAL-01 through SAL-04 and the [loading and error checks](./loading-and-error-states.md) passed CI. Checked items describe evidence for that task only.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-14 passed CI. The [Admin gate](./admin-acceptance.md) cleared the way for the Salesman milestone. SAL-01 through SAL-05 and the [loading and error checks](./loading-and-error-states.md) passed CI. Checked items describe evidence for that task only.
 
 ## Working rules
 
@@ -706,7 +706,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `FND-06`, `FND-07`, `ADM-06`, `ADM-10`, `SAL-01`–`SAL-04`; Visit policy from `FND-01`
 
-**Status.** Independent review, 960 tests across 88 suites and the Android emulator walkthrough passed. CI is pending. The native app supports check-in and finishing without an Order. SAL-06 adds the linked Order form.
+**Status.** Independent review, 960 tests across 88 suites and the Android emulator walkthrough passed. Client, Server and Shared passed [CI at `5ca31c5`](https://github.com/Kargnin/sales-app/actions/runs/50785372886). The native app supports check-in and finishing without an Order. SAL-06 adds the linked Order form.
 
 - [x] Select any Available Shop and request two current `High`/`Highest` foreground readings at least 3 seconds apart plus camera evidence; retain both readings, reported accuracy, fix timestamps, `ageAtCaptureMs`, evidence-capture time, permission precision, mocked flag where available, calculated distances, inter-reading separation, server-received time, and policy version.
 - [x] Atomically start one active Visit Session per Shop, show the current visitor to other Salesmen and support **Finish without Order**. The API also supports [completion with an Order](#sal-06--build-salesman-order-creation-and-visit-linked-ordering).
@@ -731,19 +731,24 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `ADM-05`–`ADM-08`, `SAL-05`
 
-- [ ] Provide a searchable online catalog, positive requested-quantity controls, review, authoritative server commercial totals with no tax input/projection, and the accepted field-payment behavior without stock availability claims.
-- [ ] Support a Visit-linked in-person Order and an authorized direct phone Order; retain the Visit link when present without making every Order depend on a Visit.
-- [ ] Let the server record the signed-in Salesman as factual Creator and require in-person/phone intake method; never accept creator identity from the client.
-- [ ] Let direct phone Orders and accepted-Visit Orders follow the no-approval path; apply an independent Visit Review Hold only when the linked Visit requires review, without delaying the Retailer Cancellation Window.
-- [ ] Display fulfilment and Hold state separately in Salesman Order receipt/history; do not offer Salesmen fulfilment mutations in the initial release.
-- [ ] Keep the pre-submit review editable but never show submitted-content edit, partial-cancellation, or Salesman cancellation controls; after acknowledgement, direct correction through Admin.
-- [ ] When linked to a Visit, create the Order and complete the Visit as one transactional/idempotent workflow command, or use an equally explicit server-owned transition.
-- [ ] Let a Salesman record a Payment from Order detail using the same outstanding-balance default and maximum, Paid in Full action, editable smaller partial amount, and immediate three-state status as Admin; never present it as awaiting Admin reconciliation.
-- [ ] Let a Salesman record an actual Refund on any same-Tenant Cancelled Order from the same Order detail, default and cap it at the current refundable balance, allow a smaller positive amount or Refund in Full, and count it immediately without Admin approval or reconciliation; do not grant cancellation or Payment Correction authority.
-- [ ] Reuse ADM-07 mobile draft recovery and online revalidation. Never persist Visit evidence in an Order draft or replay submission on reconnect.
-- [ ] Handle price conflicts, duplicate retries, and partial failure without false success.
-- [ ] Show the server acknowledgement/receipt and enable repeatable copy/share of its server-provided Order Status `shareUrl` only afterward and only when the signed-in Salesman is the immutable Order Creator. Do not infer sharing rights from Refund access, claim delivery, or change Order validity or cancellation timing when the link is shared or never shared.
-- [ ] Let the Salesman Creator optionally request a Documenso signature from Order detail and share the separate link manually. Reuse the Admin signing behavior and authorization. A declined or failed request must leave the acknowledged Order intact.
+**Status.** Independent review, 982 tests across 91 suites, three additional local probes and the Android emulator walkthrough passed. CI is pending. The Creator can share status links in the local demo setup. Live signing and the public page remain outside this check.
+
+- [x] Provide a searchable online catalog, positive requested-quantity controls, review, authoritative server commercial totals with no tax input/projection, and the accepted field-payment behavior without stock availability claims.
+- [x] Support a Visit-linked in-person Order and an authorized direct phone Order; retain the Visit link when present without making every Order depend on a Visit.
+- [x] Let the server record the signed-in Salesman as factual Creator and require in-person/phone intake method; never accept creator identity from the client.
+- [x] Let direct phone Orders and accepted-Visit Orders follow the no-approval path; apply an independent Visit Review Hold only when the linked Visit requires review, without delaying the Retailer Cancellation Window.
+- [x] Display fulfilment and Hold state separately in Salesman Order receipt/history; do not offer Salesmen fulfilment mutations in the initial release.
+- [x] Keep the pre-submit review editable but never show submitted-content edit, partial-cancellation, or Salesman cancellation controls; after acknowledgement, direct correction through Admin.
+- [x] When linked to a Visit, create the Order and complete the Visit as one transactional/idempotent workflow command, or use an equally explicit server-owned transition.
+- [x] Let a Salesman record a Payment from Order detail using the same outstanding-balance default and maximum, Paid in Full action, editable smaller partial amount, and immediate three-state status as Admin; never present it as awaiting Admin reconciliation.
+- [x] Let a Salesman record an actual Refund on any same-Tenant Cancelled Order from the same Order detail, default and cap it at the current refundable balance, allow a smaller positive amount or Refund in Full, and count it immediately without Admin approval or reconciliation; do not grant cancellation or Payment Correction authority.
+- [x] Reuse ADM-07 mobile draft recovery and online revalidation. Never persist Visit evidence in an Order draft or replay submission on reconnect.
+- [x] Handle price conflicts, duplicate retries, and partial failure without false success.
+- [x] Show the server acknowledgement/receipt and enable repeatable copy/share of its server-provided Order Status `shareUrl` only afterward and only when the signed-in Salesman is the immutable Order Creator. Do not infer sharing rights from Refund access, claim delivery, or change Order validity or cancellation timing when the link is shared or never shared.
+- [x] Let the Salesman Creator optionally request a Documenso signature from Order detail and share the separate link manually. Reuse the Admin signing behavior and authorization. A declined or failed request must leave the acknowledged Order intact.
+- [ ] Verify on physical Android hardware at SAL-09, enable production status sharing with the verified Retailer page at RET-02 and test live signing at REL-01.
+
+**Demo.** Run [Salesman Order entry](../../../client/README.md#salesman-order-entry) and [Salesman Order recovery](../../../server/README.md#salesman-order-recovery). Compare a phone Order with one submitted during a Visit. Change a price, review the new total, interrupt the acknowledgement and check the current receipt. Use two Salesmen to verify Refund permissions. See the [verification record](./implementation-status.md#sal-06--salesman-orders-and-receipts).
 
 **Acceptance:** a connected Salesman can place a valid direct phone Order or complete a Visit-linked Order without duplicate Orders or false success, regardless of the legacy Product stock field. The Creator can manually share the acknowledged Order; another Salesman cannot, and no sharing result is represented as provider delivery proof.
 

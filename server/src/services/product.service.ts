@@ -18,8 +18,21 @@ import {
   type Product as StoredProduct,
 } from '../db/schema.js';
 
-export function productData({ nameKey, ...data }: StoredProduct) {
-  return data;
+// Only the catalog contract belongs in lists, detail and price conflicts.
+export function productData(product: StoredProduct): Product {
+  return {
+    id: product.id,
+    tenantId: product.tenantId,
+    name: product.name,
+    sellingPrice: product.sellingPrice,
+    version: product.version,
+    createdAt: product.createdAt,
+    createdByUserId: product.createdByUserId,
+    updatedAt: product.updatedAt,
+    updatedByUserId: product.updatedByUserId,
+    archivedAt: product.archivedAt,
+    archivedByUserId: product.archivedByUserId,
+  };
 }
 
 export function visibleProduct(

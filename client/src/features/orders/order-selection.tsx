@@ -133,7 +133,7 @@ function SelectionList<T extends { id: string }>({
               ? `No ${kind} start with that name. Try a different search.`
               : kind === "shops"
                 ? "No approved shops are available for orders."
-                : "No active products. Add a product to the catalog first."}
+                : "No active products are available for orders."}
           </Text>
         ) : null
       }

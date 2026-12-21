@@ -33,6 +33,7 @@ const databaseCoverage: Reporter = {
       'visit-evidence.test.ts',
       'visit-review.test.ts',
       'field-visits.test.ts',
+      'field-orders.test.ts',
       'visit-photo-store.test.ts',
       'retention-worker.test.ts',
       'identity-erasure.test.ts',

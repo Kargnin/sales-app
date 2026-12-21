@@ -1,13 +1,49 @@
 import { ScrollView, View } from "react-native";
-import type { OrderDraft, OrderPreview } from "@sales-app/shared";
+import type { FieldVisit, OrderDraft, OrderPreview } from "@sales-app/shared";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
 import { Button } from "../../components/ui/button";
-import { formatCurrency } from "../../lib/format";
+import { formatCurrency, formatTimestamp } from "../../lib/format";
+import { sessionLabels } from "../visits/visit-labels";
 import { Quantity } from "./order-selection";
+
+export function OrderIntake({
+  method,
+  visit,
+}: {
+  method: OrderDraft["intakeMethod"];
+  visit?: FieldVisit;
+}) {
+  if (!visit)
+    return (
+      <Text>{method === "phone" ? "Phone" : "In person"} · Direct order</Text>
+    );
+  return (
+    <>
+      <Text>In person · Visit started {formatTimestamp(visit.startedAt)}</Text>
+      {visit.sessionStatus !== "active" ? (
+        <Text role="status">
+          {sessionLabels[visit.sessionStatus]} · A late order stays on hold for
+          Admin review. The visit stays closed.
+        </Text>
+      ) : visit.reviewStatus === "review_required" ? (
+        <Text role="status">
+          The order will be on hold for Admin review of this visit.
+        </Text>
+      ) : (
+        <Text>
+          Finish by {formatTimestamp(visit.expiresAt)} to avoid a late visit
+          review.
+        </Text>
+      )}
+    </>
+  );
+}
 
 export function OrderReview({
   creator,
+  field,
+  visit,
   order,
   changed,
   selection,
@@ -21,6 +57,8 @@ export function OrderReview({
   onSubmit,
 }: {
   creator: string;
+  field: boolean;
+  visit?: FieldVisit;
   order: OrderPreview;
   changed: boolean;
   selection: OrderDraft["items"];
@@ -45,10 +83,7 @@ export function OrderReview({
           {order.shopName}
         </Text>
         <Text>Creator · {creator}</Text>
-        <Text>
-          {order.intakeMethod === "phone" ? "Phone" : "In person"} · Direct
-          order
-        </Text>
+        <OrderIntake method={order.intakeMethod} visit={visit} />
       </Card>
       {changed && priced && (
         <Text
@@ -122,8 +157,10 @@ export function OrderReview({
       </Card>
       <Text>
         Once submitted, the shop, creator, intake method, items and prices are
-        final. To correct an order, cancel it before dispatch and place a new
-        one.
+        final.{" "}
+        {field
+          ? "For corrections, ask the Admin to cancel before dispatch and place a new order."
+          : "To correct an order, cancel it before dispatch and place a new one."}
       </Text>
       {error && <Text role="alert">{error}</Text>}
       {!online && (
@@ -147,7 +184,9 @@ export function OrderReview({
           ? "Recheck total"
           : changed
             ? "Confirm updated order"
-            : "Place order"}
+            : visit
+              ? "Place order and finish visit"
+              : "Place order"}
       </Button>
     </ScrollView>
   );
