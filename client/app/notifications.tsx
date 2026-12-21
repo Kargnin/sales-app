@@ -1,0 +1,153 @@
+import { FlatList, View } from "react-native";
+import { PageHeader } from "../src/components/layout/page-header";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { UserRole } from "@sales-app/shared";
+import { router } from "expo-router";
+import { AccessDenied, RouteGuard } from "../src/components/layout/route-guard";
+import { PageControls } from "../src/components/shared/PageControls";
+import { LoadError } from "../src/components/shared/LoadError";
+import { Button } from "../src/components/ui/button";
+import { Card } from "../src/components/ui/card";
+import { Text } from "../src/components/ui/text";
+import { destinationFor } from "../src/features/notifications/destination";
+import { NotificationRow } from "../src/features/notifications/notification-row";
+import { useCursorPages } from "../src/hooks/useCursorPages";
+import { useNotifications } from "../src/hooks/queries/useNotifications";
+
+export default function NotificationsScreen() {
+  return (
+    <RouteGuard permission="notifications:read">
+      {({ role }) => <Inbox role={role} />}
+    </RouteGuard>
+  );
+}
+
+function Inbox({ role }: { role: UserRole }) {
+  const insets = useSafeAreaInsets();
+  const pages = useCursorPages();
+  const { list, mark, denied, online, readThrough } = useNotifications(pages);
+  const { data, error, refetch, isFetching } = list;
+  const rows = data?.notifications ?? [];
+  if (denied) return <AccessDenied />;
+  const showResults =
+    data && (rows.length > 0 || (online && !error && !isFetching));
+  const refresh = () => (pages.cursor ? pages.reset() : void refetch());
+  const disabled = !online || !!error || isFetching || mark.isPending;
+  const retry = mark.isError && mark.variables;
+  return (
+    <View className="flex-1 bg-canvas">
+      <PageHeader
+        title="Notifications"
+        refreshing={isFetching}
+        onRefresh={online ? refresh : undefined}
+      />
+      <View className="flex-1 w-full max-w-2xl self-center px-4">
+        <FlatList
+          key={pages.cursor}
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
+          data={rows}
+          keyExtractor={(item) => item.id}
+          refreshing={online && list.isRefetching}
+          onRefresh={online ? refresh : undefined}
+          ListHeaderComponent={
+            <View className="py-3 gap-3">
+              {!online ? (
+                <Text role="alert">
+                  {rows.length
+                    ? "You’re offline. Showing saved notifications."
+                    : data
+                      ? "You’re offline. Reconnect to refresh notifications."
+                      : "Reconnect to load notifications."}
+                </Text>
+              ) : error ? (
+                <LoadError
+                  message={
+                    rows.length
+                      ? "Couldn’t refresh. Showing saved notifications."
+                      : "Couldn’t load notifications."
+                  }
+                  onRetry={refetch}
+                  retrying={isFetching}
+                />
+              ) : retry ? (
+                <LoadError
+                  message="Couldn’t confirm the read status. Try again."
+                  onRetry={() => mark.mutate(retry)}
+                  retrying={isFetching}
+                />
+              ) : null}
+              {showResults && (
+                <View className="flex-row flex-wrap items-center justify-between gap-2">
+                  <Text variant="label-medium" accessibilityLiveRegion="polite">
+                    {data.unreadCount} unread
+                  </Text>
+                  {data.unreadCount > 0 && readThrough && !retry && (
+                    <Button
+                      className="px-4"
+                      disabled={disabled}
+                      loading={
+                        mark.isPending && "readThrough" in mark.variables
+                      }
+                      onPress={() => mark.mutate({ readThrough })}
+                    >
+                      Mark all as read
+                    </Button>
+                  )}
+                </View>
+              )}
+            </View>
+          }
+          ListEmptyComponent={
+            online && list.isPending ? (
+              <View
+                accessible
+                accessibilityLabel="Loading notifications"
+                className="gap-3"
+              >
+                <View className="h-24 bg-stone-border rounded-10" />
+                <View className="h-24 bg-stone-border rounded-10" />
+              </View>
+            ) : showResults ? (
+              <Card className="gap-1">
+                <Text color="charcoal" variant="heading-sm">
+                  {pages.cursor
+                    ? "No older notifications"
+                    : "No notifications yet"}
+                </Text>
+                <Text>Updates about shops, visits and orders appear here.</Text>
+              </Card>
+            ) : null
+          }
+          renderItem={({ item, index }) => {
+            const destination = destinationFor(role, item);
+            return (
+              <NotificationRow
+                item={item}
+                first={index === 0}
+                last={index === rows.length - 1}
+                disabled={disabled}
+                pending={
+                  mark.isPending &&
+                  "id" in mark.variables &&
+                  mark.variables.id === item.id
+                }
+                onOpen={
+                  destination ? () => router.push(destination) : undefined
+                }
+                onMarkRead={() => mark.mutate({ id: item.id })}
+              />
+            );
+          }}
+          ListFooterComponent={
+            data || error || !online ? (
+              <View className="pt-4">
+                <PageControls pages={pages} pagination={data?.pagination} />
+              </View>
+            ) : null
+          }
+        />
+      </View>
+    </View>
+  );
+}

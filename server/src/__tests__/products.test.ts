@@ -1,426 +1,421 @@
-import { describe, it, expect } from 'vitest';
-import { describeIfDb } from './helpers/dbAvailable.js';
+import { randomUUID } from 'node:crypto';
+import type { ProductTransitionAction } from '@sales-app/shared';
+import { describe, beforeAll, it, expect } from 'vitest';
 import request from 'supertest';
-import { app } from '../app.js';
-import { v4 as uuidv4 } from 'uuid';
+import {
+  registerAdmin,
+  registerSalesman,
+  createProduct,
+  createOrder,
+  createShop,
+  type Actor,
+} from './helpers/fixtures.js';
+import { app } from './helpers/http.js';
+import { identityKey, products, tenantRef } from '../db/schema.js';
 
-describeIfDb('Admin Product Catalog Management E2E Integration Tests', () => {
-  let adminToken: string;
-  let adminUser: any;
-  let salesmanToken: string;
-  let salesmanUser: any;
+describe('Product catalog', () => {
+  let admin: Actor, salesman: Actor, outsider: Actor;
+  let id: string;
+  beforeAll(async () => {
+    admin = await registerAdmin();
+    salesman = await registerSalesman(admin);
+    outsider = await registerAdmin();
+    id = (await createProduct(admin)).id;
+  });
+  const catalog = '/api/products';
+  const transition = (
+    target: string,
+    action: ProductTransitionAction,
+    expectedVersion: number,
+    submissionId: string = randomUUID(),
+  ) =>
+    request(app)
+      .post(`${catalog}/${target}/${action}`)
+      .set('Cookie', admin.cookie)
+      .send({ submissionId, expectedVersion });
 
-  let shopId: string;
-  let productId: string;
-  let secondProductId: string;
-
-  const adminUsername = `admin_${uuidv4().substring(0, 8)}`;
-  const salesmanUsername = `sales_${uuidv4().substring(0, 8)}`;
-
-  it('1. Register Admin Business & Retrieve tenantId', async () => {
-    const res = await request(app).post('/auth/register').send({
-      businessName: 'SoapFactory Ltd',
-      username: adminUsername,
-      password: 'password123',
-      email: 'admin@soapfactory.com',
+  it('accepts only name and price and stamps the authenticated actor', async () => {
+    const created = await createProduct(admin, '  Laundry Soap  ', '43.5');
+    expect(created).toMatchObject({
+      tenantId: admin.tenantId,
+      name: 'Laundry Soap',
+      sellingPrice: '43.50',
+      createdByUserId: admin.id,
+      updatedByUserId: admin.id,
+      version: 1,
+      archivedAt: null,
     });
-
-    expect(res.status).toBe(201);
-    expect(res.body.accessToken).toBeDefined();
-    adminToken = res.body.accessToken;
-    adminUser = res.body.user;
+    expect(created).not.toHaveProperty('stockQuantity');
+    expect(created).not.toHaveProperty('stockStatus');
   });
-
-  it('2. Create and Login Salesman under same Tenant', async () => {
-    const res = await request(app)
-      .post('/api/users')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        username: salesmanUsername,
-        password: 'password123',
-        role: 'salesman',
-      });
-
-    expect(res.status).toBe(201);
-    salesmanUser = res.body;
-
-    const loginRes = await request(app).post('/auth/login').send({
-      username: salesmanUsername,
-      password: 'password123',
-    });
-
-    expect(loginRes.status).toBe(200);
-    salesmanToken = loginRes.body.accessToken;
-  });
-
-  it('3. Admin Creates Product successfully', async () => {
-    const res = await request(app)
-      .post('/api/products')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        name: 'Sparkle Lavender 500ml',
-        sku: 'SPK-LAV-500',
-        price: 85.5,
-        stockQuantity: 200,
-      });
-
-    expect(res.status).toBe(201);
-    expect(res.body.id).toBeDefined();
-    expect(res.body.name).toBe('Sparkle Lavender 500ml');
-    expect(res.body.price).toBe('85.50');
-    expect(res.body.stockQuantity).toBe(200);
-
-    productId = res.body.id;
-  });
-
-  it('4. Salesman POST Product is Blocked (403)', async () => {
-    const res = await request(app)
-      .post('/api/products')
-      .set('Authorization', `Bearer ${salesmanToken}`)
-      .send({
-        name: 'Illegal Lavender 500ml',
-        sku: 'SPK-ILL-500',
-        price: 40.0,
-        stockQuantity: 10,
-      });
-
-    expect(res.status).toBe(403);
-  });
-
-  it('5. Retrieve Products Catalog (both roles can read)', async () => {
-    const res = await request(app)
-      .get('/api/products')
-      .set('Authorization', `Bearer ${salesmanToken}`);
-
-    expect(res.status).toBe(200);
-    expect(Array.isArray(res.body)).toBe(true);
-    const match = res.body.find((p: any) => p.id === productId);
-    expect(match).toBeDefined();
-    expect(match.name).toBe('Sparkle Lavender 500ml');
-  });
-
-  it('6. Admin Updates Product successfully', async () => {
-    const res = await request(app)
-      .patch(`/api/products/${productId}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        price: 90.0,
-        stockQuantity: 180,
-      });
-
-    expect(res.status).toBe(200);
-    expect(res.body.product.price).toBe('90.00');
-    expect(res.body.product.stockQuantity).toBe(180);
-  });
-
-  it('7. Salesman PATCH Product is Blocked (403)', async () => {
-    const res = await request(app)
-      .patch(`/api/products/${productId}`)
-      .set('Authorization', `Bearer ${salesmanToken}`)
-      .send({
-        price: 10.0,
-      });
-
-    expect(res.status).toBe(403);
-  });
-
-  it('8. Admin Deletes Unordered Product successfully', async () => {
-    // Let's create a second product to delete
-    const createRes = await request(app)
-      .post('/api/products')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        name: 'Sparkle Mint 250ml',
-        sku: 'SPK-MNT-250',
-        price: 45.0,
-        stockQuantity: 100,
-      });
-
-    expect(createRes.status).toBe(201);
-    secondProductId = createRes.body.id;
-
-    // Salesman attempts delete -> Blocked
-    const salesmanDeleteRes = await request(app)
-      .delete(`/api/products/${secondProductId}`)
-      .set('Authorization', `Bearer ${salesmanToken}`);
-    expect(salesmanDeleteRes.status).toBe(403);
-
-    // Admin attempts delete -> Successful
-    const adminDeleteRes = await request(app)
-      .delete(`/api/products/${secondProductId}`)
-      .set('Authorization', `Bearer ${adminToken}`);
-    expect(adminDeleteRes.status).toBe(200);
-    expect(adminDeleteRes.body.message).toBe('Product deleted successfully');
-  });
-
-  it('9. Deletion Safety Guard Blocks Ordered Product', async () => {
-    // 1. Create a shop via admin
-    const shopRes = await request(app)
-      .post('/api/shops')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        name: 'Test Safe Shop',
-        phone: '9888877776',
-        ownerName: 'Subbarao',
-        address: '15 Gandhi Marg, Pune',
-        latitude: 18.5204,
-        longitude: 73.8567,
-      });
-
-    expect(shopRes.status).toBe(201);
-    shopId = shopRes.body.id;
-
-    // 2. Place an order containing `productId`
-    const orderRes = await request(app)
-      .post('/api/orders')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        shopId,
-        source: 'admin_self',
-        items: [
-          {
-            productId,
-            quantity: 5,
-            unitPrice: 85.5,
-          },
-        ],
-      });
-
-    expect(orderRes.status).toBe(201);
-
-    // 3. Attempt to delete `productId` -> Blocked due to active order constraint!
-    const deleteRes = await request(app)
-      .delete(`/api/products/${productId}`)
-      .set('Authorization', `Bearer ${adminToken}`);
-
-    expect(deleteRes.status).toBe(400);
-    expect(deleteRes.body.error).toBe('active_order_conflict');
-    expect(deleteRes.body.message).toContain('Cannot delete product');
-  });
-
-  describe('Strict Security & Scoping Guards', () => {
-    let secondAdminToken: string;
-    const secondAdminUsername = `adminB_${uuidv4().substring(0, 8)}`;
-
-    it('10. Register Admin B & Retrieve Tenant B context', async () => {
-      const res = await request(app).post('/auth/register').send({
-        businessName: 'BubbleCo Ltd',
-        username: secondAdminUsername,
-        password: 'password123',
-        email: 'adminB@bubbleco.com',
-      });
-
-      expect(res.status).toBe(201);
-      expect(res.body.accessToken).toBeDefined();
-      secondAdminToken = res.body.accessToken;
-    });
-
-    it('11. Cross-Tenant Separation: Admin B GET Products does not leak Tenant A data', async () => {
-      const res = await request(app)
-        .get('/api/products')
-        .set('Authorization', `Bearer ${secondAdminToken}`);
-
-      expect(res.status).toBe(200);
-      expect(Array.isArray(res.body)).toBe(true);
-      const containsTenantAProduct = res.body.some(
-        (p: any) => p.id === productId,
+  it.each(['admin', 'salesman'])(
+    'allows catalog and detail reads by %s',
+    async (role) => {
+      const { cookie } = role === 'admin' ? admin : salesman;
+      const list = await request(app)
+        .get(catalog)
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(list.body.products).toContainEqual(
+        expect.objectContaining({ id }),
       );
-      expect(containsTenantAProduct).toBe(false);
-    });
-
-    it('12. Cross-Tenant Separation: Admin B PATCH Tenant A Product returns 404', async () => {
-      const res = await request(app)
-        .patch(`/api/products/${productId}`)
-        .set('Authorization', `Bearer ${secondAdminToken}`)
-        .send({
-          price: 99.99,
-        });
-
-      expect(res.status).toBe(404);
-      expect(res.body.error).toBe('Product not found');
-    });
-
-    it('13. Cross-Tenant Separation: Admin B DELETE Tenant A Product returns 404', async () => {
-      const res = await request(app)
-        .delete(`/api/products/${productId}`)
-        .set('Authorization', `Bearer ${secondAdminToken}`);
-
-      expect(res.status).toBe(404);
-      expect(res.body.error).toBe('Product not found');
-    });
-
-    it('14. Unauthenticated Access is Blocked (401)', async () => {
-      const postRes = await request(app)
-        .post('/api/products')
-        .send({ name: 'Hack Name', price: 10 });
-      expect(postRes.status).toBe(401);
-
-      const patchRes = await request(app)
-        .patch(`/api/products/${productId}`)
-        .send({ price: 10 });
-      expect(patchRes.status).toBe(401);
-
-      const deleteRes = await request(app).delete(`/api/products/${productId}`);
-      expect(deleteRes.status).toBe(401);
-    });
-
-    it('15. FieldGuard Blocks Restricted Fields Injection (400)', async () => {
-      // POST attempt to inject tenantId
-      const postRes = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Inject Test',
-          sku: 'INJ-1',
-          price: 15.0,
-          tenantId: 'some-other-tenant-id',
-        });
-
-      expect(postRes.status).toBe(400);
-      expect(postRes.body.error).toContain("forbidden for role 'admin'");
-
-      // PATCH attempt to inject id
-      const patchRes = await request(app)
-        .patch(`/api/products/${productId}`)
-        .set('Authorization', `Bearer={adminToken}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          id: 'new-injected-id',
-        });
-
-      expect(patchRes.status).toBe(400);
-      expect(patchRes.body.error).toContain("forbidden for role 'admin'");
-    });
-
-    it('16. Validation Schema Blocks Invalid Price/Stock (400)', async () => {
-      const res = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Negative pricing test',
-          price: -10.0,
-          stockQuantity: -5,
-        });
-
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('Validation failed');
-    });
+      const info = await request(app)
+        .get(catalog + '/' + id)
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(info.body).toEqual(
+        list.body.products.find((p: { id: string }) => p.id === id),
+      );
+      expect(info.body).not.toHaveProperty('nameKey');
+      expect(info.body.id).toBe(id);
+    },
+  );
+  it('rejects unsupported filters and invalid page sizes with field information', async () => {
+    const { body } = await request(app)
+      .get(catalog + '?limit=101&includeArchived=yes&sort=stock')
+      .set('Cookie', admin.cookie)
+      .expect(400);
+    expect(body.fields.limit).toBeDefined();
+    expect(body.fields.includeArchived).toBeDefined();
+    expect(body.fields.sort).toBeDefined();
   });
-
-  describe('Extended Product Fields & Validation', () => {
-    it('17. Create product with all extended fields', async () => {
-      const res = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Organic Honey 250g',
-          price: 350.0,
-          description: 'Pure organic honey from Himalayan farms',
-          category: 'Pantry',
-          unit: '250g',
-        });
-
-      expect(res.status).toBe(201);
-      expect(res.body.id).toBeDefined();
-      expect(res.body.name).toBe('Organic Honey 250g');
-      expect(res.body.price).toBe('350.00');
-      expect(res.body.description).toBe(
-        'Pure organic honey from Himalayan farms',
+  it('sorts the whole prefix match and binds cursors to the sort and archive filter', async () => {
+    const a = await createProduct(admin, 'Bar A');
+    const b = await createProduct(admin, 'Bar B');
+    const c = await createProduct(admin, 'Bar C');
+    await transition(b.id, 'archive', 1).expect(200);
+    const list = (query: object) =>
+      request(app)
+        .get(catalog)
+        .query({ search: ' BAR ', limit: 1, sort: 'name_desc', ...query })
+        .set('Cookie', admin.cookie);
+    const { body: first } = await list({}).expect(200);
+    expect(first.products).toEqual([c]);
+    expect(first.pagination.totalCount).toBe(2);
+    const cursor = first.pagination.nextCursor;
+    expect((await list({ cursor }).expect(200)).body.products).toEqual([a]);
+    await list({ cursor, sort: 'name_asc' }).expect(400);
+    await list({ cursor, includeArchived: true }).expect(400);
+    const { body: all } = await list({
+      includeArchived: true,
+      sort: 'name_asc',
+    }).expect(200);
+    expect(all.products).toEqual([a]);
+    expect(all.pagination.totalCount).toBe(3);
+  });
+  it('does not allow a duplicate active name ignoring case and whitespace', async () => {
+    await request(app)
+      .post(catalog)
+      .set('Cookie', admin.cookie)
+      .send({ submissionId: randomUUID(), name: ' SOAP ', sellingPrice: '1' })
+      .expect(409);
+    await createProduct(outsider);
+  });
+  it('acknowledges repeated Product writes once and binds edits to their target', async () => {
+    const submissionId = randomUUID();
+    const create = (input: object) =>
+      request(app).post(catalog).set('Cookie', admin.cookie).send(input);
+    const item = { name: 'Extra Soap', sellingPrice: '1.00' };
+    await create(item).expect(400);
+    const { body: product } = await create({ ...item, submissionId }).expect(
+      201,
+    );
+    await create({
+      submissionId,
+      name: ' Extra Soap ',
+      sellingPrice: '1',
+    }).expect(201, product);
+    await create({ submissionId, ...item, sellingPrice: '2' }).expect(409);
+    const edit = {
+      submissionId: randomUUID(),
+      expectedVersion: 1,
+      sellingPrice: '12',
+    };
+    const update = (target: string) =>
+      request(app)
+        .patch(catalog + '/' + target)
+        .set('Cookie', admin.cookie)
+        .send(edit);
+    const { body: updated } = await update(product.id).expect(200);
+    await update(product.id).expect(200, updated);
+    await create({ ...item, submissionId }).expect(201, updated);
+    await update(id).expect(409);
+    expect(
+      (await products(admin.tenantId).doc(product.id).get()).data()?.version,
+    ).toBe(2);
+  });
+  it('requires authentication', async () => {
+    await request(app).get(catalog).expect(401);
+    await request(app).post(catalog).send({}).expect(401);
+  });
+  it('denies Salesman writes', async () => {
+    await request(app)
+      .post(catalog)
+      .set('Cookie', salesman.cookie)
+      .send({ submissionId: randomUUID(), name: 'Soap', sellingPrice: '2' })
+      .expect(403);
+    await request(app)
+      .patch(catalog + '/' + id)
+      .set('Cookie', salesman.cookie)
+      .send({ submissionId: randomUUID(), name: 'Edited', expectedVersion: 1 })
+      .expect(403);
+  });
+  it('isolates reads and updates between Tenants', async () => {
+    const list = await request(app)
+      .get(catalog)
+      .set('Cookie', outsider.cookie)
+      .expect(200);
+    expect(list.body.products).not.toContainEqual(
+      expect.objectContaining({ id }),
+    );
+    await request(app)
+      .get(catalog + '/' + id)
+      .set('Cookie', outsider.cookie)
+      .expect(404);
+    await request(app)
+      .patch(catalog + '/' + id)
+      .set('Cookie', outsider.cookie)
+      .send({ submissionId: randomUUID(), name: 'Changed', expectedVersion: 1 })
+      .expect(404);
+  });
+  it.each([
+    { name: '' },
+    { name: ' '.repeat(8) },
+    { name: 'X'.repeat(121) },
+    { sellingPrice: 2 },
+    { sellingPrice: '-1' },
+    { sellingPrice: '0' },
+    { sellingPrice: '1.001' },
+    { stockQuantity: 10 },
+    { taxRate: '18' },
+    { sku: '111' },
+    { category: 'soap' },
+    { id: 'forged' },
+    { tenantId: 'forged' },
+    { createdByUserId: 'forged' },
+    { archivedAt: new Date() },
+  ])('rejects a bad value or forbidden attribute %o', async (fields) => {
+    await request(app)
+      .post(catalog)
+      .set('Cookie', admin.cookie)
+      .send({
+        submissionId: randomUUID(),
+        name: 'Invalid Product',
+        sellingPrice: '2',
+        ...fields,
+      })
+      .expect(400);
+  });
+  it('allows partial edits, preserving creator and rejecting stale versions', async () => {
+    const { id } = await createProduct(admin, 'Spare', '10');
+    const path = catalog + '/' + id;
+    const result = await request(app)
+      .patch(path)
+      .set('Cookie', admin.cookie)
+      .send({
+        submissionId: randomUUID(),
+        name: 'Spare 500 g',
+        expectedVersion: 1,
+      })
+      .expect(200);
+    expect(result.body).toMatchObject({
+      name: 'Spare 500 g',
+      sellingPrice: '10.00',
+      version: 2,
+      createdByUserId: admin.id,
+    });
+    const stale = await request(app)
+      .patch(path)
+      .set('Cookie', admin.cookie)
+      .send({
+        submissionId: randomUUID(),
+        sellingPrice: '1.00',
+        expectedVersion: 1,
+      })
+      .expect(409);
+    expect(stale.body.current.version).toBe(2);
+    await request(app)
+      .patch(path)
+      .set('Cookie', admin.cookie)
+      .send({ submissionId: randomUUID(), expectedVersion: 2 })
+      .expect(400);
+    await request(app)
+      .patch(path)
+      .set('Cookie', admin.cookie)
+      .send({ submissionId: randomUUID(), name: 'Missing version' })
+      .expect(400);
+  });
+  it('never exposes hard delete even before an order exists', async () => {
+    const path = catalog + '/' + id;
+    await request(app).delete(path).set('Cookie', admin.cookie).expect(404);
+    const shop = await createShop(admin);
+    await createOrder(admin, shop.id, id);
+    await request(app).delete(path).set('Cookie', admin.cookie).expect(404);
+    await request(app).get(path).set('Cookie', admin.cookie).expect(200);
+  });
+  it.each(['archive', 'restore'])(
+    'requires a same-Tenant Admin and strict versioned command to %s',
+    async (action) => {
+      const path = `${catalog}/${id}/${action}`;
+      const input = { submissionId: randomUUID(), expectedVersion: 1 };
+      await request(app).post(path).send(input).expect(401);
+      await request(app)
+        .post(path)
+        .set('Cookie', salesman.cookie)
+        .send(input)
+        .expect(403);
+      await request(app)
+        .post(path)
+        .set('Cookie', outsider.cookie)
+        .send(input)
+        .expect(404);
+      for (const fields of [
+        { expectedVersion: undefined },
+        { submissionId: undefined },
+        { archivedByUserId: admin.id },
+      ])
+        await request(app)
+          .post(path)
+          .set('Cookie', admin.cookie)
+          .send({ ...input, ...fields })
+          .expect(400);
+    },
+  );
+  it('prevents editing archived Products and excludes them from the active catalog', async () => {
+    const original = await createProduct(admin, 'Obsolete');
+    const { body: archived } = await transition(
+      original.id,
+      'archive',
+      1,
+    ).expect(200);
+    const path = catalog + '/' + archived.id;
+    await request(app)
+      .patch(path)
+      .set('Cookie', admin.cookie)
+      .send({
+        submissionId: randomUUID(),
+        expectedVersion: archived.version,
+        name: 'Restored',
+      })
+      .expect(409);
+    await request(app)
+      .get(path)
+      .set('Cookie', admin.cookie)
+      .expect(200, archived);
+    await request(app).get(path).set('Cookie', salesman.cookie).expect(404);
+    await request(app).get(path).set('Cookie', outsider.cookie).expect(404);
+    const sales = await request(app)
+      .get(catalog + '?includeArchived=true&search=obsolete')
+      .set('Cookie', salesman.cookie)
+      .expect(200);
+    expect(sales.body.products).not.toContainEqual(
+      expect.objectContaining({ id: archived.id }),
+    );
+    const owners = await request(app)
+      .get(catalog + '?includeArchived=true&search=obsolete')
+      .set('Cookie', admin.cookie)
+      .expect(200);
+    expect(owners.body.products).toEqual([archived]);
+  });
+  it('binds lifecycle retries to their intent and appends each valid transition once', async () => {
+    const original = await createProduct(admin, 'Round trip', '9999999999.99');
+    const target = original.id;
+    const archiveId = randomUUID();
+    await transition(target, 'restore', 1).expect(409);
+    const { body: archived } = await transition(
+      target,
+      'archive',
+      1,
+      archiveId,
+    ).expect(200);
+    expect(archived).toEqual({
+      ...original,
+      version: 2,
+      updatedAt: expect.any(String),
+      archivedAt: archived.updatedAt,
+      archivedByUserId: admin.id,
+    });
+    await transition(target, 'archive', 1, archiveId).expect(200, archived);
+    await transition(id, 'archive', 1, archiveId).expect(409);
+    await transition(target, 'restore', 2, archiveId).expect(409);
+    await transition(target, 'archive', 2).expect(409);
+    const stale = await transition(target, 'restore', 1).expect(409);
+    expect(stale.body.current).toEqual(archived);
+    const restoreId = randomUUID();
+    const { body: restored } = await transition(
+      target,
+      'restore',
+      2,
+      restoreId,
+    ).expect(200);
+    expect(restored).toEqual({
+      ...original,
+      version: 3,
+      updatedAt: expect.any(String),
+    });
+    await transition(target, 'restore', 2, restoreId).expect(200, restored);
+    await transition(target, 'archive', 1, archiveId).expect(200, restored);
+    const events = await tenantRef(admin.tenantId)
+      .collection('auditLogs')
+      .where('entityId', '==', target)
+      .get();
+    expect(events.size).toBe(2);
+    for (const [eventType, version, createdAt] of [
+      ['archived', 2, archived.updatedAt],
+      ['restored', 3, restored.updatedAt],
+    ])
+      expect(events.docs.map((doc) => doc.data())).toContainEqual(
+        expect.objectContaining({
+          entityType: 'product',
+          tenantId: admin.tenantId,
+          actorUserId: admin.id,
+          eventType,
+          version,
+          createdAt,
+        }),
       );
-      expect(res.body.category).toBe('Pantry');
-      expect(res.body.unit).toBe('250g');
+  });
+  it('releases a name on archive and refuses to take it from a new Product on restore', async () => {
+    const original = await createProduct(admin, 'Citrus');
+    const { body: archived } = await transition(
+      original.id,
+      'archive',
+      1,
+    ).expect(200);
+    const replacement = await createProduct(admin, '  CITRUS  ');
+    const tenant = tenantRef(admin.tenantId);
+    const reserved = tenant
+      .collection('productNames')
+      .doc(identityKey(original.name));
+    const active = tenant.collection('activeProducts').doc(original.id);
+    const failed = await transition(original.id, 'restore', 2).expect(409);
+    expect(failed.body).toEqual({
+      error: 'An active product already uses this name',
     });
-
-    it('19. Create product with only name and price sets sensible defaults', async () => {
-      const res = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Minimal Product',
-          price: 25.0,
-        });
-
-      expect(res.status).toBe(201);
-      expect(res.body.stockQuantity).toBe(0);
-      expect(res.body.description).toBeNull();
-      expect(res.body.category).toBeNull();
-      expect(res.body.unit).toBeNull();
+    expect((await reserved.get()).data()).toEqual({
+      productId: replacement.id,
     });
-
-    it('20. Validation rejects product with negative price', async () => {
-      const res = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Negative Price',
-          price: -50.0,
-        });
-
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('Validation failed');
+    expect((await active.get()).exists).toBe(false);
+    await request(app)
+      .get(catalog + '/' + original.id)
+      .set('Cookie', admin.cookie)
+      .expect(200, archived);
+    const rename = (target: string, name: string) =>
+      request(app)
+        .patch(catalog + '/' + target)
+        .set('Cookie', admin.cookie)
+        .send({ submissionId: randomUUID(), expectedVersion: 1, name });
+    await rename(replacement.id, 'soap').expect(409);
+    expect((await reserved.get()).data()).toEqual({
+      productId: replacement.id,
     });
-
-    it('23. Validation rejects product with empty name', async () => {
-      const res = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: '',
-          price: 10.0,
-        });
-
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('Validation failed');
-    });
-
-    it('24. Admin updates product category via PATCH', async () => {
-      // Create a product with an initial category
-      const createRes = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Re-categorizable Product',
-          price: 75.0,
-          category: 'Drinks',
-        });
-      expect(createRes.status).toBe(201);
-      const updateProductId = createRes.body.id;
-
-      // Update the category
-      const res = await request(app)
-        .patch(`/api/products/${updateProductId}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          category: 'Beverages',
-        });
-
-      expect(res.status).toBe(200);
-      expect(res.body.product.category).toBe('Beverages');
-    });
-
-    it('25. Admin updates product description via PATCH with partial payload', async () => {
-      const createRes = await request(app)
-        .post('/api/products')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          name: 'Partially Updatable Product',
-          price: 200.0,
-        });
-      expect(createRes.status).toBe(201);
-      const updateProductId = createRes.body.id;
-
-      const res = await request(app)
-        .patch(`/api/products/${updateProductId}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          description:
-            'Updated description only — verifies partial PATCH works',
-        });
-
-      expect(res.status).toBe(200);
-      expect(res.body.product.description).toBe(
-        'Updated description only — verifies partial PATCH works',
-      );
-    });
+    await rename(replacement.id, 'Citrus Plus').expect(200);
+    const { body: restored } = await transition(
+      original.id,
+      'restore',
+      2,
+    ).expect(200);
+    expect((await reserved.get()).data()).toEqual({ productId: original.id });
+    expect((await active.get()).data()).toEqual(restored);
   });
 });

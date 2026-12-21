@@ -1,118 +1,240 @@
-import { useState, useCallback, useMemo, useRef } from "react";
-import { View } from "react-native";
-import type BottomSheet from "@gorhom/bottom-sheet";
-import type { Region } from "react-native-maps";
+import { useEffect, useRef, useState } from "react";
+import { FlatList, PixelRatio, View, useWindowDimensions } from "react-native";
+import type { Camera, Region } from "react-native-maps";
+import { Ionicons } from "@expo/vector-icons";
+import type { ShopMapItem as MapShop } from "@sales-app/shared";
+import { Button } from "../../components/ui/button";
+import { Text } from "../../components/ui/text";
 import {
   ShopMapCanvas,
   type ShopMapCanvasRef,
 } from "./components/ShopMapCanvas";
-import { ShopBottomSheetDrawer } from "./components/ShopBottomSheetDrawer";
-import type { Shop } from "../../types";
+import { ShopMapItem } from "./components/ShopMapItem";
 
 interface ShopMapViewProps {
-  shops: Shop[];
-  onShopPress: (shop: Shop) => void;
-  onPlaceOrder?: (shop: Shop) => void;
+  seedShops: MapShop[];
+  shops: MapShop[];
+  hasMore: boolean;
+  online: boolean;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  region?: Region;
+  camera?: Camera;
+  onCameraChange: (camera: Camera) => void;
+  searchedRegion?: Region;
+  onRegionChange: (region: Region) => void;
+  onSearchArea: (region: Region) => void;
+  selectedShopId?: string;
+  onSelectShop: (id: string) => void;
+  onShopPress: (id: string) => void;
   testID?: string;
 }
 
-function isShopInRegion(lat: number, lng: number, region: Region): boolean {
-  const latMin = region.latitude - region.latitudeDelta / 2;
-  const latMax = region.latitude + region.latitudeDelta / 2;
-  const lngMin = region.longitude - region.longitudeDelta / 2;
-  const lngMax = region.longitude + region.longitudeDelta / 2;
-  return lat >= latMin && lat <= latMax && lng >= lngMin && lng <= lngMax;
+function moved(region: Region, searched: Region) {
+  // Ignore native rounding when restoring a saved viewport.
+  return (
+    Math.abs(region.latitude - searched.latitude) >
+      searched.latitudeDelta * 0.01 ||
+    Math.abs(region.longitude - searched.longitude) >
+      searched.longitudeDelta * 0.01 ||
+    Math.abs(region.latitudeDelta - searched.latitudeDelta) >
+      searched.latitudeDelta * 0.01 ||
+    Math.abs(region.longitudeDelta - searched.longitudeDelta) >
+      searched.longitudeDelta * 0.01
+  );
 }
 
 export function ShopMapView({
+  seedShops,
   shops,
+  hasMore,
+  online,
+  loading,
+  error,
+  onRetry,
+  region,
+  camera,
+  onCameraChange,
+  searchedRegion,
+  onRegionChange,
+  onSearchArea,
+  selectedShopId,
+  onSelectShop,
   onShopPress,
-  onPlaceOrder,
   testID = "shop-map-view",
 }: ShopMapViewProps) {
-  const sheetRef = useRef<BottomSheet>(null);
-  const canvasRef = useRef<ShopMapCanvasRef>(null);
-
-  const [selectedShopId, setSelectedShopId] = useState<string | null>(
-    shops[0]?.id ?? null,
+  const cards = useRef<FlatList<MapShop>>(null);
+  const canvas = useRef<ShopMapCanvasRef>(null);
+  const [width, setWidth] = useState(0);
+  const { fontScale } = useWindowDimensions();
+  const count = shops.length;
+  const active = Math.max(
+    0,
+    shops.findIndex((shop) => shop.id === selectedShopId),
   );
+  const pendingArea = region && searchedRegion && moved(region, searchedRegion);
+  const step = PixelRatio.roundToNearestPixel(width - (count > 1 ? 56 : 20));
+  const cardHeight = 116 * Math.max(1, fontScale);
 
-  const [visibleRegion, setVisibleRegion] = useState<Region | null>(null);
-
-  // Shops currently visible in the map viewport
-  const visibleShops = useMemo(() => {
-    if (!visibleRegion) return shops;
-    return shops.filter((s) => {
-      const lat = s.latitude ? parseFloat(s.latitude) : NaN;
-      const lng = s.longitude ? parseFloat(s.longitude) : NaN;
-      if (isNaN(lat) || isNaN(lng)) return false;
-      return isShopInRegion(lat, lng, visibleRegion);
-    });
-  }, [shops, visibleRegion]);
-
-  const { defaultCenterLat, defaultCenterLng } = useMemo(() => {
-    const valid = shops.filter(
-      (s) => s.latitude && !isNaN(parseFloat(s.latitude)),
-    );
-    if (valid.length === 0)
-      return { defaultCenterLat: 19.076, defaultCenterLng: 72.8777 };
-    return {
-      defaultCenterLat:
-        valid.reduce((acc, s) => acc + parseFloat(s.latitude!), 0) /
-        valid.length,
-      defaultCenterLng:
-        valid.reduce((acc, s) => acc + parseFloat(s.longitude!), 0) /
-        valid.length,
-    };
-  }, [shops]);
-
-  // Tapped a shop from the bottom sheet list → pan map + highlight
-  const handleSelectShopFromList = useCallback((shop: Shop) => {
-    setSelectedShopId(shop.id);
-    // Pan the map to this shop's location
-    const lat = parseFloat(shop.latitude || "");
-    const lng = parseFloat(shop.longitude || "");
-    if (!isNaN(lat) && !isNaN(lng)) {
-      canvasRef.current?.centerOnShop(lat, lng);
+  // Keep the selected id aligned on pin taps, resize and refreshed result order.
+  useEffect(() => {
+    if (step > 0) {
+      cards.current?.scrollToOffset({ offset: active * step, animated: false });
     }
-    // Snap the sheet up to show the selected shop card
-    sheetRef.current?.snapToIndex(1);
-  }, []);
+  }, [active, step]);
 
-  // Tapped a marker on the map → highlight (pan already done by canvas)
-  const handleSelectShopFromMap = useCallback((shopId: string) => {
-    if (!shopId) {
-      setSelectedShopId(null);
-      return;
-    }
-    setSelectedShopId(shopId);
-    sheetRef.current?.snapToIndex(1);
-  }, []);
-
-  const handleRegionChange = useCallback((region: Region) => {
-    setVisibleRegion(region);
-  }, []);
+  const choose = (index: number) => {
+    const shop = shops[index];
+    if (!shop || active === index) return;
+    onSelectShop(shop.id);
+    canvas.current?.revealShop(shop.referenceLocation);
+  };
+  const position = hasMore
+    ? `${active + 1} of ${count} shown · Zoom in for more`
+    : `${count === 1 ? "1 shop" : `${active + 1} of ${count} shops`} in ${pendingArea ? "the previous" : "this"} area`;
 
   return (
-    <View testID={testID} className="flex-1 bg-canvas relative">
+    <View
+      testID={testID}
+      className="flex-1 bg-canvas"
+      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+    >
       <ShopMapCanvas
-        ref={canvasRef}
+        ref={canvas}
         shops={shops}
-        defaultCenterLat={defaultCenterLat}
-        defaultCenterLng={defaultCenterLng}
-        onSelectShopFromMap={handleSelectShopFromMap}
-        selectedShopId={selectedShopId}
-        onRegionChange={handleRegionChange}
+        seedShops={seedShops}
+        online={online}
+        selectedShopId={shops[active]?.id}
+        region={region}
+        camera={camera}
+        onCameraChange={onCameraChange}
+        onRegionChange={onRegionChange}
+        onSearchArea={onSearchArea}
+        onSelectShopFromMap={onSelectShop}
       />
-
-      <ShopBottomSheetDrawer
-        ref={sheetRef}
-        shops={visibleShops}
-        selectedShopId={selectedShopId}
-        onSelectShopFromList={handleSelectShopFromList}
-        onShopPress={onShopPress}
-        onPlaceOrder={onPlaceOrder}
-      />
+      {pendingArea && online && (
+        <View
+          style={{ position: "absolute", top: 12, left: 64, right: 64 }}
+          className="items-center"
+          pointerEvents="box-none"
+        >
+          <Button
+            onPress={() => onSearchArea(region)}
+            disabled={loading}
+            className="py-2 px-4"
+          >
+            Search this area
+          </Button>
+        </View>
+      )}
+      <View
+        className="border-t border-stone-border pb-3"
+        style={{ minHeight: cardHeight + 60 }}
+      >
+        {error && (
+          <View className="flex-row items-center gap-3 px-4 pt-2">
+            <Text role="alert" className="flex-1">
+              {error}
+            </Text>
+            {online && (
+              <Button onPress={onRetry} loading={loading}>
+                Retry
+              </Button>
+            )}
+          </View>
+        )}
+        {count > 0 ? (
+          <>
+            <View className="flex-row items-center justify-center px-2 min-h-[48px]">
+              {count > 1 && (
+                <Button
+                  accessibilityLabel="Previous shop"
+                  variant="secondary"
+                  className="w-[48px] p-0 bg-transparent"
+                  disabled={active === 0}
+                  onPress={() => choose(active - 1)}
+                >
+                  <Ionicons name="chevron-back" size={20} accessible={false} />
+                </Button>
+              )}
+              <Text
+                variant="label-medium"
+                className="flex-1 text-center tabular-nums"
+                accessibilityLiveRegion="polite"
+              >
+                {loading ? "Updating shops…" : position}
+              </Text>
+              {count > 1 && (
+                <Button
+                  accessibilityLabel="Next shop"
+                  variant="secondary"
+                  className="w-[48px] p-0 bg-transparent"
+                  disabled={active === count - 1}
+                  onPress={() => choose(active + 1)}
+                >
+                  <Ionicons
+                    name="chevron-forward"
+                    size={20}
+                    accessible={false}
+                  />
+                </Button>
+              )}
+            </View>
+            {step > 0 && (
+              <FlatList
+                ref={cards}
+                testID="shop-map-cards"
+                horizontal
+                data={shops}
+                extraData={active}
+                keyExtractor={(shop) => shop.id}
+                style={{ flexGrow: 0 }}
+                contentContainerStyle={{
+                  paddingHorizontal: (width - step) / 2,
+                  minHeight: cardHeight,
+                }}
+                contentInsetAdjustmentBehavior="automatic"
+                initialScrollIndex={active}
+                getItemLayout={(_, index) => ({
+                  length: step,
+                  offset: index * step,
+                  index,
+                })}
+                snapToInterval={step}
+                disableIntervalMomentum
+                decelerationRate="fast"
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                onMomentumScrollEnd={({ nativeEvent }) =>
+                  choose(Math.round(nativeEvent.contentOffset.x / step))
+                }
+                renderItem={({ item, index }) => (
+                  <View style={{ width: step, paddingHorizontal: 6 }}>
+                    <ShopMapItem
+                      shop={item}
+                      selected={active === index}
+                      position={index + 1}
+                      onShopPress={onShopPress}
+                    />
+                  </View>
+                )}
+              />
+            )}
+          </>
+        ) : !error ? (
+          <View className="flex-1 items-center justify-center gap-1 px-4">
+            <Text variant="label-medium" color="midnight" role="status">
+              {loading
+                ? "Finding shops in this area…"
+                : pendingArea
+                  ? "No shops in the previous area"
+                  : "No shops in this area"}
+            </Text>
+            {!loading && <Text>Move the map or change your search.</Text>}
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }

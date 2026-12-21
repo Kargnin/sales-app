@@ -1,9 +1,18 @@
-/**
- * Format a number or numeric string as Indian Rupees (₹).
- * Returns "₹0.00" if the input is not a valid number.
- */
-export function formatCurrency(amount: string | number): string {
-  const num = typeof amount === "string" ? parseFloat(amount) : amount;
-  if (isNaN(num)) return "₹0.00";
-  return `₹${num.toFixed(2)}`;
+import { moneySchema } from "@sales-app/shared";
+
+export function formatCurrency(amount: string): string {
+  // Keep the decimal string intact. Group the last three rupees, then pairs.
+  return (
+    "₹" + moneySchema.parse(amount).replace(/\B(?=(?:\d{2})*\d{3}\.)/g, ",")
+  );
 }
+
+const timestamp = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
+export const formatTimestamp = (iso: string) => timestamp.format(new Date(iso));

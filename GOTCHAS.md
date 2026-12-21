@@ -1,16 +1,6 @@
-# GOTCHAS.md — Known Pitfalls & Audit Findings
+# Prototype audit findings (historical)
 
-> **MANDATORY READING for any agent (or human) doing feature work in this repo.**
-> Read this file BEFORE writing or changing code. It records verified mistakes,
-> security issues, and design violations found by audits — so they are never repeated.
-> When you fix an issue listed here, mark it `[FIXED]` with the commit/PR reference —
-> do not delete the entry (history matters), strike it through or annotate it.
-
-## How to use
-
-- **Before feature work:** scan the relevant section (Security / Server / Client / Frontend / Architecture / Testing) for gotchas that touch your area.
-- **Adding entries:** append findings from code reviews, audits, or your own debugging. One entry per issue, follow the format below.
-- **Format:**
+> This archive predates the PostgreSQL migration. Use [AGENTS.md](./AGENTS.md) and the [v1 implementation plan](./docs/audit/2026-08-31/final-implementation-plan.md) for current requirements, database setup and seed safeguards. Check findings against the current implementation.
 
 ```md
 ### [SEV-1] Concise gotcha-style title ("Don't …", or "<thing> is wrong because …")

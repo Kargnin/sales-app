@@ -34,6 +34,9 @@ interface UseEditGuardOptions {
   isEditing: boolean;
   /** Whether the form has unsaved changes. */
   hasChanges: boolean;
+  /** A create form occupies its own route. Back already exits the form. */
+  standalone?: boolean;
+  submitting?: boolean;
   /**
    * Called when the user chooses "Save" from the confirmation modal.
    * Must return `true` when the save succeeded and `false` when it failed
@@ -52,6 +55,8 @@ interface UseEditGuardOptions {
 export function useEditGuard({
   isEditing,
   hasChanges,
+  standalone = false,
+  submitting = false,
   onSave,
   onDiscard,
   navigation,
@@ -73,9 +78,9 @@ export function useEditGuard({
     setIsSaving(true);
     try {
       const success = await onSave();
-      if (!success) return; // validation failed — keep modal open
+      // Failed saves display their validation or network error in the form.
       setShowConfirmModal(false);
-      pendingActionRef.current?.();
+      if (success) pendingActionRef.current?.();
       pendingActionRef.current = null;
     } finally {
       setIsSaving(false);
@@ -108,6 +113,11 @@ export function useEditGuard({
     const unsubscribe = navigation.addListener(
       "beforeRemove",
       (e: BeforeRemoveEvent) => {
+        if (submitting) {
+          e.preventDefault();
+          return;
+        }
+        if (standalone && !hasChanges) return;
         // Always prevent navigation while in edit mode.
         // The first back-press exits editing; a second back-press navigates.
         e.preventDefault();
@@ -121,14 +131,22 @@ export function useEditGuard({
           // Exit edit mode *and* dispatch the pending navigation action
           // that was blocked. This is the actionToDispatch pattern from
           // docs/onboarding-gotchas.md §9.4.
-          onDiscard();
+          if (!standalone) onDiscard();
           navigation.dispatch(e.data.action);
         });
       },
     );
 
     return unsubscribe;
-  }, [isEditing, hasChanges, onDiscard, navigation, promptUnsavedChanges]);
+  }, [
+    isEditing,
+    hasChanges,
+    standalone,
+    submitting,
+    onDiscard,
+    navigation,
+    promptUnsavedChanges,
+  ]);
 
   // ── Back-button handler for `headerLeft` override ─────────────────
 
@@ -160,7 +178,7 @@ export function useEditGuard({
       visible={showConfirmModal}
       transparent
       animationType={reducedMotion ? "none" : "fade"}
-      onRequestClose={handleModalKeepEditing}
+      onRequestClose={() => !isSaving && handleModalKeepEditing()}
     >
       <View className="flex-1 bg-midnight/40 items-center justify-center px-4">
         <View className="bg-canvas border border-stone-border rounded-2xl p-6 w-full max-w-[340px] gap-4 shadow-xl">
@@ -189,14 +207,16 @@ export function useEditGuard({
             </Button>
             <Button
               variant="secondary"
+              disabled={isSaving}
               className="bg-stone-border/40 active:bg-stone-border/60"
               onPress={handleModalDiscard}
             >
               Discard Changes
             </Button>
             <TouchableOpacity
+              disabled={isSaving}
               onPress={handleModalKeepEditing}
-              className="items-center py-2 mt-1"
+              className="items-center justify-center min-h-[48px] py-2 mt-1"
               accessibilityLabel="Keep editing"
               accessibilityRole="button"
             >

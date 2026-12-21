@@ -1,53 +1,14 @@
-import { drizzle } from 'drizzle-orm/mysql2';
-import mysql from 'mysql2/promise';
-import 'dotenv/config';
-import * as schema from './schema.js';
+import { deleteApp, initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import { config } from '../config.js';
 
-const pool = mysql.createPool({
-  host: config.DB_HOST,
-  port: config.DB_PORT,
-  user: config.DB_USER,
-  password: config.DB_PASSWORD,
-  database: config.DB_NAME,
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 20,
-  enableKeepAlive: true,
-  keepAliveInitialDelay: 10000,
-});
+export const firebaseApp = initializeApp({ projectId: config.GCLOUD_PROJECT });
+export const db = getFirestore(firebaseApp);
 
-// Pool event monitoring
-pool.on('connection', () => {
-  console.log(JSON.stringify({
-    level: 'debug',
-    message: 'New database connection established',
-    timestamp: new Date().toISOString(),
-  }));
-});
-
-pool.on('acquire', () => {
-  console.log(JSON.stringify({
-    level: 'debug',
-    message: 'Connection acquired from pool',
-    timestamp: new Date().toISOString(),
-  }));
-});
-
-pool.on('release', () => {
-  console.log(JSON.stringify({
-    level: 'debug',
-    message: 'Connection released back to pool',
-    timestamp: new Date().toISOString(),
-  }));
-});
-
-pool.on('enqueue', () => {
-  console.log(JSON.stringify({
-    level: 'warn',
-    message: 'Waiting for available connection slot - pool queueing',
-    timestamp: new Date().toISOString(),
-  }));
-});
-
-export const db = drizzle(pool, { schema, mode: 'default' });
+export async function closeDatabase(): Promise<void> {
+  try {
+    await db.terminate();
+  } finally {
+    await deleteApp(firebaseApp);
+  }
+}

@@ -7,6 +7,7 @@ Accepted (2026-05-28)
 ## Context
 
 The client application was originally built with React + Tailwind + Ionic + Capacitor, targeting iOS and Android via a WebView bridge. The team encountered performance and customization limitations inherent to the WebView approach, particularly around:
+
 - Android-first responsiveness (the primary target platform)
 - Native-feeling navigation transitions and bottom tabs
 - Offline reliability on low-end devices
@@ -27,8 +28,12 @@ Migrate the client from Ionic/Capacitor to React Native with Expo (Expo Router, 
 ## Consequences
 
 - **Positive**: Native navigation, better Android performance, Expo's managed workflow, typed routes
-- **Negative**: The old `client/` directory becomes legacy code. Some Ionic-specific UI patterns need redesign. Existing Capacitor-native plugins (local notifications, splash screen) must be replaced with Expo equivalents.
+- **Negative at migration time**: The former Ionic client became legacy code. Ionic-specific UI patterns and Capacitor-native plugins required Expo replacements.
 - **Neutral**: The server API is unchanged. Zustand + TanStack Query business logic ports over with minimal changes.
+
+## Implementation note
+
+The migration is complete. The current `client/` directory is the Expo/React Native application and is not legacy code. This ADR records the platform decision; current implementation status and remaining role workflows are tracked by the [final v1 plan](../audit/2026-08-31/final-implementation-plan.md).
 
 ## Alternatives considered
 

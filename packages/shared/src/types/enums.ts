@@ -11,23 +11,6 @@ export const ShopStatus = {
 } as const;
 export type ShopStatus = (typeof ShopStatus)[keyof typeof ShopStatus];
 
-export const OrderSource = {
-  SALESMAN: 'salesman',
-  WHATSAPP: 'whatsapp',
-  MEESHO: 'meesho',
-  ADMIN_SELF: 'admin_self',
-} as const;
-export type OrderSource = (typeof OrderSource)[keyof typeof OrderSource];
-
-export const OrderStatus = {
-  PENDING_APPROVAL: 'pending_approval',
-  CONFIRMED: 'confirmed',
-  CANCELLED: 'cancelled',
-  DISPATCHED: 'dispatched',
-  DELIVERED: 'delivered',
-} as const;
-export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];
-
 export const PaymentStatus = {
   UNPAID: 'unpaid',
   PARTIALLY_PAID: 'partially_paid',

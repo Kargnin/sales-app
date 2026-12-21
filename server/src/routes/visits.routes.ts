@@ -1,165 +1,267 @@
-import { Router, Request, Response } from 'express';
-import { v4 as uuidv4 } from 'uuid';
-import { eq, and, desc, sql } from 'drizzle-orm';
-import { db } from '../db/connection.js';
-import { visits, shops, users } from '../db/schema.js';
-import { createVisitSchema } from '@sales-app/shared';
-import { GPS_TOLERANCE_METERS } from '@sales-app/shared';
-import { authenticate, authorize, tenantScope, fieldGuard, validate } from '../middleware/index.js';
-import { haversineDistance, isWithinTolerance } from '../utils/gps.js';
-import { notifyAdmins } from '../services/notification.service.js';
+import { raw, Router } from 'express';
+import {
+  fieldVisitListItemSchema,
+  fieldVisitSessionsQuerySchema,
+  fieldVisitSessionsSchema,
+  hasPermission,
+  submissionSchema,
+  visitForceCloseCommandSchema,
+  createVisitCommandSchema,
+  MAX_VISIT_PHOTO_BYTES,
+  uploadedVisitPhotoSchema,
+  visitPhotoUploadSchema,
+  visitQuerySchema,
+  visitListSchema,
+  visitReviewCommandSchema,
+} from '@sales-app/shared';
+import { CommandError } from '../db/errors.js';
+import { checkActor, entityId, tenantRef } from '../db/schema.js';
+import {
+  authenticate,
+  authorize,
+  parseQuery,
+  validate,
+} from '../middleware/index.js';
+import { memberNames } from '../services/membership.service.js';
+import {
+  adminVisitDetail,
+  checkVisitOwner,
+  fieldVisitSession,
+  shopVisitor,
+} from '../services/visit-detail.service.js';
+import {
+  startVisit,
+  forceCloseVisit,
+  finishVisit,
+  sessionExpired,
+  visitSubmissionStatus,
+} from '../services/visit-session.service.js';
+import {
+  cancelVisitPhotoUpload,
+  readVisitPhoto,
+  uploadVisitPhoto,
+} from '../services/visit-photo.service.js';
+import { reviewVisit } from '../services/order.service.js';
+import { inDateRange, readList, searchPrefix } from './paging.js';
 
 const router = Router();
+router.use(authenticate);
 
-router.use(authenticate, tenantScope);
+const uploadQuery = visitPhotoUploadSchema.omit({ mediaId: true });
 
-// ─── Get Scoped Tenant Visits ─────────────────────────────────────────
-router.get('/', async (req: Request, res: Response): Promise<void> => {
-  try {
-    const tenantId = req.user!.tenantId;
-    const userId = req.user!.sub;
-    const role = req.user!.role;
-
-    const pageParam = req.query.page;
-    const limitParam = req.query.limit;
-    const shopIdQuery = req.query.shopId;
-    const filterShopQuery = req.query.filter_shop;
-
-    let baseWhere = role === 'admin'
-      ? eq(visits.tenantId, tenantId)
-      : and(eq(visits.tenantId, tenantId), eq(visits.salesmanId, userId));
-
-    if (shopIdQuery) {
-      baseWhere = and(baseWhere, eq(visits.shopId, shopIdQuery as string));
-    }
-
-    const isAdmin = role === 'admin';
-
-    const buildQuery = () => {
-      const fields: any = {
-        id: visits.id,
-        tenantId: visits.tenantId,
-        salesmanId: visits.salesmanId,
-        shopId: visits.shopId,
-        shopName: shops.name,
-        latitude: visits.latitude,
-        longitude: visits.longitude,
-        gpsVerified: visits.gpsVerified,
-        photoUrl: visits.photoUrl,
-        notes: visits.notes,
-        visitedAt: visits.visitedAt,
-      };
-
-      if (isAdmin) {
-        fields.salesmanName = users.username;
-      }
-
-      let query = db.select(fields).from(visits).innerJoin(shops, eq(visits.shopId, shops.id));
-
-      if (isAdmin) {
-        query = query.innerJoin(users, eq(visits.salesmanId, users.id));
-      }
-
-      return query;
+router.put(
+  '/photo-uploads/:mediaId',
+  authorize('visits:start'),
+  raw({ type: 'image/jpeg', limit: MAX_VISIT_PHOTO_BYTES, inflate: false }),
+  async (req, res) => {
+    if (!req.is('image/jpeg') || !Buffer.isBuffer(req.body))
+      throw new CommandError(415, 'A JPEG camera capture is required');
+    const upload = {
+      ...parseQuery(uploadQuery, req),
+      mediaId: entityId(req.params.mediaId),
     };
+    const receipt = await uploadVisitPhoto(req.user!, upload, req.body);
+    res.json(uploadedVisitPhotoSchema.parse(receipt));
+  },
+);
 
-    if (pageParam !== undefined) {
-      const page = parseInt(pageParam as string, 10) || 1;
-      const limit = parseInt(limitParam as string, 10) || 10;
-      const offset = (page - 1) * limit;
+router.delete(
+  '/photo-uploads/:mediaId',
+  authorize('visits:start'),
+  async (req, res) => {
+    await cancelVisitPhotoUpload(req.user!, entityId(req.params.mediaId));
+    res.sendStatus(204);
+  },
+);
 
-      const [paginatedVisits, countResult] = await Promise.all([
-        buildQuery()
-          .where(filterShopQuery ? and(baseWhere, eq(shops.name, filterShopQuery as string)) : baseWhere)
-          .orderBy(desc(visits.visitedAt))
-          .limit(limit)
-          .offset(offset),
-        db.select({ value: sql<number>`count(*)` })
-          .from(visits)
-          .innerJoin(shops, eq(visits.shopId, shops.id))
-          .where(filterShopQuery ? and(baseWhere, eq(shops.name, filterShopQuery as string)) : baseWhere),
-      ]);
-
-      const totalCount = Number(countResult[0]?.value || 0);
-      const totalPages = Math.ceil(totalCount / limit);
-
-      res.json({
-        visits: paginatedVisits,
-        pagination: { totalCount, totalPages, currentPage: page, limit },
-      });
-    } else {
-      const allVisits = await buildQuery()
-        .where(filterShopQuery ? and(baseWhere, eq(shops.name, filterShopQuery as string)) : baseWhere)
-        .orderBy(desc(visits.visitedAt));
-
-      res.json(allVisits);
-    }
-  } catch (error) {
-    console.error('Error fetching visits:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
+router.get('/:visitId/photo', authorize('visits:read'), async (req, res) => {
+  const jpeg = await readVisitPhoto(req.user!, entityId(req.params.visitId));
+  res.type('image/jpeg').send(jpeg);
 });
 
-// ─── Create Visit Check-In (Salesmen Only) ────────────────────────────
+router.get('/sessions', authorize('visits:complete'), async (req, res) => {
+  const actor = req.user!;
+  const filters = parseQuery(fieldVisitSessionsQuerySchema, req);
+  const { shopId } = filters;
+  // Both finish paths either resolve the Visit or put it in the review queue.
+  // Expiry and force-close alone leave it available for a late finish.
+  let query = tenantRef(actor.tenantId)
+    .collection('visits')
+    .where('salesmanId', '==', actor.sub)
+    .where('resolvedAt', '==', null)
+    .where('readyForReview', '==', false);
+  if (shopId) query = query.where('shopId', '==', shopId);
+  const serverTime = new Date().toISOString();
+  const page = await readList(
+    query.select(...fieldVisitListItemSchema.keyof().options),
+    filters,
+    actor,
+    'sessions',
+    [['startedAt', 'desc']],
+    (visit) => {
+      checkVisitOwner(actor, visit);
+      return sessionExpired(visit, serverTime)
+        ? { ...visit, sessionStatus: 'expired' }
+        : visit;
+    },
+    async (tx) => {
+      await checkActor(tx, actor, 'visits:complete');
+      return {
+        serverTime,
+        visitor: shopId
+          ? await shopVisitor(tx, actor, shopId, serverTime)
+          : null,
+      };
+    },
+  );
+  res.json(fieldVisitSessionsSchema.parse(page));
+});
+
+router.get(
+  '/sessions/:visitId',
+  authorize('visits:complete'),
+  async (req, res) => {
+    res.json(await fieldVisitSession(req.user!, entityId(req.params.visitId)));
+  },
+);
+
+router.get(
+  '/submissions/:submissionId',
+  authorize('visits:start'),
+  async (req, res) => {
+    res.json(
+      await visitSubmissionStatus(req.user!, entityId(req.params.submissionId)),
+    );
+  },
+);
+
+router.get('/', authorize('visits:read'), async (req, res) => {
+  const { tenantId, role, sub } = req.user!;
+  const filters = parseQuery(visitQuerySchema, req);
+  let query = inDateRange(
+    tenantRef(tenantId).collection('visits'),
+    'startedAt',
+    filters,
+  );
+  const readAll = hasPermission(role, 'visits:read-all');
+  if (!readAll && filters.queue)
+    throw new CommandError(403, 'Only the Admin may review Visits');
+  if (!readAll && filters.salesmanId && filters.salesmanId !== sub)
+    throw new CommandError(403, 'Cannot read another Salesman’s visits');
+  const salesmanId = readAll ? filters.salesmanId : sub;
+  if (salesmanId) query = query.where('salesmanId', '==', salesmanId);
+  if (filters.queue) query = query.where('readyForReview', '==', true);
+  else if (filters.reviewStatus)
+    query = query.where('reviewStatus', '==', filters.reviewStatus);
+  if (filters.shopId) query = query.where('shopId', '==', filters.shopId);
+  if (filters.shopName)
+    query = query.where('shopNameKey', '==', filters.shopName.toLowerCase());
+  query = searchPrefix(query, 'shopNameKey', filters.search);
+  const now = new Date().toISOString();
+  let names: Map<string, string>;
+  const page = await readList(
+    query.select(
+      'id',
+      'tenantId',
+      'shopId',
+      'shopName',
+      'shopNameKey',
+      'salesmanId',
+      'startedAt',
+      'expiresAt',
+      'sessionStatus',
+      'reviewStatus',
+      'lateCompletedAt',
+      'readyForReview',
+    ),
+    filters,
+    req.user!,
+    'visits',
+    filters.search
+      ? [
+          ['shopNameKey', 'asc'],
+          ['startedAt', 'desc'],
+        ]
+      : [['startedAt', 'desc']],
+    (visit) => ({
+      id: visit.id,
+      tenantId,
+      shopId: visit.shopId,
+      shopName: visit.shopName,
+      salesmanId: visit.salesmanId,
+      startedAt: visit.startedAt,
+      expiresAt: visit.expiresAt,
+      sessionStatus: sessionExpired(visit, now)
+        ? 'expired'
+        : visit.sessionStatus,
+      reviewStatus: visit.reviewStatus,
+      lateCompletedAt: visit.lateCompletedAt ?? null,
+      salesmanName: names.get(visit.salesmanId),
+      canReview: readAll && visit.readyForReview,
+    }),
+    async (tx, rows) => {
+      const [visits] = await Promise.all([
+        rows(),
+        checkActor(tx, req.user!, 'visits:read'),
+      ]);
+      if (visits.some((visit) => visit.tenantId !== tenantId))
+        throw new CommandError(404, 'Visit not found');
+      if (visits.length)
+        names = await memberNames(
+          tx,
+          tenantId,
+          new Set(visits.map((visit) => visit.salesmanId)),
+        );
+      return {};
+    },
+  );
+  res.json(visitListSchema.parse(page));
+});
+
+router.get('/:visitId', authorize('visits:read-all'), async (req, res) => {
+  res.json(await adminVisitDetail(req.user!, entityId(req.params.visitId)));
+});
+
 router.post(
   '/',
-  authorize('salesman'),
-  fieldGuard({
-    salesman: { reject: ['id', 'tenantId', 'salesmanId', 'gpsVerified'] },
-  }),
-  validate(createVisitSchema),
-  async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { shopId, latitude, longitude, photoUrl, notes } = req.body;
-    const tenantId = req.user!.tenantId;
-    const salesmanId = req.user!.sub;
+  authorize('visits:start'),
+  validate(createVisitCommandSchema),
+  async (req, res) => {
+    res.status(201).json(await startVisit(req.user!, req.body));
+  },
+);
 
-    const targetShop = await db.query.shops.findFirst({
-      where: and(eq(shops.id, shopId), eq(shops.tenantId, tenantId)),
-    });
+router.post(
+  '/:visitId/complete',
+  authorize('visits:complete'),
+  validate(submissionSchema),
+  async (req, res) => {
+    res.json(
+      await finishVisit(req.user!, entityId(req.params.visitId), req.body),
+    );
+  },
+);
 
-    if (!targetShop) {
-      res.status(404).json({ error: 'Shop not found' });
-      return;
-    }
+router.post(
+  '/:visitId/force-close',
+  authorize('visits:force-close'),
+  validate(visitForceCloseCommandSchema),
+  async (req, res) => {
+    res.json(
+      await forceCloseVisit(req.user!, entityId(req.params.visitId), req.body),
+    );
+  },
+);
 
-    if (targetShop.status !== 'approved') {
-      res.status(400).json({ error: 'Cannot check in to a shop that is not approved.' });
-      return;
-    }
-
-    let gpsVerified = false;
-    if (targetShop.latitude && targetShop.longitude) {
-      const shopLat = parseFloat(targetShop.latitude);
-      const shopLon = parseFloat(targetShop.longitude);
-      const distance = haversineDistance(latitude, longitude, shopLat, shopLon);
-      gpsVerified = isWithinTolerance(distance, GPS_TOLERANCE_METERS);
-    }
-
-    const visitId = uuidv4();
-
-    await db.insert(visits).values({
-      id: visitId,
-      tenantId,
-      salesmanId,
-      shopId,
-      latitude: String(latitude),
-      longitude: String(longitude),
-      gpsVerified,
-      photoUrl: photoUrl || null,
-      notes: notes || null,
-    });
-
-    const newVisit = await db.query.visits.findFirst({ where: eq(visits.id, visitId) });
-
-    await notifyAdmins(tenantId, 'New Check-in',
-      `A salesman checked into ${targetShop.name}.`, 'new_visit', salesmanId);
-
-    res.status(201).json(newVisit);
-  } catch (error) {
-    console.error('Error recording visit:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
+router.post(
+  '/:visitId/review',
+  authorize('visits:review'),
+  validate(visitReviewCommandSchema),
+  async (req, res) => {
+    res.json(
+      await reviewVisit(req.user!, entityId(req.params.visitId), req.body),
+    );
+  },
+);
 
 export default router;

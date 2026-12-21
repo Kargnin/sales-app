@@ -1,231 +1,181 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { Timestamp } from 'firebase-admin/firestore';
+import type {
+  CollectionReference,
+  Transaction,
+} from 'firebase-admin/firestore';
 import {
-  mysqlTable,
-  varchar,
-  mysqlEnum,
-  timestamp,
-  decimal,
-  int,
-  boolean,
-  text,
-  date,
-  customType,
-} from 'drizzle-orm/mysql-core';
+  entityIdSchema,
+  hasPermission,
+  isAvailableShop,
+  type AuthPayload,
+  type Permission,
+  type Product as ProductData,
+  type Shop,
+  type TenantClosure,
+  type TenantSettings,
+} from '@sales-app/shared';
+import { db } from './connection.js';
+import { CommandError } from './errors.js';
 
-export type ShopOwner = { name?: string; phone?: string };
+export interface Tenant extends Partial<TenantClosure> {
+  id: string;
+  name: string;
+  adminId: string;
+  status: 'active' | 'closing' | 'closed';
+  settings: TenantSettings;
+  teamVersion: number;
+  createdAt: string;
+}
 
-// Stores a JSON array in a TEXT column, transparently stringifying on write
-// and parsing on read so the API contract stays `ShopOwner[] | null`.
-const jsonText = customType<{
-  data: ShopOwner[] | null;
-  driverData: string | null;
-}>({
-  dataType() {
-    return 'text';
-  },
-  toDriver(value) {
-    return value === null ? null : JSON.stringify(value);
-  },
-  fromDriver(value) {
-    return value === null ? null : JSON.parse(value);
-  },
-});
+export interface Identity {
+  id: string;
+  email: string;
+  sid: string;
+}
 
-// ─── Tenants ───────────────────────────────────────────
-export const tenants = mysqlTable('tenants', {
-  id: varchar('id', { length: 36 }).primaryKey(),
-  name: varchar('name', { length: 255 }).notNull(),
-  tier: mysqlEnum('tier', ['free', 'premium']).default('free').notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
-});
+export interface Membership {
+  id: string;
+  tenantId: string;
+  role: AuthPayload['role'];
+  username: string;
+  email: string;
+  phone: string | null;
+  status: 'active' | 'inactive' | 'offboarding';
+  tokenVersion: number;
+  pendingActivation: boolean;
+  invitationId?: string;
+  createdAt: string;
+}
 
-// ─── Users ─────────────────────────────────────────────
-export const users = mysqlTable('users', {
-  id: varchar('id', { length: 36 }).primaryKey(),
-  tenantId: varchar('tenant_id', { length: 36 })
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  username: varchar('username', { length: 100 }).notNull().unique(),
-  email: varchar('email', { length: 255 }),
-  phone: varchar('phone', { length: 20 }),
-  passwordHash: varchar('password_hash', { length: 255 }).notNull(),
-  role: mysqlEnum('role', ['admin', 'salesman']).default('salesman').notNull(),
-  status: mysqlEnum('status', ['active', 'inactive'])
-    .default('active')
-    .notNull(),
-  tokenVersion: int('token_version').default(0).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export type Product = ProductData & { nameKey: string };
+export type StoredShop = Shop & {
+  nameKey: string;
+  rejectionReason: string | null;
+};
+export type {
+  Shop,
+  ShopReferenceLocationRevision as Revision,
+} from '@sales-app/shared';
 
-// ─── Shops ─────────────────────────────────────────────
-export const shops = mysqlTable('shops', {
-  id: varchar('id', { length: 36 }).primaryKey(),
-  tenantId: varchar('tenant_id', { length: 36 })
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  name: varchar('name', { length: 255 }).notNull(),
-  ownerName: varchar('owner_name', { length: 150 }),
-  phone: varchar('phone', { length: 20 }).notNull(),
-  address: text('address'),
-  imageUrl: varchar('image_url', { length: 500 }),
-  additionalOwners: jsonText('additional_owners'),
-  latitude: decimal('latitude', { precision: 10, scale: 8 }),
-  longitude: decimal('longitude', { precision: 11, scale: 8 }),
-  status: mysqlEnum('status', ['approved', 'pending_approval', 'rejected'])
-    .default('approved')
-    .notNull(),
-  createdByUserId: varchar('created_by_user_id', { length: 36 }).references(
-    () => users.id,
-    { onDelete: 'set null' },
-  ),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+// Firestore doc() accepts nested paths. Request parameters must select one document.
+export function entityId(value: unknown) {
+  const parsed = entityIdSchema.safeParse(value);
+  if (!parsed.success)
+    throw new CommandError(400, 'Invalid resource identifier');
+  return parsed.data;
+}
 
-// ─── Visits ────────────────────────────────────────────
-export const visits = mysqlTable('visits', {
-  id: varchar('id', { length: 36 }).primaryKey(),
-  tenantId: varchar('tenant_id', { length: 36 })
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  salesmanId: varchar('salesman_id', { length: 36 })
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  shopId: varchar('shop_id', { length: 36 })
-    .notNull()
-    .references(() => shops.id, { onDelete: 'cascade' }),
-  latitude: decimal('latitude', { precision: 10, scale: 8 }),
-  longitude: decimal('longitude', { precision: 11, scale: 8 }),
-  gpsVerified: boolean('gps_verified').default(false).notNull(),
-  photoUrl: varchar('photo_url', { length: 500 }),
-  notes: text('notes'),
-  visitedAt: timestamp('visited_at').defaultNow().notNull(),
-});
+export const identityKey = (value: string) =>
+  createHash('sha256').update(value.trim().toLowerCase()).digest('hex');
 
-// ─── Products ──────────────────────────────────────────
-export const products = mysqlTable('products', {
-  id: varchar('id', { length: 36 }).primaryKey(),
-  tenantId: varchar('tenant_id', { length: 36 })
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  name: varchar('name', { length: 255 }).notNull(),
-  sku: varchar('sku', { length: 100 }),
-  price: decimal('price', { precision: 10, scale: 2 }).notNull(),
-  stockQuantity: int('stock_quantity').default(0).notNull(),
-  imageUrl: varchar('image_url', { length: 500 }),
-  category: varchar('category', { length: 100 }),
-  description: text('description'),
-  unit: varchar('unit', { length: 50 }),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+// Both provider provisioning and direct creation need the same stable UUID.
+// A reservation alone conveys no membership and cannot start a session.
+export async function reserveUserId(tx: Transaction, email: string) {
+  const ref = db.collection('identityIds').doc(identityKey(email));
+  const reservation = await tx.get(ref);
+  if (reservation.exists) return entityId(reservation.get('id'));
+  const id = randomUUID();
+  tx.create(ref, { id });
+  return id;
+}
 
-// ─── Orders ────────────────────────────────────────────
-export const orders = mysqlTable('orders', {
-  id: varchar('id', { length: 36 }).primaryKey(),
-  tenantId: varchar('tenant_id', { length: 36 })
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  shopId: varchar('shop_id', { length: 36 })
-    .notNull()
-    .references(() => shops.id, { onDelete: 'cascade' }),
-  salesmanId: varchar('salesman_id', { length: 36 }).references(
-    () => users.id,
-    { onDelete: 'set null' },
-  ),
-  orderSource: mysqlEnum('order_source', [
-    'salesman',
-    'whatsapp',
-    'meesho',
-    'admin_self',
-  ]).notNull(),
-  status: mysqlEnum('status', [
-    'pending_approval',
-    'confirmed',
-    'cancelled',
-    'dispatched',
-    'delivered',
-  ])
-    .default('confirmed')
-    .notNull(),
-  paymentStatus: mysqlEnum('payment_status', [
-    'unpaid',
-    'partially_paid',
-    'paid',
-  ])
-    .default('unpaid')
-    .notNull(),
-  creditDueDate: date('credit_due_date'),
-  cancellationToken: varchar('cancellation_token', { length: 64 }).unique(),
-  cancellationWindowExpiresAt: timestamp('cancellation_window_expires_at'),
-  totalAmount: decimal('total_amount', { precision: 12, scale: 2 })
-    .default('0.00')
-    .notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
-});
+export const sessions = db.collection('sessions');
 
-// ─── Order Items ───────────────────────────────────────
-export const orderItems = mysqlTable('order_items', {
-  id: varchar('id', { length: 36 }).primaryKey(),
-  orderId: varchar('order_id', { length: 36 })
-    .notNull()
-    .references(() => orders.id, { onDelete: 'cascade' }),
-  productId: varchar('product_id', { length: 36 })
-    .notNull()
-    .references(() => products.id, { onDelete: 'cascade' }),
-  quantity: int('quantity').notNull(),
-  unitPrice: decimal('unit_price', { precision: 10, scale: 2 }).notNull(),
-  subtotal: decimal('subtotal', { precision: 12, scale: 2 }).notNull(),
-});
+// Deactivate membership and revoke the same sessions used by the Firebase
+// rules atomically. Call after all other transaction reads.
+export async function removeSessions(tx: Transaction, ...ids: string[]) {
+  const owned = await tx.get(sessions.where('userId', 'in', ids));
+  for (const session of owned.docs) tx.delete(session.ref);
+}
 
-// ─── Payments ──────────────────────────────────────────
-export const payments = mysqlTable('payments', {
-  id: varchar('id', { length: 36 }).primaryKey(),
-  tenantId: varchar('tenant_id', { length: 36 })
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  orderId: varchar('order_id', { length: 36 })
-    .notNull()
-    .references(() => orders.id, { onDelete: 'cascade' }),
-  amountPaid: decimal('amount_paid', { precision: 12, scale: 2 }).notNull(),
-  paymentMethod: mysqlEnum('payment_method', [
-    'cash',
-    'upi',
-    'bank_transfer',
-  ]).notNull(),
-  paymentDate: timestamp('payment_date').defaultNow().notNull(),
-  notes: text('notes'),
-});
+async function checkLiveSession(tx: Transaction, id: string, sid: string) {
+  const session = (await tx.get(sessions.doc(sid))).data();
+  if (
+    session?.userId !== id ||
+    typeof session.token !== 'string' ||
+    !session.token ||
+    !(session.expiresAt instanceof Timestamp) ||
+    session.expiresAt.toMillis() <= Date.now()
+  )
+    throw new CommandError(401, 'Session is no longer active');
+}
 
-// ─── Audit Logs ─────────────────────────────────────────
-export const auditLogs = mysqlTable('audit_logs', {
-  id: varchar('id', { length: 36 }).primaryKey(),
-  tableName: varchar('table_name', { length: 50 }).notNull(),
-  operation: varchar('operation', { length: 20 }).notNull(), // 'INSERT', 'UPDATE', 'DELETE'
-  entityId: varchar('entity_id', { length: 36 }).notNull(),
-  oldData: text('old_data'), // JSON string
-  newData: text('new_data'), // JSON string
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+// Registration has a provider identity but no active membership yet.
+export async function checkSession(tx: Transaction, identity: Identity) {
+  const [user] = await Promise.all([
+    tx.get(db.collection('users').doc(identity.id)),
+    checkLiveSession(tx, identity.id, identity.sid),
+  ]);
+  if (
+    user.get('emailVerified') !== true ||
+    user.get('email') !== identity.email
+  )
+    throw new CommandError(401, 'Verified account required');
+}
 
-// ─── Notifications ──────────────────────────────────────
-export const notifications = mysqlTable('notifications', {
-  id: varchar('id', { length: 36 }).primaryKey(),
-  tenantId: varchar('tenant_id', { length: 36 })
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  userId: varchar('user_id', { length: 36 })
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  title: varchar('title', { length: 255 }).notNull(),
-  message: text('message').notNull(),
-  type: mysqlEnum('type', [
-    'shop_approval',
-    'order_status',
-    'system',
-    'new_order',
-    'new_visit',
-  ]).notNull(),
-  isRead: boolean('is_read').default(false).notNull(),
-  relatedEntityId: varchar('related_entity_id', { length: 36 }),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export const memberships = db.collection(
+  'memberships',
+) as CollectionReference<Membership>;
+export const membershipRef = (id: string) => memberships.doc(id);
+const tenants = db.collection('tenants') as CollectionReference<Tenant>;
+export const tenantRef = (id: string) => tenants.doc(id);
+export const shops = (tenantId: string) =>
+  tenantRef(tenantId).collection('shops') as CollectionReference<StoredShop>;
+export const products = (tenantId: string) =>
+  tenantRef(tenantId).collection('products') as CollectionReference<Product>;
+
+// History retains the submitted Shop name. Only a currently available Shop
+// can be opened from a Salesman's Visit or Order.
+export async function availableShopLink(
+  tx: Transaction,
+  tenantId: string,
+  shopId: string,
+) {
+  const shop = (await tx.get(shops(tenantId).doc(entityId(shopId)))).data();
+  if (shop?.tenantId !== tenantId || shop.id !== shopId)
+    throw new CommandError(404, 'Shop not found');
+  return isAvailableShop(shop);
+}
+
+export function activeTenant(
+  actor: AuthPayload,
+  user: Membership | undefined,
+  tenant: Tenant | undefined,
+) {
+  if (
+    user?.id !== actor.sub ||
+    user.status !== 'active' ||
+    user.pendingActivation !== false ||
+    user.tenantId !== actor.tenantId ||
+    user.role !== actor.role ||
+    !Number.isInteger(user.tokenVersion) ||
+    user.tokenVersion !== actor.tokenVersion ||
+    (actor.role !== 'admin' && actor.role !== 'salesman') ||
+    tenant?.status !== 'active' ||
+    tenant.id !== actor.tenantId ||
+    !entityIdSchema.safeParse(tenant.adminId).success ||
+    (actor.role === 'admin') !== (tenant.adminId === actor.sub)
+  ) {
+    throw new CommandError(401, 'Session is no longer active');
+  }
+  return tenant;
+}
+
+// Recheck session and membership in the same transaction as each mutation.
+// A concurrent revocation or closure must prevent the mutation from committing.
+export async function checkActor(
+  tx: Transaction,
+  actor: AuthPayload,
+  permission?: Permission,
+) {
+  const [user, tenant] = await Promise.all([
+    tx.get(membershipRef(actor.sub)),
+    tx.get(tenantRef(actor.tenantId)),
+    checkLiveSession(tx, actor.sub, actor.sid),
+  ]);
+  const current = activeTenant(actor, user.data(), tenant.data());
+  if (permission && !hasPermission(actor.role, permission))
+    throw new CommandError(403, 'Forbidden: Insufficient permissions');
+  return current;
+}

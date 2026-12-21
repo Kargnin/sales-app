@@ -1,56 +1,41 @@
-import { useCallback } from "react";
-import { TouchableOpacity, StyleSheet } from "react-native";
+import { useWindowDimensions } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Button } from "../../components/ui/button";
 import { Text } from "../../components/ui/text";
+import { useThemeColor } from "../../components/ui/use-theme-color";
 
-interface ShopViewToggleFABProps {
-  viewMode: "grid" | "map";
-  onToggle: () => void;
-}
+const icons = {
+  Map: "map-outline",
+  List: "list-outline",
+  Grid: "grid-outline",
+} as const;
 
 export function ShopViewToggleFAB({
-  viewMode,
+  destination,
   onToggle,
-}: ShopViewToggleFABProps) {
-  const insets = useSafeAreaInsets();
-  const isGrid = viewMode === "grid";
-
-  const handleToggle = useCallback(() => {
-    onToggle();
-  }, [onToggle]);
-
+}: {
+  destination: keyof typeof icons;
+  onToggle: () => void;
+}) {
+  const { width, fontScale } = useWindowDimensions();
+  const white = useThemeColor("surface");
   return (
-    <TouchableOpacity
-      onPress={handleToggle}
-      activeOpacity={0.85}
-      accessibilityRole="button"
-      accessibilityLabel={isGrid ? "Switch to Map view" : "Switch to Grid view"}
-      className="absolute right-5 flex-row items-center justify-center bg-midnight rounded-full px-5 py-3.5 shadow-xl border border-stone-border/20 z-50 gap-2"
-      style={[styles.fabShadow, { bottom: insets.bottom + 80 }]}
+    <Button
+      onPress={onToggle}
+      accessibilityLabel={`Switch to ${destination} view`}
+      className="px-3 py-2 gap-1.5"
     >
-      <Ionicons
-        name={isGrid ? "map-outline" : "grid-outline"}
-        size={22}
-        color="#ffffff"
-      />
-      <Text
-        variant="label-medium"
-        color="surface"
-        className="font-semibold text-sm"
-      >
-        {isGrid ? "Map View" : "Grid View"}
+      {width / fontScale >= 360 && (
+        <Ionicons
+          name={icons[destination]}
+          size={18}
+          color={white}
+          accessible={false}
+        />
+      )}
+      <Text variant="label-medium" color="surface" selectable={false}>
+        {destination}
       </Text>
-    </TouchableOpacity>
+    </Button>
   );
 }
-
-const styles = StyleSheet.create({
-  fabShadow: {
-    shadowColor: "#121212",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-});

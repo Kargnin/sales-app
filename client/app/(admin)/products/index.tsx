@@ -1,210 +1,168 @@
-import { useCallback } from "react";
-import { View, ScrollView, RefreshControl, TouchableOpacity, Alert } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { useState } from "react";
+import { FlatList, View } from "react-native";
 import { router } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useQueryClient } from "@tanstack/react-query";
+import { useAdminLayout } from "../../../src/components/layout/use-admin-layout";
 import { Text } from "../../../src/components/ui/text";
 import { Button } from "../../../src/components/ui/button";
-import { Card } from "../../../src/components/ui/card";
+import { LoadError } from "../../../src/components/shared/LoadError";
+import {
+  useCursorPages,
+  useListSearch,
+} from "../../../src/hooks/useCursorPages";
+import { PageControls } from "../../../src/components/shared/PageControls";
+import { usePrefetchProduct } from "../../../src/hooks/queries/useProduct";
 import { useProducts } from "../../../src/hooks/queries/useProducts";
-import { ProductCard, AddProductCard } from "../../../src/features/products";
-import { FilterToolbar, type SortOption, type FilterOption } from "../../../src/components/shared/FilterToolbar";
-import { useAuthStore } from "../../../src/stores/authStore";
-import { apiClient } from "../../../src/lib/apiClient";
-import type { Product } from "../../../src/types";
-
-const sortOptions: SortOption<Product>[] = [
-  {
-    key: "name",
-    label: "Name",
-    compare: (a, b) => a.name.localeCompare(b.name),
-  },
-  {
-    key: "price_asc",
-    label: "Price: Low to High",
-    compare: (a, b) => parseFloat(a.price) - parseFloat(b.price),
-  },
-  {
-    key: "price_desc",
-    label: "Price: High to Low",
-    compare: (a, b) => parseFloat(b.price) - parseFloat(a.price),
-  },
-  {
-    key: "stock",
-    label: "Stock",
-    compare: (a, b) => a.stockQuantity - b.stockQuantity,
-  },
-];
-
-const filterOptions: FilterOption<Product>[] = [
-  {
-    key: "drinks",
-    label: "Drinks",
-    predicate: (p) => p.category === "Drinks",
-  },
-  {
-    key: "snacks",
-    label: "Snacks",
-    predicate: (p) => p.category === "Snacks",
-  },
-  {
-    key: "dairy",
-    label: "Dairy",
-    predicate: (p) => p.category === "Dairy",
-  },
-  {
-    key: "pantry",
-    label: "Pantry",
-    predicate: (p) => p.category === "Pantry",
-  },
-];
-
-function SkeletonGrid() {
-  return (
-    <View className="flex-row flex-wrap px-4 gap-3 pt-4">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <Card key={i} className="w-[48%] gap-3 opacity-60">
-          <View className="w-full h-32 bg-stone-border rounded-lg" />
-          <View className="gap-2.5 p-1">
-            <View className="bg-stone-border rounded w-[50%] h-3" />
-            <View className="bg-stone-border rounded w-[90%] h-4" />
-            <View className="bg-stone-border rounded w-[60%] h-5" />
-            <View className="bg-stone-border rounded w-[40%] h-3" />
-          </View>
-        </Card>
-      ))}
-    </View>
-  );
-}
-
-function ErrorState({ onRetry }: { onRetry: () => void }) {
-  return (
-    <View className="px-4 pt-4">
-      <Card className="items-center gap-3 border-ember-orange bg-surface-recessed">
-        <Ionicons name="alert-circle-outline" size={24} color="#ff3e00" />
-        <Text variant="body" color="ember" className="text-center">
-          Failed to load products. Pull down to retry or tap below.
-        </Text>
-        <Button variant="secondary" onPress={onRetry}>
-          Retry
-        </Button>
-      </Card>
-    </View>
-  );
-}
+import { useOnline } from "../../../src/hooks/useOnline";
+import { ProductCard } from "../../../src/features/products/ProductCard";
+import {
+  FilterToolbar,
+  type NameSort,
+} from "../../../src/components/shared/FilterToolbar";
+import { AccessDenied } from "../../../src/components/layout/route-guard";
+import { ApiError } from "../../../src/lib/apiClient";
 
 export default function ProductCatalogScreen() {
-  const insets = useSafeAreaInsets();
-  const queryClient = useQueryClient();
-  const { data: products, isLoading, isError, refetch, isRefetching } = useProducts();
-  const isAdmin = useAuthStore((s) => s.user?.role === "admin");
-
-  const handleProductPress = useCallback((product: Product) => {
-    router.push(`/(admin)/products/${product.id}`);
-  }, []);
-
-  const handleAddProduct = useCallback(() => {
-    router.push("/(admin)/products/new");
-  }, []);
-
-  const handleProductLongPress = useCallback((product: Product) => {
-    Alert.alert(
-      "Delete Product",
-      `Delete "${product.name}"? This cannot be undone.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await apiClient(`/api/products/${product.id}`, { method: "DELETE" });
-              queryClient.invalidateQueries({ queryKey: ["products"] });
-            } catch (err) {
-              Alert.alert("Error", err instanceof Error ? err.message : "Failed to delete");
-            }
-          },
-        },
-      ],
-    );
-  }, [queryClient]);
+  const { columns, contentWidth } = useAdminLayout();
+  const prefetch = usePrefetchProduct();
+  const online = useOnline();
+  const pages = useCursorPages();
+  const { input, setInput, search } = useListSearch(pages.reset);
+  const [sort, setSort] = useState<NameSort>("name_asc");
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const { data, isPending, error, refetch, isRefetching, isFetching } =
+    useProducts({
+      ...pages.position,
+      search,
+      sort: sort === "name_desc" ? sort : undefined,
+      includeArchived: includeArchived ? "true" : undefined,
+    });
+  if (error instanceof ApiError && error.status === 403)
+    return <AccessDenied />;
+  const showResults =
+    data && (data.products.length > 0 || (online && !error && !isFetching));
 
   return (
     <View className="flex-1 bg-canvas">
-      {isLoading ? (
-        <SkeletonGrid />
-      ) : isError ? (
-        <ErrorState onRetry={refetch} />
-      ) : (
+      <View className="flex-1 w-full max-w-5xl self-center">
         <FilterToolbar
-          data={products ?? []}
-          searchPlaceholder="Search products..."
-          searchKeys={["name", "sku", "category"]}
-          filterOptions={filterOptions}
-          sortOptions={sortOptions}
-        >
-          {(filtered) => (
-            <ScrollView
-              refreshControl={
-                <RefreshControl
-                  refreshing={isRefetching}
-                  onRefresh={refetch}
-                  tintColor="#343433"
-                  colors={["#343433"]}
-                />
-              }
-              contentContainerStyle={{ paddingBottom: insets.bottom + 80 }}
-            >
-              {filtered.length === 0 ? (
-                <View className="items-center px-8 pt-12">
-                  <View className="w-20 h-20 rounded-full bg-surface-recessed items-center justify-center mb-4">
-                    <Ionicons name="cube-outline" size={40} color="#848281" />
-                  </View>
-                  <Text variant="heading-sm" color="charcoal" className="text-center mb-2">
-                    No products yet
-                  </Text>
-                  <Text variant="body" color="ash" className="text-center leading-6">
-                    Tap the + button to add your first product.
-                  </Text>
-                </View>
-              ) : (
-                <View className="flex-row flex-wrap px-4 gap-3 pt-3">
-                  {filtered.map((product) => (
-                    <View key={product.id} className="w-[48%]">
-                      <ProductCard
-                        product={product}
-                        onPress={() => handleProductPress(product)}
-                        onLongPress={isAdmin ? () => handleProductLongPress(product) : undefined}
-                      />
-                    </View>
-                  ))}
-                  <AddProductCard onPress={handleAddProduct} />
-                </View>
-              )}
-            </ScrollView>
+          searchPlaceholder="Search products by name"
+          searchMaxLength={120}
+          search={input}
+          onSearchChange={setInput}
+          sort={sort}
+          onSortChange={(value) => {
+            pages.reset();
+            setSort(value);
+          }}
+          includeArchived={includeArchived}
+          onIncludeArchivedChange={(value) => {
+            pages.reset();
+            setIncludeArchived(value);
+          }}
+        />
+        <View className="flex-row flex-wrap gap-3 items-center justify-between px-4 pb-2">
+          <Text
+            variant="label-medium"
+            className="flex-1"
+            accessibilityLiveRegion="polite"
+          >
+            {showResults &&
+              `${data.pagination.totalCount} ${data.pagination.totalCount === 1 ? "product" : "products"}`}
+            {includeArchived && " · Including archived"}
+            {sort === "name_desc" && " · Z–A"}
+          </Text>
+          <Button
+            className="px-4"
+            onPress={() => router.push("/(admin)/products/new")}
+          >
+            Add Product
+          </Button>
+        </View>
+        <FlatList
+          key={`${columns}-${pages.cursor}-${search}-${sort}-${includeArchived}`}
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{
+            paddingHorizontal: 10,
+            paddingBottom: 16,
+          }}
+          numColumns={columns}
+          data={data?.products}
+          keyExtractor={(item) => item.id}
+          refreshing={online && isRefetching}
+          onRefresh={online ? refetch : undefined}
+          ListHeaderComponent={
+            !online ? (
+              <Text role="alert" className="p-2">
+                {data?.products.length
+                  ? "You’re offline. Showing saved products."
+                  : data
+                    ? "You’re offline. Reconnect to refresh products."
+                    : "Reconnect to load the catalog."}
+              </Text>
+            ) : error ? (
+              <LoadError
+                message={
+                  data?.products.length
+                    ? "Couldn’t refresh the catalog. Showing saved products."
+                    : error.message
+                }
+                onRetry={refetch}
+                retrying={isFetching}
+              />
+            ) : isRefetching && process.env.EXPO_OS === "web" ? (
+              <Text role="status">Refreshing catalog…</Text>
+            ) : null
+          }
+          ListEmptyComponent={
+            isPending && online ? (
+              <View
+                accessible
+                accessibilityLabel="Loading products"
+                className="gap-3 px-1.5"
+              >
+                <View className="h-24 bg-stone-border rounded-10" />
+                <View className="h-24 bg-stone-border rounded-10" />
+              </View>
+            ) : showResults ? (
+              <Text className="p-4 text-center">
+                {pages.cursor
+                  ? "No more products. Go back to the previous page."
+                  : search
+                    ? "No products start with that name."
+                    : includeArchived
+                      ? "No products yet. Add your first product."
+                      : "No active products. Add a product or include archived products in filters."}
+              </Text>
+            ) : null
+          }
+          renderItem={({ item }) => (
+            <View style={{ width: `${100 / columns}%` }}>
+              <ProductCard
+                product={item}
+                compact={(contentWidth - 20) / columns < 225}
+                onIntent={() => prefetch(item)}
+                onPress={() =>
+                  router.push({
+                    pathname: "/(admin)/products/[id]",
+                    params: {
+                      id: item.id,
+                      ...(item.archivedAt && { archived: "true" }),
+                    },
+                  })
+                }
+              />
+            </View>
           )}
-        </FilterToolbar>
-      )}
-
-      {/* FAB: Add Product */}
-      <TouchableOpacity
-        onPress={handleAddProduct}
-        className="absolute w-14 h-14 rounded-full bg-midnight items-center justify-center right-5"
-        style={{
-          bottom: insets.bottom + 76,
-          shadowColor: "#121212",
-          shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: 0.25,
-          shadowRadius: 8,
-          elevation: 6,
-        }}
-        activeOpacity={0.85}
-        accessibilityLabel="Add new product"
-        accessibilityRole="button"
-      >
-        <Ionicons name="add" size={28} color="#ffffff" />
-      </TouchableOpacity>
+          ListFooterComponent={
+            data || error || !online ? (
+              <View className="px-1.5 pt-3">
+                <PageControls pagination={data?.pagination} pages={pages} />
+              </View>
+            ) : null
+          }
+        />
+      </View>
     </View>
   );
 }

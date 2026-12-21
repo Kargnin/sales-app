@@ -1,181 +1,134 @@
-import React from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react-native";
+import { useState, type ComponentProps } from "react";
+import {
+  render,
+  screen,
+  userEvent,
+  fireEvent,
+} from "@testing-library/react-native";
 import { ShopMapView } from "../../../features/shops/ShopMapView";
-import type { Shop } from "../../../types";
+import { mapItem, store, bakery } from "../../../test/shop-fixtures";
 
-// Mock shops
-const mockShops: Shop[] = [
-  {
-    id: "shop-1",
-    tenantId: "tenant-1",
-    name: "Apex Electronics",
-    ownerName: "John Doe",
-    phone: "+1234567890",
-    address: "123 Tech Street",
-    latitude: "19.0760",
-    longitude: "72.8777",
-    status: "approved",
-    createdAt: "2026-01-01T00:00:00Z",
-  },
-  {
-    id: "shop-2",
-    tenantId: "tenant-1",
-    name: "Corner Bakery",
-    ownerName: "Jane Smith",
-    phone: "+1987654321",
-    address: "456 Main Rd",
-    latitude: "19.0800",
-    longitude: "72.8800",
-    status: "approved",
-    createdAt: "2026-01-02T00:00:00Z",
-  },
-  {
-    id: "shop-3",
-    tenantId: "tenant-1",
-    name: "Green Grocer",
-    ownerName: "Bob Wilson",
-    phone: "+1122334455",
-    address: "789 Oak Ave",
-    latitude: "19.0900",
-    longitude: "72.8900",
-    status: "approved",
-    createdAt: "2026-01-03T00:00:00Z",
-  },
-];
+const search = jest.fn();
+const open = jest.fn();
+const retry = jest.fn();
+const area = {
+  latitude: 19.19,
+  longitude: 72.85,
+  latitudeDelta: 0.24,
+  longitudeDelta: 0.22,
+};
 
-describe("ShopMapView", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
+function Explorer(props: Partial<ComponentProps<typeof ShopMapView>>) {
+  const [region, setRegion] = useState(area);
+  const [selection, setSelection] = useState<string>();
+  return (
+    <ShopMapView
+      seedShops={[store]}
+      shops={[mapItem(bakery), mapItem(store)]}
+      hasMore={false}
+      online
+      loading={false}
+      error={null}
+      onRetry={retry}
+      region={region}
+      searchedRegion={area}
+      onRegionChange={setRegion}
+      onCameraChange={jest.fn()}
+      onSearchArea={search}
+      selectedShopId={selection}
+      onSelectShop={setSelection}
+      onShopPress={open}
+      {...props}
+    />
+  );
+}
+
+const button = (name: string) => screen.getByRole("button", { name });
+const layout = (width: number) =>
+  fireEvent(screen.getByTestId("shop-map-view"), "layout", {
+    nativeEvent: { layout: { width, height: 600 } },
   });
 
-  // ── Rendering ──────────────────────────────────────────────────────────
+beforeEach(() => jest.clearAllMocks());
 
-  it("renders the map view container", async () => {
-    await render(<ShopMapView shops={mockShops} onShopPress={jest.fn()} />);
+it("synchronizes pins, snapped cards and accessible controls without reordering or searching", async () => {
+  const user = userEvent.setup();
+  await render(<Explorer />);
+  await layout(360);
+  const first = button("View details for Corner Bakery");
+  const second = button("View details for Shree General Store");
+  expect(first).toBeSelected();
+  expect(button("Previous shop")).toBeDisabled();
+  await fireEvent.press(screen.getByTestId(`shop-marker-${store.id}`));
+  expect(second).toBeSelected();
+  expect(screen.getByText("2 of 2 shops in this area")).toBeVisible();
+  expect(screen.getAllByRole("button", { name: /View details/ })[0]).toBe(
+    first,
+  );
+  expect(button("Next shop")).toBeDisabled();
+  await user.press(button("Previous shop"));
+  expect(first).toBeSelected();
+  await user.press(button("Next shop"));
+  expect(second).toBeSelected();
+  await layout(420);
+  const cards = screen.getByTestId("shop-map-cards");
+  expect(cards).toHaveProp("snapToInterval", 364);
+  await user.scrollTo(cards, { x: 0, momentumX: 0 });
+  expect(screen.getByTestId(`shop-marker-${bakery.id}`)).toBeSelected();
+  expect(first).toBeSelected();
+  await user.press(first);
+  expect(open).toHaveBeenCalledWith(bakery.id);
+  expect(search).not.toHaveBeenCalled();
+});
 
-    expect(screen.getByTestId("shop-map-view")).toBeTruthy();
-  });
+it("keeps results from the previous area until Search this area is pressed", async () => {
+  const user = userEvent.setup();
+  await render(<Explorer selectedShopId={store.id} />);
+  await layout(360);
+  expect(button("View details for Shree General Store")).toBeSelected();
+  const next = { ...area, latitude: 20 };
+  await fireEvent(
+    screen.getByTestId("map-view"),
+    "regionChangeComplete",
+    next,
+    { isGesture: true },
+  );
+  expect(search).not.toHaveBeenCalled();
+  expect(screen.getByText("2 of 2 shops in the previous area")).toBeVisible();
+  await user.press(button("Search this area"));
+  expect(search).toHaveBeenCalledWith(next);
+  await screen.rerender(<Explorer searchedRegion={next} shops={[]} />);
+  expect(screen.getByText("No shops in this area")).toBeVisible();
+  expect(button("Fit shops")).toBeEnabled();
+  expect(screen.queryByTestId("shop-map-cards")).not.toBeOnTheScreen();
+  expect(screen.queryByTestId(`shop-marker-${store.id}`)).not.toBeOnTheScreen();
+});
 
-  it("renders the map canvas", async () => {
-    await render(<ShopMapView shops={mockShops} onShopPress={jest.fn()} />);
+it("distinguishes an uncached request, retry and a dense area from an empty result", async () => {
+  const user = userEvent.setup();
+  await render(<Explorer shops={[]} loading />);
+  expect(screen.getByText("Finding shops in this area…")).toBeVisible();
+  expect(screen.queryByText("No shops in this area")).not.toBeOnTheScreen();
+  await screen.rerender(
+    <Explorer shops={[]} error="Couldn’t load shops in this area." />,
+  );
+  await user.press(button("Retry"));
+  expect(retry).toHaveBeenCalledTimes(1);
+  const shops = Array.from({ length: 50 }, (_, index) => ({
+    ...mapItem(store),
+    id: String(index),
+  }));
+  await screen.rerender(<Explorer shops={shops} hasMore />);
+  expect(screen.getByText("1 of 50 shown · Zoom in for more")).toBeVisible();
+});
 
-    expect(screen.getByTestId("shop-map-canvas")).toBeTruthy();
-  });
-
-  it("renders the bottom sheet drawer", async () => {
-    await render(<ShopMapView shops={mockShops} onShopPress={jest.fn()} />);
-
-    expect(screen.getByTestId("shop-bottom-sheet")).toBeTruthy();
-  });
-
-  // ── Shop Selection Behavior ────────────────────────────────────────────
-
-  it("allows selecting a shop other than the first one", async () => {
-    await render(<ShopMapView shops={mockShops} onShopPress={jest.fn()} />);
-
-    const shop2Item = screen.getByTestId("shop-item-shop-2");
-    expect(shop2Item).toBeTruthy();
-
-    await act(async () => {
-      fireEvent.press(shop2Item);
-    });
-
-    // Both shops should still exist after selection
-    expect(screen.getByTestId("shop-item-shop-2")).toBeTruthy();
-    expect(screen.getByTestId("shop-item-shop-1")).toBeTruthy();
-  });
-
-  it("maintains shop items after selecting different shops", async () => {
-    await render(<ShopMapView shops={mockShops} onShopPress={jest.fn()} />);
-
-    await act(async () => {
-      fireEvent.press(screen.getByTestId("shop-item-shop-2"));
-    });
-
-    await act(async () => {
-      fireEvent.press(screen.getByTestId("shop-item-shop-3"));
-    });
-
-    expect(screen.getByTestId("shop-item-shop-1")).toBeTruthy();
-    expect(screen.getByTestId("shop-item-shop-2")).toBeTruthy();
-    expect(screen.getByTestId("shop-item-shop-3")).toBeTruthy();
-  });
-
-  // ── Bottom Sheet Interaction ──────────────────────────────────────────
-
-  it("renders all shop items in the bottom sheet", async () => {
-    await render(<ShopMapView shops={mockShops} onShopPress={jest.fn()} />);
-
-    expect(screen.getByTestId("shop-item-shop-1")).toBeTruthy();
-    expect(screen.getByTestId("shop-item-shop-2")).toBeTruthy();
-    expect(screen.getByTestId("shop-item-shop-3")).toBeTruthy();
-  });
-
-  // ── onShopPress callback ──────────────────────────────────────────────
-
-  it("calls onShopPress when a shop detail button is pressed", async () => {
-    const onShopPress = jest.fn();
-
-    await render(<ShopMapView shops={mockShops} onShopPress={onShopPress} />);
-
-    const detailsBtn = screen.getByTestId("shop-details-btn-shop-1");
-    await act(async () => {
-      fireEvent.press(detailsBtn);
-    });
-
-    expect(onShopPress).toHaveBeenCalledWith(mockShops[0]);
-  });
-
-  // ── onPlaceOrder callback ─────────────────────────────────────────────
-
-  it("calls onPlaceOrder when place order button is pressed", async () => {
-    const onPlaceOrder = jest.fn();
-
-    await render(
-      <ShopMapView
-        shops={mockShops}
-        onShopPress={jest.fn()}
-        onPlaceOrder={onPlaceOrder}
-      />,
-    );
-
-    const actionBtn = screen.getByTestId("shop-action-btn-shop-1");
-    await act(async () => {
-      fireEvent.press(actionBtn);
-    });
-
-    expect(onPlaceOrder).toHaveBeenCalledWith(mockShops[0]);
-  });
-
-  // ── Empty shops ───────────────────────────────────────────────────────
-
-  it("renders without crashing with empty shops array", async () => {
-    await render(<ShopMapView shops={[]} onShopPress={jest.fn()} />);
-
-    expect(screen.getByTestId("shop-map-view")).toBeTruthy();
-  });
-
-  // ── Shops without coordinates ─────────────────────────────────────────
-
-  it("renders with shops that have no lat/lng coordinates", async () => {
-    const shopsNoCoords: Shop[] = [
-      {
-        id: "shop-nocoord",
-        tenantId: "tenant-1",
-        name: "No Location Shop",
-        ownerName: null,
-        phone: "+1111111111",
-        address: "Somewhere",
-        latitude: null,
-        longitude: null,
-        status: "approved",
-        createdAt: "2026-01-01T00:00:00Z",
-      },
-    ];
-
-    await render(<ShopMapView shops={shopsNoCoords} onShopPress={jest.fn()} />);
-
-    expect(screen.getByTestId("shop-map-view")).toBeTruthy();
-    expect(screen.getByTestId("shop-item-shop-nocoord")).toBeTruthy();
-  });
+it("retains cached markers with an offline label and no active area actions", async () => {
+  await render(
+    <Explorer online={false} error="You’re offline. Showing saved shops." />,
+  );
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(screen.getByTestId(`shop-marker-${store.id}`)).toBeOnTheScreen();
+  expect(button("Fit shops")).toBeDisabled();
+  expect(button("Recenter map to my location")).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Retry" })).not.toBeOnTheScreen();
 });

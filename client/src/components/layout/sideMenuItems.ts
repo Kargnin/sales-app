@@ -1,32 +1,92 @@
+import type { Href } from "expo-router";
 import type { Ionicons } from "@expo/vector-icons";
+import {
+  hasPermission,
+  type Permission,
+  type UserRole,
+} from "@sales-app/shared";
 
 export interface MenuItem {
+  name: string;
+  href: Href;
+  label: string;
+  tabLabel: string;
   icon: keyof typeof Ionicons.glyphMap;
   activeIcon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  route: string;
+  permission: Permission;
 }
 
-const ADMIN_ITEMS: MenuItem[] = [
-  { icon: "grid-outline", activeIcon: "grid", label: "Dashboard", route: "/(admin)/dashboard" },
-  { icon: "storefront-outline", activeIcon: "storefront", label: "Shops", route: "/(admin)/shops" },
-  { icon: "cube-outline", activeIcon: "cube", label: "Product Catalog", route: "/(admin)/products" },
-  { icon: "time-outline", activeIcon: "time", label: "Visit History", route: "/(admin)/more" },
-  { icon: "people-outline", activeIcon: "people", label: "Team Management", route: "/(admin)/team" },
-  { icon: "checkmark-done-circle-outline", activeIcon: "checkmark-done-circle", label: "Shop Approvals", route: "/(admin)/more" },
+export const adminTabs: MenuItem[] = [
+  {
+    name: "dashboard",
+    href: "/(admin)/dashboard",
+    label: "Dashboard",
+    tabLabel: "Dashboard",
+    icon: "grid-outline",
+    activeIcon: "grid",
+    permission: "dashboard:read-all",
+  },
+  {
+    name: "shops",
+    href: "/(admin)/shops",
+    label: "Shops",
+    tabLabel: "Shops",
+    icon: "storefront-outline",
+    activeIcon: "storefront",
+    permission: "shops:read-all",
+  },
+  {
+    name: "orders",
+    href: "/(admin)/orders",
+    label: "Orders",
+    tabLabel: "Orders",
+    icon: "cart-outline",
+    activeIcon: "cart",
+    permission: "orders:read-all",
+  },
+  {
+    name: "products",
+    href: "/(admin)/products",
+    label: "Product Catalog",
+    tabLabel: "Catalog",
+    icon: "cube-outline",
+    activeIcon: "cube",
+    permission: "products:read",
+  },
+  {
+    name: "team",
+    href: "/(admin)/team",
+    label: "Team Management",
+    tabLabel: "Team",
+    icon: "people-outline",
+    activeIcon: "people",
+    permission: "team:read",
+  },
 ];
 
-const SALESMAN_ITEMS: MenuItem[] = [
-  { icon: "storefront-outline", activeIcon: "storefront", label: "My Shops", route: "/(admin)/shops" },
-  { icon: "time-outline", activeIcon: "time", label: "Visit History", route: "/(admin)/more" },
-];
+const visitHistory: MenuItem = {
+  name: "visits",
+  href: "/visits",
+  label: "Visit history",
+  tabLabel: "Visits",
+  icon: "footsteps-outline",
+  activeIcon: "footsteps",
+  permission: "visits:read-all",
+};
 
-const BOTTOM_ITEMS: MenuItem[] = [
-  { icon: "settings-outline", activeIcon: "settings", label: "Settings", route: "/(admin)/more" },
-  { icon: "help-circle-outline", activeIcon: "help-circle", label: "Support", route: "/(admin)/more" },
-];
+export const settingsItem: MenuItem = {
+  name: "more",
+  href: "/(admin)/more",
+  label: "Profile & settings",
+  tabLabel: "Settings",
+  icon: "settings-outline",
+  activeIcon: "settings",
+  permission: "tenant:settings",
+};
 
-export function getMenuItems(role: "admin" | "salesman"): { primary: MenuItem[]; bottom: MenuItem[] } {
-  const primary = role === "admin" ? ADMIN_ITEMS : SALESMAN_ITEMS;
-  return { primary, bottom: BOTTOM_ITEMS };
+export function getMenuItems(role: UserRole) {
+  if (!hasPermission(role, "admin:access")) return [];
+  return [...adminTabs, visitHistory, settingsItem].filter(({ permission }) =>
+    hasPermission(role, permission),
+  );
 }

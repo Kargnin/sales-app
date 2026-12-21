@@ -1,305 +1,424 @@
-import { describe, it, expect, beforeAll } from 'vitest';
-import { describeIfDb } from './helpers/dbAvailable.js';
+import { randomUUID } from 'node:crypto';
+import { membershipRequiredSchema, userSchema } from '@sales-app/shared';
+import { splitSetCookieHeader } from 'better-auth/cookies';
 import request from 'supertest';
-import { app } from '../app.js';
-import { v4 as uuidv4 } from 'uuid';
+import { describe, expect, it } from 'vitest';
+import { app } from './helpers/http.js';
+import { db } from '../db/connection.js';
+import { registerAdmin, registerSalesman, signIn } from './helpers/fixtures.js';
+import { testEnvironment } from './helpers/environment.js';
+import {
+  nativeCallback,
+  providerCallback,
+  webCallback,
+} from './helpers/providers.js';
 
-describeIfDb('Auth, RBAC & Multi-Tenancy Integration', () => {
-  let tenantAAdminToken: string;
-  let tenantAAdminUser: any;
-  let tenantASalesmanToken: string;
-  let tenantASalesmanUser: any;
+const address = () => randomUUID() + '@example.org';
+const registration = () => ({
+  username: randomUUID(),
+  businessName: 'Apex Soap',
+});
+const profile = (cookie: string) =>
+  request(app).get('/api/users/me').set('Cookie', cookie);
+const signOut = (cookie: string) =>
+  request(app)
+    .post('/api/auth/sign-out')
+    .set('Origin', testEnvironment.PUBLIC_APP_ORIGIN)
+    .set('Cookie', cookie)
+    .send({})
+    .expect(200);
 
-  let tenantBAdminToken: string;
-  let tenantBAdminUser: any;
+function expectDenied(result: request.Response, error: string) {
+  const location = new URL(result.headers.location);
+  expect(location.origin + location.pathname).toBe(webCallback);
+  expect(location.searchParams.get('error')).toBe(error);
+  expect(result.get('Set-Cookie')?.join(' ')).not.toContain('session_token=');
+}
 
-  const tenantAUsername = `admin_a_${uuidv4().substring(0, 8)}`;
-  const tenantBUsername = `admin_b_${uuidv4().substring(0, 8)}`;
-  const salesmanUsername = `sales_a_${uuidv4().substring(0, 8)}`;
-  const tenantAEmail = `admin_a_${uuidv4().substring(0, 8)}@soap.com`;
-
-  it('1. Business Registration - Successful', async () => {
-    const res = await request(app).post('/auth/register').send({
-      businessName: 'Tenant A Soap Co',
-      username: tenantAUsername,
-      password: 'password123',
-      email: tenantAEmail,
-      phone: '9999999991',
-    });
-
-    expect(res.status).toBe(201);
-    expect(res.body.accessToken).toBeDefined();
-    expect(res.body.refreshToken).toBeDefined();
-    expect(res.body.user).toBeDefined();
-    expect(res.body.user.username).toBe(tenantAUsername);
-    expect(res.body.user.role).toBe('admin');
-    expect(res.body.user.tenantId).toBeDefined();
-
-    tenantAAdminToken = res.body.accessToken;
-    tenantAAdminUser = res.body.user;
-  });
-
-  it('2. Business Registration - Fail on duplicate username', async () => {
-    const res = await request(app).post('/auth/register').send({
-      businessName: 'Another Corp',
-      username: tenantAUsername, // Duplicate
-      password: 'password123',
-    });
-
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe('Username is already taken');
-  });
-
-  it('3. Business Registration - Fail on invalid validation', async () => {
-    const res = await request(app).post('/auth/register').send({
-      businessName: 'Short',
-      username: 'ab', // too short (min 3)
-      password: '123', // too short (min 8)
-    });
-
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe('Validation failed');
-  });
-
-  it('4. Login - Successful', async () => {
-    const res = await request(app).post('/auth/login').send({
-      username: tenantAUsername,
-      password: 'password123',
-    });
-
-    expect(res.status).toBe(200);
-    expect(res.body.accessToken).toBeDefined();
-    expect(res.body.user.username).toBe(tenantAUsername);
-  });
-
-  it('4b. Login - Successful with Email', async () => {
-    const res = await request(app).post('/auth/login').send({
-      username: tenantAEmail,
-      password: 'password123',
-    });
-
-    expect(res.status).toBe(200);
-    expect(res.body.accessToken).toBeDefined();
-    expect(res.body.user.username).toBe(tenantAUsername);
-  });
-
-  it('5. Login - Fail on wrong credentials', async () => {
-    const res = await request(app).post('/auth/login').send({
-      username: tenantAUsername,
-      password: 'wrongpassword',
-    });
-
-    expect(res.status).toBe(401);
-    expect(res.body.error).toBe('Invalid credentials');
-  });
-
-  it('6. Profile - Successful for authenticated user', async () => {
-    const res = await request(app)
-      .get('/api/users/me')
-      .set('Authorization', `Bearer ${tenantAAdminToken}`);
-
-    expect(res.status).toBe(200);
-    expect(res.body.username).toBe(tenantAUsername);
-    expect(res.body.role).toBe('admin');
-    expect(res.body.passwordHash).toBeUndefined(); // Should omit password hash
-  });
-
-  it('7. Profile - Fail for unauthenticated user', async () => {
-    const res = await request(app).get('/api/users/me');
-    expect(res.status).toBe(401);
-  });
-
-  it('8. Employee Creation - Admin can create a salesman', async () => {
-    const res = await request(app)
-      .post('/api/users')
-      .set('Authorization', `Bearer ${tenantAAdminToken}`)
-      .send({
-        username: salesmanUsername,
-        password: 'password123',
-        email: 'salesman@soap.com',
-        phone: '8888888888',
-        role: 'salesman',
+describe.each(['google', 'apple'] as const)(
+  '%s provider callbacks',
+  (provider) => {
+    it('registers the verified identity as sole Admin and recovers the same account after sign-out', async () => {
+      const email = address();
+      const cookie = await signIn(email, provider);
+      const initial = await profile(cookie).expect(403);
+      expect(initial.body.code).toBe('MEMBERSHIP_REQUIRED');
+      const details = { ...registration(), phone: '9999999991' };
+      const { body } = await request(app)
+        .post('/auth/register')
+        .set('Cookie', cookie)
+        .send(details)
+        .expect(201);
+      const user = userSchema.parse(body);
+      expect(user).toMatchObject({
+        id: initial.body.identityId,
+        username: details.username,
+        email,
+        phone: details.phone,
+        role: 'admin',
+        tenantName: details.businessName,
       });
-
-    expect(res.status).toBe(201);
-    expect(res.body.username).toBe(salesmanUsername);
-    expect(res.body.role).toBe('salesman');
-    expect(res.body.tenantId).toBe(tenantAAdminUser.tenantId);
-
-    tenantASalesmanUser = res.body;
-
-    // Login as salesman to get token
-    const loginRes = await request(app).post('/auth/login').send({
-      username: salesmanUsername,
-      password: 'password123',
-    });
-    tenantASalesmanToken = loginRes.body.accessToken;
-  });
-
-  it('9. RBAC Restriction - Salesman cannot create other users', async () => {
-    const res = await request(app)
-      .post('/api/users')
-      .set('Authorization', `Bearer ${tenantASalesmanToken}`)
-      .send({
-        username: 'another_salesman',
-        password: 'password123',
-        role: 'salesman',
+      expect((await profile(cookie).expect(200)).body).toEqual(user);
+      // Retrying signup cannot create a second business. Hydration recovers
+      // the original membership even if the first acknowledgement was lost.
+      await request(app)
+        .post('/auth/register')
+        .set('Cookie', cookie)
+        .send(details)
+        .expect(409);
+      await profile(cookie).expect(200, user);
+      await signOut(cookie);
+      await profile(cookie).expect(401);
+      const restored = await signIn(email, provider);
+      expect((await profile(restored).expect(200)).body).toEqual(user);
+      const accounts = await db
+        .collection('accounts')
+        .where('userId', '==', user.id)
+        .get();
+      expect(accounts.size).toBe(1);
+      expect(accounts.docs[0].data()).toMatchObject({
+        providerId: provider,
+        accessToken: null,
+        refreshToken: null,
+        idToken: null,
       });
-
-    expect(res.status).toBe(403);
-    expect(res.body.error).toBe('Forbidden: Insufficient permissions');
-  });
-
-  it('10. Multi-Tenancy Isolation - Admin B cannot see or edit Tenant A users', async () => {
-    // Register Tenant B
-    const registerRes = await request(app).post('/auth/register').send({
-      businessName: 'Tenant B Soap Co',
-      username: tenantBUsername,
-      password: 'password123',
-      email: 'admin_b@soap.com',
+      await request(app)
+        .post('/auth/register')
+        .set('Cookie', restored)
+        .send(registration())
+        .expect(409);
     });
-    tenantBAdminToken = registerRes.body.accessToken;
-    tenantBAdminUser = registerRes.body.user;
 
-    // Tenant B lists employees -> should only see Tenant B employees (which is empty or just has B admin not returned by lists)
-    const listRes = await request(app)
-      .get('/api/users')
-      .set('Authorization', `Bearer ${tenantBAdminToken}`);
+    it('returns a usable session to the Expo callback through the authorization proxy', async () => {
+      const email = address();
+      const result = await providerCallback(email, provider, { native: true });
+      const redirect = new URL(result.headers.location);
+      expect(redirect.protocol + '//' + redirect.host + redirect.pathname).toBe(
+        nativeCallback,
+      );
+      const cookies = splitSetCookieHeader(
+        redirect.searchParams.get('cookie')!,
+      );
+      const cookie = cookies.map((item) => item.split(';')[0]).join('; ');
+      const session = await request(app)
+        .get('/api/auth/get-session')
+        .set('expo-origin', nativeCallback)
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(session.body.user).toMatchObject({ email, emailVerified: true });
+    });
 
-    expect(listRes.status).toBe(200);
-    // Should NOT see Tenant A's salesman
-    const hasSalesmanA = listRes.body.some(
-      (u: any) => u.id === tenantASalesmanUser.id,
+    it.each([
+      ['cancellation', { cancel: true }, 'access_denied'],
+      ['provider connection failure', { offline: true }, 'invalid_code'],
+    ] as const)(
+      'allows a retry after %s without issuing a session',
+      async (_, failure, error) => {
+        const email = address();
+        expectDenied(await providerCallback(email, provider, failure), error);
+        await profile(await signIn(email, provider)).expect(403);
+      },
     );
-    expect(hasSalesmanA).toBe(false);
 
-    // Tenant B admin tries to toggle status of Tenant A salesman -> should return 404 not found
-    const patchRes = await request(app)
-      .patch(`/api/users/${tenantASalesmanUser.id}`)
-      .set('Authorization', `Bearer ${tenantBAdminToken}`)
-      .send({ status: 'inactive' });
+    it('rejects unverified email before both signup and recovery', async () => {
+      const email = address();
+      const unverified = () =>
+        providerCallback(email, provider, { verified: false });
+      expectDenied(await unverified(), 'email_not_verified');
+      await signIn(email, provider);
+      expectDenied(await unverified(), 'email_not_verified');
+    });
+  },
+);
 
-    expect(patchRes.status).toBe(404);
-    expect(patchRes.body.error).toBe('Employee not found in this tenant');
+describe('Identity and session boundaries', () => {
+  it('does not reapply an old profile edit or recover a phone number after removal', async () => {
+    const admin = await registerAdmin();
+    const edit = { submissionId: randomUUID(), phone: '9999999991' };
+    const patch = (input: object) =>
+      request(app)
+        .patch('/api/users/me')
+        .set('Cookie', admin.cookie)
+        .send(input);
+    const { body } = await patch(edit).expect(200);
+    expect(body.phone).toBe(edit.phone);
+    await patch({ ...edit, phone: null }).expect(409);
+    const cleared = await patch({
+      submissionId: randomUUID(),
+      phone: null,
+    }).expect(200);
+    await patch(edit).expect(200, cleared.body);
+    await profile(admin.cookie).expect(200, cleared.body);
   });
 
-  it('11. Employee Management - Admin can toggle salesman status', async () => {
-    // Deactivate salesman
-    const patchRes = await request(app)
-      .patch(`/api/users/${tenantASalesmanUser.id}`)
-      .set('Authorization', `Bearer ${tenantAAdminToken}`)
-      .send({ status: 'inactive' });
+  it('binds onboarding and sign-out to the identity that opened an unregistered tab', async () => {
+    const previousCookie = await signIn(address());
+    const activeCookie = await signIn(address());
+    const oldIdentity = membershipRequiredSchema.parse(
+      (await profile(previousCookie).expect(403)).body,
+    );
+    const activeIdentity = membershipRequiredSchema.parse(
+      (await profile(activeCookie).expect(403)).body,
+    );
+    expect(oldIdentity.identityId).not.toBe(activeIdentity.identityId);
+    expect(Object.keys(oldIdentity).sort()).toEqual([
+      'code',
+      'error',
+      'identityId',
+    ]);
+    const stale = {
+      Cookie: activeCookie,
+      Origin: testEnvironment.PUBLIC_APP_ORIGIN,
+      'X-Expected-User': oldIdentity.identityId,
+    };
+    await request(app)
+      .post('/auth/register')
+      .set(stale)
+      .send(registration())
+      .expect(401);
+    await request(app)
+      .post('/auth/verify-invite')
+      .set(stale)
+      .send({ token: 'a'.repeat(43) })
+      .expect(401);
+    const refusal = await request(app)
+      .post('/api/auth/sign-out')
+      .set(stale)
+      .send({})
+      .expect(401);
+    expect(refusal.get('Set-Cookie')).toBeUndefined();
+    expect((await profile(activeCookie).expect(403)).body).toEqual(
+      activeIdentity,
+    );
+    const current = { ...stale, 'X-Expected-User': activeIdentity.identityId };
+    await request(app)
+      .post('/auth/firebase-token')
+      .set(current)
+      .send({})
+      .expect(403);
+    await request(app).get('/api/users').set(current).expect(403);
+    const { body } = await request(app)
+      .post('/auth/register')
+      .set(current)
+      .send(registration())
+      .expect(201);
+    expect(body.id).toBe(activeIdentity.identityId);
+    await profile(previousCookie).expect(403);
+  });
 
-    expect(patchRes.status).toBe(200);
-    expect(patchRes.body.status).toBe('inactive');
+  it('allows a web tab to send its expected account with authenticated requests', async () => {
+    await request(app)
+      .options('/auth/firebase-token')
+      .set('Origin', testEnvironment.PUBLIC_APP_ORIGIN)
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type, x-expected-user')
+      .expect('Access-Control-Allow-Origin', testEnvironment.PUBLIC_APP_ORIGIN)
+      .expect('Access-Control-Allow-Credentials', 'true')
+      .expect('Access-Control-Allow-Headers', /x-expected-user/i)
+      .expect(204);
+  });
 
-    // Trying to login as deactivated salesman should fail
-    const loginRes = await request(app).post('/auth/login').send({
-      username: salesmanUsername,
-      password: 'password123',
+  it('rejects a stale tab without changing or signing out the newly active account', async () => {
+    const previous = await registerAdmin();
+    const active = await registerAdmin();
+    const stale = {
+      Cookie: active.cookie,
+      Origin: testEnvironment.PUBLIC_APP_ORIGIN,
+      'X-Expected-User': previous.id,
+    };
+
+    await request(app).get('/api/users/me').set(stale).expect(401);
+    await request(app)
+      .patch('/api/users/me')
+      .set(stale)
+      .send({ submissionId: randomUUID(), phone: '9999999991' })
+      .expect(401);
+    await request(app)
+      .post('/auth/firebase-token')
+      .set(stale)
+      .send({})
+      .expect(401);
+    const refusal = await request(app)
+      .post('/api/auth/sign-out')
+      .set(stale)
+      .send({})
+      .expect(401);
+    expect(refusal.get('Set-Cookie')).toBeUndefined();
+
+    const current = { ...stale, 'X-Expected-User': active.id };
+    const { body } = await request(app)
+      .get('/api/users/me')
+      .set(current)
+      .expect(200);
+    expect(body).toMatchObject({ id: active.id, phone: null });
+    await request(app)
+      .get('/api/users/me')
+      .set('X-Expected-User', active.id)
+      .expect(401);
+    await request(app)
+      .post('/api/auth/sign-out')
+      .set(current)
+      .send({})
+      .expect(200);
+    await profile(active.cookie).expect(401);
+    await profile(previous.cookie).expect(200);
+  });
+
+  it('requires a provider session before creating a Tenant or returning a profile', async () => {
+    await request(app).post('/auth/register').send(registration()).expect(401);
+    await request(app).get('/api/users/me').expect(401);
+  });
+
+  it('does not link another provider or accept a changed email as an Admin recovery path', async () => {
+    const admin = await registerAdmin();
+    expectDenied(
+      await providerCallback(admin.email, 'apple'),
+      'account_not_linked',
+    );
+    expectDenied(
+      await providerCallback(address(), 'google', {
+        subject: 'google-' + admin.email,
+      }),
+      'account_mismatch',
+    );
+    const { body } = await profile(await signIn(admin.email)).expect(200);
+    expect(body).toMatchObject({
+      id: admin.id,
+      tenantId: admin.tenantId,
+      role: 'admin',
     });
-    expect(loginRes.status).toBe(401);
-    expect(loginRes.body.error).toBe('Invalid credentials');
+  });
 
-    // Reactivate salesman
-    const reactivateRes = await request(app)
-      .patch(`/api/users/${tenantASalesmanUser.id}`)
-      .set('Authorization', `Bearer ${tenantAAdminToken}`)
-      .send({ status: 'active' });
+  it('rejects identity or role fields in an otherwise valid Tenant registration', async () => {
+    const cookie = await signIn(address());
+    for (const fields of [
+      { role: 'admin' },
+      { email: address() },
+      { tenantId: randomUUID() },
+    ]) {
+      await request(app)
+        .post('/auth/register')
+        .set('Cookie', cookie)
+        .send({ ...registration(), ...fields })
+        .expect(400);
+    }
+  });
 
-    expect(reactivateRes.status).toBe(200);
-    expect(reactivateRes.body.status).toBe('active');
+  it('rejects duplicate usernames across different verified accounts', async () => {
+    const first = await registerAdmin();
+    const { body } = await profile(first.cookie).expect(200);
+    const duplicate = await request(app)
+      .post('/auth/register')
+      .set('Cookie', await signIn(address()))
+      .send({ ...registration(), username: body.username })
+      .expect(400);
+    expect(duplicate.body.error).toBe('Username is already taken');
+  });
+
+  it('revokes only the signed-out session and permits repeated sign-out', async () => {
+    const admin = await registerAdmin();
+    const second = await signIn(admin.email);
+    await signOut(admin.cookie);
+    await signOut(admin.cookie);
+    expect((await db.doc('sessions/' + admin.sessionId).get()).exists).toBe(
+      false,
+    );
+    await profile(admin.cookie).expect(401);
+    await profile(second).expect(200);
+  });
+
+  it('rejects an untrusted callback before redirecting to a provider', async () => {
+    await request(app)
+      .post('/api/auth/sign-in/social')
+      .set('Origin', testEnvironment.PUBLIC_APP_ORIGIN)
+      .send({
+        provider: 'google',
+        callbackURL: 'https://other.example.org/auth/callback',
+      })
+      .expect(403);
+  });
+
+  it('exposes no local sign-in, reset or refresh route', async () => {
+    for (const path of [
+      '/auth/login',
+      '/auth/refresh',
+      '/auth/reset-password',
+      '/api/auth/sign-in/email',
+      '/api/auth/sign-up/email',
+      '/api/auth/request-password-reset',
+      '/api/auth/reset-password',
+    ]) {
+      await request(app)
+        .post(path)
+        .set('Origin', testEnvironment.PUBLIC_APP_ORIGIN)
+        .send({})
+        .expect(404);
+    }
   });
 });
 
-describeIfDb('Session Revocation (Logout & tokenVersion)', () => {
-  const unique = Date.now().toString(36);
-  const password = 'password123';
-
-  it('1. Logout revokes the token family — old refresh AND access tokens are rejected', async () => {
-    const regRes = await request(app)
-      .post('/auth/register')
+describe('Team isolation', () => {
+  it('only activates the directly created Salesman for the intended provider address', async () => {
+    const admin = await registerAdmin();
+    const email = address();
+    const username = randomUUID();
+    const created = await request(app)
+      .post('/api/users')
+      .set('Cookie', admin.cookie)
       .send({
-        businessName: `Revoke Co ${unique}`,
-        username: `revoke_${unique}`,
-        password,
-        email: `revoke${unique}@example.com`,
-        phone: '9876543212',
-      });
-    expect(regRes.status).toBe(201);
-    const refreshToken = regRes.body.refreshToken;
-    const accessToken = regRes.body.accessToken;
-
-    // Refresh works before logout
-    const refreshBefore = await request(app)
-      .post('/auth/refresh')
-      .send({ refreshToken });
-    expect(refreshBefore.status).toBe(200);
-    expect(refreshBefore.body.accessToken).toBeDefined();
-
-    // Server-side logout
-    const logoutRes = await request(app)
-      .post('/auth/logout')
-      .send({ refreshToken });
-    expect(logoutRes.status).toBe(200);
-
-    // Old refresh token must now be rejected (tokenVersion bumped)
-    const refreshAfter = await request(app)
-      .post('/auth/refresh')
-      .send({ refreshToken });
-    expect(refreshAfter.status).toBe(401);
-
-    // Old access token must also be rejected
-    const meRes = await request(app)
-      .get('/api/users/me')
-      .set('Authorization', `Bearer ${accessToken}`);
-    expect(meRes.status).toBe(401);
+        submissionId: randomUUID(),
+        username,
+        email,
+        phone: '8888888888',
+      })
+      .expect(201);
+    expect(created.body).toMatchObject({
+      username,
+      email,
+      role: 'salesman',
+      tenantId: admin.tenantId,
+      pendingActivation: true,
+    });
+    await profile(await signIn(address())).expect(403);
+    const cookie = await signIn(email, 'apple');
+    const { body } = await profile(cookie).expect(200);
+    expect(body).toMatchObject({
+      id: created.body.id,
+      username,
+      email,
+      phone: '8888888888',
+      role: 'salesman',
+      tenantId: admin.tenantId,
+      tenantName: 'Sales',
+    });
+    await request(app)
+      .post('/api/users')
+      .set('Cookie', cookie)
+      .send({
+        submissionId: randomUUID(),
+        username: randomUUID(),
+        email: address(),
+      })
+      .expect(403);
   });
 
-  it('2. Logout is idempotent — a second logout with the same token still succeeds', async () => {
-    const regRes = await request(app)
-      .post('/auth/register')
-      .send({
-        businessName: `Revoke2 Co ${unique}`,
-        username: `revoke2_${unique}`,
-        password,
-        email: `revoke2${unique}@example.com`,
-        phone: '9876543213',
-      });
-    const refreshToken = regRes.body.refreshToken;
-
-    const first = await request(app)
-      .post('/auth/logout')
-      .send({ refreshToken });
-    expect(first.status).toBe(200);
-    const second = await request(app)
-      .post('/auth/logout')
-      .send({ refreshToken });
-    expect(second.status).toBe(200);
-  });
-
-  it('3. Password change revokes previously issued refresh tokens', async () => {
-    const regRes = await request(app)
-      .post('/auth/register')
-      .send({
-        businessName: `Revoke3 Co ${unique}`,
-        username: `revoke3_${unique}`,
-        password,
-        email: `revoke3${unique}@example.com`,
-        phone: '9876543214',
-      });
-    const refreshToken = regRes.body.refreshToken;
-    const accessToken = regRes.body.accessToken;
-
-    const patchRes = await request(app)
-      .patch('/api/users/me')
-      .set('Authorization', `Bearer ${accessToken}`)
-      .send({ currentPassword: password, newPassword: 'newpassword456' });
-    expect(patchRes.status).toBe(200);
-
-    const refreshAfter = await request(app)
-      .post('/auth/refresh')
-      .send({ refreshToken });
-    expect(refreshAfter.status).toBe(401);
+  it('keeps another Tenant’s members out of the Team list and status changes', async () => {
+    const salesman = await registerSalesman(await registerAdmin());
+    const outsider = await registerAdmin();
+    const { body } = await request(app)
+      .get('/api/users')
+      .set('Cookie', outsider.cookie)
+      .expect(200);
+    expect(body).toMatchObject({
+      admin: { id: outsider.id, role: 'admin' },
+      salesmen: [],
+      pagination: { totalCount: 0 },
+    });
+    await request(app)
+      .patch('/api/users/' + salesman.id)
+      .set('Cookie', outsider.cookie)
+      .send({ submissionId: randomUUID(), status: 'inactive' })
+      .expect(404);
+    await profile(salesman.cookie).expect(200);
   });
 });

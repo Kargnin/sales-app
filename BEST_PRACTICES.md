@@ -1,18 +1,6 @@
-# BEST_PRACTICES.md — Verified Best Practices Reference
+# Prototype engineering references (historical)
 
-> Companion to `GOTCHAS.md` (which holds concrete violations found in this repo).
-> This file collects **verified, version-specific best practices** for the stack
-> in use, sourced from official documentation. Every entry cites its source URL.
->
-> **Read `GOTCHAS.md` for what's wrong in this repo; read this for how to do it right.**
-> Versions matter: Expo SDK 56 / RN 0.85 / reanimated 4 / react-query v5 / zustand v5 /
-> RHF v7 / zod v3 / drizzle 0.44 / Express 5. Some practices differ from older
-> versions — trust the cited versioned docs, not memory.
-
-## How to use
-
-- Before writing code for a library, check its section here + the matching GOTCHAS.md section.
-- Adding entries: research from official docs only, cite the URL, note the version it applies to.
+> This archive predates the PostgreSQL migration. Use [AGENTS.md](./AGENTS.md) and the [v1 implementation plan](./docs/audit/2026-08-31/final-implementation-plan.md) for current requirements, database setup and seed safeguards. Check findings against the current implementation.
 
 ## Entry format
 

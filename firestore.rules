@@ -1,0 +1,69 @@
+rules_version = '2';
+
+// Server-owned documents. The Firebase UID is the Better Auth User ID.
+// sessions/{sid} is the Better Auth session itself. Revocation deletes it.
+// memberships/{uid} must have completed activation and match the active Tenant.
+// Only an active Product snapshot, with the shared productSchema fields,
+// is readable by ID. Catalog records, lists and all writes stay private.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isId(value) {
+      return value is string &&
+        value.matches('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}');
+    }
+
+    function hasLiveSession(uid, sid) {
+      let session = get(/databases/$(database)/documents/sessions/$(sid)).data;
+      return session.userId == uid &&
+        session.token is string && session.token.size() > 0 &&
+        session.expiresAt is timestamp && session.expiresAt > request.time;
+    }
+
+    function isActiveMember(uid, tenantId, claims) {
+      let member = get(/databases/$(database)/documents/memberships/$(uid)).data;
+      let tenant = get(/databases/$(database)/documents/tenants/$(tenantId)).data;
+      return tenant.id == tenantId && tenant.status == 'active' &&
+        member.id == uid && member.tenantId == tenantId && member.status == 'active' &&
+        member.pendingActivation == false &&
+        member.tokenVersion is int && member.tokenVersion == claims.tokenVersion &&
+        member.role == claims.role && member.role in ['admin', 'salesman'] &&
+        isId(tenant.adminId) && (member.role == 'admin') == (tenant.adminId == uid);
+    }
+
+    function canReadProduct(tenantId) {
+      let claims = request.auth.token;
+      return claims.firebase.sign_in_provider == 'custom' &&
+        claims.tenantId == tenantId && isId(tenantId) &&
+        isId(request.auth.uid) && isId(claims.sid) &&
+        hasLiveSession(request.auth.uid, claims.sid) &&
+        isActiveMember(request.auth.uid, tenantId, claims);
+    }
+
+    // The server publishes the shared schema in the catalog transaction.
+    // Reject extra fields here too, before a document reaches the client.
+    function isActiveProduct(data, tenantId, productId) {
+      return data.keys().hasOnly([
+          'id', 'tenantId', 'name', 'sellingPrice', 'version',
+          'createdAt', 'updatedAt', 'createdByUserId', 'updatedByUserId',
+          'archivedAt', 'archivedByUserId'
+        ]) &&
+        data.id == productId && isId(productId) && data.tenantId == tenantId &&
+        data.archivedAt == null && data.archivedByUserId == null &&
+        data.version is int && data.version > 0 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 120 &&
+        data.sellingPrice is string && data.sellingPrice != '0.00' &&
+        data.sellingPrice.matches('(0|[1-9][0-9]{0,9})[.][0-9]{2}') &&
+        isId(data.createdByUserId) && isId(data.updatedByUserId) &&
+        data.createdAt is string && data.updatedAt is string;
+    }
+
+    match /tenants/{tenantId}/activeProducts/{productId} {
+      allow get: if request.auth != null && canReadProduct(tenantId) &&
+        isActiveProduct(resource.data, tenantId, productId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

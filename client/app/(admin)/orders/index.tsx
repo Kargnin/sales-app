@@ -1,10 +1,9 @@
-import { View } from "react-native";
-import { Text } from "../../../src/components/ui/text";
+import { OrdersList } from "../../../src/features/orders/orders-list";
+import { useUIStore } from "../../../src/stores/uiStore";
 
 export default function OrdersScreen() {
-  return (
-    <View className="flex-1 bg-canvas justify-center items-center">
-      <Text variant="heading" color="ash">Orders</Text>
-    </View>
-  );
+  // View all explicitly resets the list. Detail Back and ordinary tab changes
+  // keep the current filters, search, scroll position and cursor.
+  const version = useUIStore((state) => state.orderListVersion);
+  return <OrdersList key={version} role="admin" />;
 }

@@ -5,6 +5,10 @@
 @import "nativewind/theme";
 
 @theme {
+  --font-display: "Fraunces_500";
+  --font-body: "Inter_400";
+  --font-body-medium: "Inter_500";
+  --font-body-semibold: "Inter_600";
   --radius-10: 10px;
   --radius-pill: 9999px;
   --color-primary: #121212;
@@ -14,9 +18,10 @@
   --color-stone-border: #f2f0ed;
   --color-graphite: #474645;
   --color-charcoal: #343433;
-  --color-ash: #848281;
+  --color-ash: #696665;
   --color-midnight: #121212;
   --color-ember-orange: #ff3e00;
+  --color-ember-ink: #a92c00;
   --color-mascot-peach: #ffdad2;
   --color-mascot-sand: #d1bba4;
   --color-success: #00ca48;
@@ -34,9 +39,10 @@
   --color-stone-border: #f2f0ed;
   --color-graphite: #474645;
   --color-charcoal: #343433;
-  --color-ash: #848281;
+  --color-ash: #696665;
   --color-midnight: #121212;
   --color-ember-orange: #ff3e00;
+  --color-ember-ink: #a92c00;
   --color-mascot-peach: #ffdad2;
   --color-mascot-sand: #d1bba4;
   --color-success: #00ca48;
