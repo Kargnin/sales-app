@@ -5,9 +5,11 @@ import {
   screen,
   userEvent,
 } from "@testing-library/react-native";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
+import { SharedRef } from "expo";
 import { CameraView } from "expo-camera";
 import * as Location from "expo-location";
+import { useIsFocused } from "expo-router";
 import {
   visitEvidenceCaptureSchema,
   type VisitEvidenceCapture,
@@ -21,7 +23,7 @@ import {
 import { useAuthStore } from "../../stores/authStore";
 import { shopAdmin, store } from "../../test/shop-fixtures";
 
-jest.mock("expo-router", () => ({ useIsFocused: () => true }));
+jest.mock("expo-router", () => ({ useIsFocused: jest.fn() }));
 jest.mock("../../lib/visitPhoto.native", () => ({
   ...jest.requireActual("../../lib/visitPhoto.native"),
   requestVisitCamera: jest.fn(),
@@ -52,8 +54,16 @@ const gps = jest.mocked(Location.getCurrentPositionAsync);
 const authorize = jest.mocked(Location.requestForegroundPermissionsAsync);
 const camera = jest.mocked(requestVisitCamera);
 const take = jest.mocked(captureVisitPhoto);
+const thumbnail = Object.assign(new SharedRef<"image">(), {
+  nativeRefType: "image",
+  __expo_shared_object_id__: 31,
+  width: 384,
+  height: 512,
+  saveAsync: jest.fn(),
+});
 const draft: jest.Mocked<VisitPhotoDraft> = {
   source: "draft",
+  previewSource: jest.fn(),
   upload: jest.fn(),
   cancel: jest.fn(),
   discard: jest.fn(),
@@ -71,6 +81,7 @@ const advance = (ms: number) =>
     await jest.advanceTimersByTimeAsync(ms);
   });
 const preview = () => screen.getByLabelText("Live storefront camera");
+const photoLabel = "Captured storefront photo";
 const shutter = () => screen.getByRole("button", { name: "Take photo" });
 const expectCameraClosed = () =>
   expect(
@@ -91,8 +102,10 @@ beforeEach(() => {
     status: "signedIn",
     user: { ...shopAdmin, role: "salesman" },
   });
+  jest.mocked(useIsFocused).mockReturnValue(true);
   camera.mockResolvedValue(null);
   take.mockResolvedValue(draft);
+  draft.previewSource.mockReturnValue(thumbnail);
   draft.upload.mockResolvedValue(receipt);
   draft.discard.mockResolvedValue(undefined);
   authorize.mockResolvedValue(permission);
@@ -104,6 +117,23 @@ afterEach(() => {
   jest.restoreAllMocks();
   jest.clearAllMocks();
 });
+
+it.each(["android", "ios"] as const)(
+  "fits the full portrait viewfinder between the controls on %s",
+  async (platform) => {
+    jest.replaceProperty(Platform, "OS", platform);
+    await render(view());
+    await press("Open camera");
+    expect(preview()).toHaveStyle({ height: "100%", aspectRatio: 3 / 4 });
+    if (platform === "android") {
+      expect(preview()).toHaveProp("ratio", "4:3");
+      // A picture size overrides the camera's fit ratio on Android.
+      expect(preview().props.pictureSize).toBeUndefined();
+    } else {
+      expect(preview()).toHaveProp("pictureSize", "Photo");
+    }
+  },
+);
 
 it("asks on demand, waits for the live camera, and freezes two current fixes before a slow upload", async () => {
   let complete!: () => void;
@@ -129,6 +159,15 @@ it("asks on demand, waits for the live camera, and freezes two current fixes bef
   await press("Take photo");
   expect(take).toHaveBeenCalledWith(expect.any(CameraView), store.id);
   expectCameraClosed();
+  const photo = screen.getByLabelText(photoLabel);
+  expect(photo).toHaveProp("source", thumbnail.__expo_shared_object_id__);
+  expect(photo).toHaveProp("contentFit", "contain");
+  expect(photo).toHaveProp("cachePolicy", "none");
+  expect(photo).toHaveStyle({
+    aspectRatio: 3 / 4,
+    maxWidth: 132,
+    maxHeight: 176,
+  });
   expect(gps).toHaveBeenCalledTimes(1);
   expect(draft.upload).not.toHaveBeenCalled();
   const first = Date.now();
@@ -139,9 +178,11 @@ it("asks on demand, waits for the live camera, and freezes two current fixes bef
     Location.Accuracy.High,
   ]);
   expect(screen.getByText(/25%/)).toBeVisible();
+  expect(screen.getByLabelText(photoLabel)).toBeVisible();
   expect(onChange).not.toHaveBeenCalled();
   await advance(65_000);
   await act(() => complete());
+  expect(screen.queryByLabelText(photoLabel)).not.toBeOnTheScreen();
   const evidence = visitEvidenceCaptureSchema.parse(onChange.mock.calls[0][0]);
   expect(evidence.photo).toEqual(receipt);
   expect(evidence.readings).toHaveLength(2);
@@ -180,6 +221,27 @@ it("unmounts the camera before the first location permission prompt", async () =
   expect(gps).toHaveBeenCalledTimes(2);
 });
 
+it("reports a missing preview without invalidating the captured JPEG", async () => {
+  draft.previewSource.mockReturnValue(undefined);
+  await photograph();
+  expect(screen.getByText(/Photo preview unavailable/)).toBeVisible();
+  expect(screen.queryByLabelText(photoLabel)).not.toBeOnTheScreen();
+  await advance(3000);
+  expect(screen.queryByText(/Photo preview unavailable/)).not.toBeOnTheScreen();
+  expect(onChange.mock.calls[0][0]?.photo).toEqual(receipt);
+});
+
+it("clears the visible photo and draft on sign-out before GPS finishes", async () => {
+  await photograph();
+  expect(screen.getByLabelText(photoLabel)).toBeVisible();
+  await act(() => useAuthStore.setState({ status: "signedOut", user: null }));
+  expect(screen.queryByLabelText(photoLabel)).not.toBeOnTheScreen();
+  await advance(3000);
+  expect(draft.discard).toHaveBeenCalledTimes(1);
+  expect(draft.upload).not.toHaveBeenCalled();
+  expect(onChange).not.toHaveBeenCalled();
+});
+
 it("saves and uploads only one photo when the shutter is tapped again while saving", async () => {
   const photo = Promise.withResolvers<VisitPhotoDraft>();
   take.mockReturnValueOnce(photo.promise);
@@ -206,6 +268,7 @@ it("discards a photo returned after Close without disturbing the reopened camera
   await press("Open camera");
   await act(() => photo.resolve(draft));
   expect(draft.discard).toHaveBeenCalledTimes(1);
+  expect(screen.queryByLabelText(photoLabel)).not.toBeOnTheScreen();
   expect(authorize).not.toHaveBeenCalled();
   expect(draft.upload).not.toHaveBeenCalled();
   expect(onChange).not.toHaveBeenCalled();
@@ -275,6 +338,8 @@ it("preserves denial of both permissions without sending a fictitious location o
   await press("Open camera");
   expectCameraClosed();
   expect(screen.getByText(/Camera permission denied/)).toBeVisible();
+  expect(screen.queryByLabelText(photoLabel)).not.toBeOnTheScreen();
+  expect(screen.queryByText(/Photo preview unavailable/)).not.toBeOnTheScreen();
   expect(screen.getByText(/Location permission denied/)).toBeVisible();
   expect(take).not.toHaveBeenCalled();
   expect(gps).not.toHaveBeenCalled();
@@ -294,14 +359,35 @@ it("keeps the original capture time and draft across explicit upload retry", asy
   await advance(3000);
   const captured = Date.now();
   expect(onChange).not.toHaveBeenCalled();
+  expect(screen.getByLabelText(photoLabel)).toBeVisible();
   await advance(80_000);
   await press("Retry upload");
+  expect(screen.queryByLabelText(photoLabel)).not.toBeOnTheScreen();
   expect(draft.upload).toHaveBeenCalledTimes(2);
   expect(gps).toHaveBeenCalledTimes(2);
   expect(take).toHaveBeenCalledTimes(1);
   expect(
     Date.parse(onChange.mock.calls[0][0]!.evidenceCapturedAt),
   ).toBeLessThanOrEqual(captured);
+});
+
+it("hides an unconfirmed photo while away and removes it on retake", async () => {
+  draft.upload.mockRejectedValueOnce(new Error("Lost acknowledgement"));
+  await photograph();
+  await advance(3000);
+  expect(screen.getByLabelText(photoLabel)).toBeVisible();
+  jest.mocked(useIsFocused).mockReturnValue(false);
+  await screen.rerender(view());
+  expect(screen.queryByLabelText(photoLabel)).not.toBeOnTheScreen();
+  jest.mocked(useIsFocused).mockReturnValue(true);
+  await screen.rerender(view());
+  expect(screen.getByLabelText(photoLabel)).toBeVisible();
+  await press("Retake evidence");
+  expect(screen.queryByLabelText(photoLabel)).not.toBeOnTheScreen();
+  expect(preview()).toBeVisible();
+  expect(draft.discard).toHaveBeenCalledTimes(1);
+  expect(draft.upload).toHaveBeenCalledTimes(1);
+  expect(onChange).not.toHaveBeenCalled();
 });
 
 it("discards an abandoned upload and records its failure only on explicit consent", async () => {
@@ -311,6 +397,7 @@ it("discards an abandoned upload and records its failure only on explicit consen
   expect(onChange).not.toHaveBeenCalled();
   await press("Continue for Admin review");
   expect(draft.discard).toHaveBeenCalledTimes(1);
+  expect(screen.queryByLabelText(photoLabel)).not.toBeOnTheScreen();
   expect(onChange.mock.calls[0][0]?.photo).toEqual({
     source: "missing",
     reason: "upload_failed",
@@ -352,6 +439,7 @@ it("cancels a foreground capture when interrupted, without a second request on r
   expect(draft.discard).toHaveBeenCalled();
   expect(draft.upload).not.toHaveBeenCalled();
   expect(onChange).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText(photoLabel)).not.toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Open camera" })).toBeEnabled();
 });
 
@@ -490,6 +578,7 @@ it("abandons a cancelled capture without accepting a late upload receipt", async
   expect(screen.getByText(/Uploading photo/)).toBeVisible();
   await press("Cancel capture");
   expect(draft.discard).toHaveBeenCalledTimes(1);
+  expect(screen.queryByLabelText(photoLabel)).not.toBeOnTheScreen();
   await act(() => finish());
   expect(onChange).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Open camera" })).toBeEnabled();

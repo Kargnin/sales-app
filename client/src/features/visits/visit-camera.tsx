@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from "react";
-import { ActivityIndicator, Modal, View } from "react-native";
+import { ActivityIndicator, Modal, Platform, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,9 +8,12 @@ import { Button } from "../../components/ui/button";
 import { Text } from "../../components/ui/text";
 import { useThemeColor } from "../../components/ui/use-theme-color";
 
+// A 4:3 capture stream is shown upright in the portrait app.
+const visitPhotoAspect = 3 / 4;
+
 const guidance = {
   preview: "Starting camera…",
-  ready: "Frame the shop entrance.",
+  ready: "Fit the entrance inside the frame.",
   taking: "Saving photo…",
 };
 
@@ -87,14 +90,20 @@ export function VisitCamera({
               />
             </Button>
           </View>
-          <View className="w-full shrink self-center aspect-[3/4] overflow-hidden">
+          {/* Only the space between the controls can shrink. Size the camera
+              from its final height so a short screen also reduces its width. */}
+          <View
+            className="w-full shrink self-center items-center"
+            style={{ aspectRatio: visitPhotoAspect }}
+          >
             <CameraView
               ref={camera}
               accessibilityLabel="Live storefront camera"
-              style={{ flex: 1 }}
+              style={{ height: "100%", aspectRatio: visitPhotoAspect }}
               facing="back"
               mode="picture"
-              ratio="4:3"
+              ratio={Platform.OS === "android" ? "4:3" : undefined}
+              pictureSize={Platform.OS === "ios" ? "Photo" : undefined}
               animateShutter={!reducedMotion}
               onCameraReady={onReady}
               onMountError={onUnavailable}

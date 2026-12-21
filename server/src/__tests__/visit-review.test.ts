@@ -125,7 +125,7 @@ describe('Admin Visit history and decisions', () => {
     expect(adminVisitDetailSchema.parse(result.body)).toMatchObject({
       canForceClose: true,
       canReview: false,
-      photoAvailable: false,
+      photoDimensions: null,
       order: null,
       notes,
       reference: shop.referenceLocation,
@@ -236,7 +236,7 @@ describe('Admin Visit history and decisions', () => {
       reviewStatus: 'review_required',
       resolvedAt: null,
       order: { id: linked.id, activeHolds: ['visit_review'] },
-      photoAvailable: true,
+      photoDimensions: { width: 80, height: 60 },
       failureReasons: ['late_completion'],
     });
     await finish(id).expect(409);

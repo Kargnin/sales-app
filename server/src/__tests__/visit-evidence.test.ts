@@ -258,7 +258,7 @@ it('verifies attached evidence on completion, keeps the original Shop revision a
   const review = (await detail().expect(200)).body;
   expect(review).toMatchObject({
     reference: shop.referenceLocation,
-    photoAvailable: true,
+    photoDimensions: { width: 80, height: 60 },
     evidence: {
       visitId: id,
       photo: { source: receipt.source, capturedAt: receipt.capturedAt },
@@ -283,7 +283,7 @@ it('verifies attached evidence on completion, keeps the original Shop revision a
   expect((await detail().expect(200)).body).toMatchObject({
     evidence: null,
     reference: null,
-    photoAvailable: false,
+    photoDimensions: null,
   });
   await request(app)
     .get(path + '/photo')

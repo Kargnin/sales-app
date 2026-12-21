@@ -173,11 +173,14 @@ function Review({ id }: { id: string }) {
                 <VisitEvidence
                   visit={visit}
                   photo={
-                    <VisitPhoto
-                      id={id}
-                      online={online}
-                      onImageError={refetch}
-                    />
+                    visit.photoDimensions && (
+                      <VisitPhoto
+                        id={id}
+                        dimensions={visit.photoDimensions}
+                        online={online}
+                        onImageError={refetch}
+                      />
+                    )
                   }
                 />
               </View>

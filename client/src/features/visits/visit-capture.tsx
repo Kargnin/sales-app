@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/button";
 import { Text } from "../../components/ui/text";
 import { useVisitCapture } from "./use-visit-capture";
 import { VisitCamera } from "./visit-camera";
+import { VisitPhotoFrame } from "./visit-photo-frame";
 
 const messages = {
   permission: "Checking camera access…",
@@ -25,6 +26,7 @@ export function VisitCapture({
 }) {
   const capture = useVisitCapture(shopId, onChange);
   const { state } = capture;
+  const preview = capture.previewDraft?.previewSource();
   const showCamera = state.step === "camera";
   return (
     <Card className="gap-3">
@@ -39,6 +41,16 @@ export function VisitCapture({
           Storefront verification
         </Text>
       </View>
+      {preview ? (
+        <VisitPhotoFrame
+          source={preview}
+          aspectRatio={preview.width / preview.height}
+          label="Captured storefront photo"
+          maxHeight={176}
+        />
+      ) : (
+        capture.previewDraft && <Text>Photo preview unavailable</Text>
+      )}
       {state.step === "idle" || showCamera ? (
         <>
           <Text>

@@ -78,7 +78,7 @@ export const visitDetail = adminVisitDetailSchema.parse({
   expiresAt: "2026-12-15T06:33:11.000Z",
   endedAt: visitOrder.createdAt,
   hadLivePhoto: true,
-  photoAvailable: true,
+  photoDimensions: { width: 1201, height: 901 },
   missingPhotoReason: null,
   failureReasons,
   readingCount: 2,

@@ -142,7 +142,10 @@ export function adminVisitDetail(actor: AuthPayload, visitId: string) {
               : photo,
         },
         policyVersion: visit.policyVersion,
-        photoAvailable: !hidden && linked?.photo.state === 'attached',
+        photoDimensions:
+          !hidden && linked?.photo.state === 'attached'
+            ? { width: linked.photo.width, height: linked.photo.height }
+            : null,
         order: linkedOrder && orderListItem(linkedOrder.order),
         resolvedAt: visit.resolvedAt,
         reviewedByUserId: visit.reviewedByUserId ?? null,

@@ -67,9 +67,7 @@ export function VisitEvidence({
               Photo taken {formatTimestamp(evidence.photo.capturedAt)}
             </Text>
           )}
-          {visit.photoAvailable
-            ? photo
-            : visit.hadLivePhoto && <Text>Photo unavailable.</Text>}
+          {photo ?? (visit.hadLivePhoto && <Text>Photo unavailable.</Text>)}
         </View>
       </Card>
       {reference ? (

@@ -26,8 +26,18 @@ const user = userEvent.setup();
 const label = "Live camera evidence";
 const press = async (name: string) =>
   user.press(await screen.findByRole("button", { name }));
-const open = () =>
-  render(<VisitPhoto id={visitDetail.id} online onImageError={jest.fn()} />);
+const open = (
+  dimensions = { width: 1200, height: 900 },
+  onImageError = jest.fn(),
+) =>
+  render(
+    <VisitPhoto
+      id={visitDetail.id}
+      dimensions={dimensions}
+      online
+      onImageError={onImageError}
+    />,
+  );
 
 beforeEach(() => {
   useAuthStore.setState({ status: "signedIn", user: shopAdmin });
@@ -49,6 +59,40 @@ it("does not start a native download without a provider cookie", async () => {
   expect(screen.queryByLabelText(label)).not.toBeOnTheScreen();
   expect(request).not.toHaveBeenCalled();
 });
+
+it.each([
+  [1152, 1536],
+  [1600, 900],
+  [900, 1600],
+  [1001, 751],
+])(
+  "keeps the %i × %i frame stable if the decoder rounds the width",
+  async (width, height) => {
+    await open({ width, height });
+    await press("View photo");
+    const image = await screen.findByLabelText(label);
+    const source = image.props.source;
+    expect(image).toHaveProp("cachePolicy", "none");
+    expect(image).toHaveProp("contentFit", "contain");
+    // Yoga derives height before it applies maxWidth, so both limits matter.
+    const frame = {
+      width: "100%" as const,
+      aspectRatio: width / height,
+      maxWidth: 480 * (width / height),
+      maxHeight: 480,
+    };
+    expect(image).toHaveStyle(frame);
+    await fireEvent(image, "load", {
+      nativeEvent: { cacheType: "none", source: { width: width - 1, height } },
+    });
+    expect(image).toBeOnTheScreen();
+    expect(image).toHaveStyle(frame);
+    expect(image).toHaveProp("source", source);
+    expect(providerCookie).toHaveBeenCalledTimes(1);
+    await press("Hide photo");
+    expect(screen.queryByLabelText(label)).not.toBeOnTheScreen();
+  },
+);
 
 it("rejects late credentials after switching account and removes an already mounted preview", async () => {
   let finish!: (cookie: string) => void;
@@ -98,9 +142,7 @@ describe("web Visit evidence", () => {
         finish = resolve;
       }),
     );
-    await render(
-      <VisitPhoto id={visitDetail.id} online onImageError={onImageError} />,
-    );
+    await open({ width: 1200, height: 900 }, onImageError);
     await press("View photo");
     expect(screen.getByRole("status")).toHaveTextContent("Loading photo…");
     await act(() =>
@@ -116,9 +158,26 @@ describe("web Visit evidence", () => {
     expect(createUrl).not.toHaveBeenCalled();
   });
 
+  it("expires the session on an unauthorized photo read without creating an object URL", async () => {
+    request.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "Session expired" }), {
+        status: 401,
+      }),
+    );
+    await open();
+    await press("View photo");
+    await waitFor(() =>
+      expect(useAuthStore.getState().status).toBe("signedOut"),
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(createUrl).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText(label)).not.toBeOnTheScreen();
+  });
+
   it("uses the cookie jar and expected identity and revokes the object URL when hidden", async () => {
     request.mockResolvedValueOnce(jpeg(32));
     await open();
+    expect(request).not.toHaveBeenCalled();
     await press("View photo");
     const image = await screen.findByLabelText(label);
     expect(request).toHaveBeenCalledWith(
@@ -132,8 +191,13 @@ describe("web Visit evidence", () => {
       }),
     );
     expect(image).toHaveProp("source", [{ uri: "blob:private-photo" }]);
-    await fireEvent(image, "load", { nativeEvent: { cacheType: "none" } });
+    expect(image).toHaveStyle({ aspectRatio: 4 / 3 });
+    await fireEvent(image, "load", {
+      nativeEvent: { cacheType: "none", source: { width: 1199, height: 900 } },
+    });
+    expect(image).toHaveStyle({ aspectRatio: 4 / 3 });
     await press("Hide photo");
+    expect(request).toHaveBeenCalledTimes(1);
     expect(revokeUrl).toHaveBeenCalledWith("blob:private-photo");
   });
 

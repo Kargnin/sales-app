@@ -80,6 +80,10 @@ This is the durable record of decisions made while reviewing the implementation 
 
 **Clarified 17 December 2026.** The live-camera receipt must belong to this Salesman, Shop and capture. Apply the same 60-second capture window to the photo and both fixes under DEC-011. This prevents an earlier photo from qualifying with fresh readings. Keep a failed capture or upload reviewable with its reason.
 
+**Framing, 22 December 2026.** Keep the shutter and header outside the live camera frame. Resize the captured image proportionally without cropping. Fit the whole image in the Salesman’s temporary thumbnail and the Admin’s authenticated viewer, preserving the actual aspect ratio. The thumbnail stays in memory and is released on acknowledgement or discard. If the thumbnail fails, retain the valid JPEG for upload. See [the framing checks](./salesman-acceptance.md#visit-photo-framing).
+
+The [Admin Visit detail](../../../packages/shared/src/schemas/visit-detail.schemas.ts) returns `photoDimensions` for an attached, accessible photo and `null` otherwise. The viewer uses the stored width and height to reserve space before the Admin requests the JPEG. This replaces `photoAvailable`. Update the server, shared contract and client together.
+
 **Why:** Live capture is stronger evidence than an imported image, while camera permission, hardware, or capture failures should not erase real field activity.
 
 **Consequence:** The client records camera permission/capture failure as evidence metadata. The server validates media provenance as far as the upload protocol allows, automatic verification requires a live photo, and Admin review clearly shows when and why it is absent.

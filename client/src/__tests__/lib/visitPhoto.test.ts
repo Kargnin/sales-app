@@ -37,12 +37,13 @@ const user: User = {
   createdAt: capturedAt,
 };
 const mockPermission = jest.fn();
-const mockPicture = { width: 2000, height: 3000, release: jest.fn() };
+const mockPicture = { width: 2250, height: 3000, release: jest.fn() };
 const mockTake = jest.fn();
 const mockImage = { saveAsync: jest.fn(), release: jest.fn() };
+const mockThumbnail = { saveAsync: jest.fn(), release: jest.fn() };
 const mockContext = {
   resize: jest.fn(),
-  renderAsync: jest.fn(async () => mockImage),
+  renderAsync: jest.fn(),
   release: jest.fn(),
 };
 const mockUpload = jest.fn();
@@ -105,6 +106,10 @@ beforeEach(() => {
   mockSize = 400;
   mockPermission.mockResolvedValue({ granted: true });
   mockTake.mockResolvedValue(mockPicture);
+  mockContext.renderAsync
+    .mockReset()
+    .mockResolvedValueOnce(mockImage)
+    .mockResolvedValue(mockThumbnail);
   mockImage.saveAsync.mockResolvedValue({ uri: "file://cache/compressed.jpg" });
   mockUpload.mockResolvedValue(response(receipt));
   mockFetch.mockResolvedValue(new Response(null, { status: 204 }));
@@ -127,9 +132,13 @@ it("keeps the local draft out of commands and sends only an acknowledged receipt
   expect(await requestVisitCamera()).toBeNull();
   const photo = await draft();
   expect(mockTake).toHaveBeenCalledWith({ pictureRef: true });
-  expect(mockContext.resize).toHaveBeenCalledWith({
-    height: MAX_VISIT_PHOTO_DIMENSION,
-  });
+  expect(mockContext.resize.mock.calls).toEqual([
+    [{ height: MAX_VISIT_PHOTO_DIMENSION }],
+    [{ height: 512 }],
+  ]);
+  expect(photo.previewSource()).toBe(mockThumbnail);
+  expect(mockThumbnail.saveAsync).not.toHaveBeenCalled();
+  expect(mockThumbnail.release).not.toHaveBeenCalled();
   expect(mockImage.saveAsync).toHaveBeenCalledWith({
     format: "jpeg",
     compress: 0.75,
@@ -138,7 +147,7 @@ it("keeps the local draft out of commands and sends only an acknowledged receipt
     expect(ref.release).toHaveBeenCalledTimes(1);
   }
   expect(mockMove).toHaveBeenCalledTimes(1);
-  expect(JSON.stringify(photo)).not.toContain("file:");
+  expect(JSON.parse(JSON.stringify(photo))).toEqual({ source: "draft" });
   expect(createVisitSchema.safeParse({ ...capture, photo }).success).toBe(
     false,
   );
@@ -170,6 +179,33 @@ it("keeps the local draft out of commands and sends only an acknowledged receipt
   );
   expect(mockDelete).toHaveBeenCalledTimes(1);
   expect(mockRelease).toHaveBeenCalledTimes(1);
+  expect(photo.previewSource()).toBeUndefined();
+  expect(mockThumbnail.release).toHaveBeenCalledTimes(1);
+});
+
+it("scales a landscape shot by width alone and drops the unsent preview on discard", async () => {
+  mockTake.mockResolvedValueOnce({ ...mockPicture, width: 3000, height: 2250 });
+  const photo = await draft();
+  expect(mockContext.resize.mock.calls).toEqual([
+    [{ width: MAX_VISIT_PHOTO_DIMENSION }],
+    [{ width: 512 }],
+  ]);
+  expect(photo.previewSource()).toBe(mockThumbnail);
+  await photo.discard();
+  expect(photo.previewSource()).toBeUndefined();
+  expect(mockThumbnail.release).toHaveBeenCalledTimes(1);
+  expect(mockDelete).toHaveBeenCalledTimes(1);
+  expect(mockCreateUpload).not.toHaveBeenCalled();
+  expect(mockFetch).not.toHaveBeenCalled();
+});
+
+it("keeps the original JPEG when the in-memory preview alone fails", async () => {
+  mockContext.renderAsync.mockRejectedValueOnce(new Error("Preview failed"));
+  const photo = await draft();
+  expect(photo.previewSource()).toBeUndefined();
+  await expect(photo.upload()).resolves.toEqual(receipt);
+  expect(mockImage.saveAsync).toHaveBeenCalledTimes(1);
+  expect(mockDelete).toHaveBeenCalledTimes(1);
 });
 
 it("records explicit missing reasons for permission, unavailable camera and capture failure", async () => {
@@ -191,6 +227,7 @@ it("records explicit missing reasons for permission, unavailable camera and capt
   ).resolves.toEqual(missingVisitPhoto("capture_failed"));
   expect(mockPicture.release).toHaveBeenCalled();
   expect(mockImage.release).toHaveBeenCalled();
+  expect(mockThumbnail.release).toHaveBeenCalledTimes(1);
   expect(mockCreateUpload).not.toHaveBeenCalled();
 });
 
@@ -200,6 +237,7 @@ it("deletes an oversized JPEG before upload", async () => {
     captureVisitPhoto(new CameraView({}), store.id),
   ).resolves.toEqual(missingVisitPhoto("capture_failed"));
   expect(mockDelete).toHaveBeenCalled();
+  expect(mockThumbnail.release).toHaveBeenCalledTimes(1);
   expect(mockCreateUpload).not.toHaveBeenCalled();
 });
 
@@ -213,12 +251,16 @@ it("retries explicitly with the same file and UUID, refreshing the session cooki
   );
   expect(mockUpload).toHaveBeenCalledTimes(1);
   expect(mockDelete).not.toHaveBeenCalled();
+  expect(photo.previewSource()).toBe(mockThumbnail);
+  expect(mockThumbnail.release).not.toHaveBeenCalled();
   jest.advanceTimersByTime(50_000);
   jest
     .mocked(getProviderCookie)
     .mockResolvedValueOnce("better-auth.session_token=second");
   await expect(photo.upload()).resolves.toEqual(receipt);
   expect(mockImage.saveAsync).toHaveBeenCalledTimes(1);
+  expect(photo.previewSource()).toBeUndefined();
+  expect(mockThumbnail.release).toHaveBeenCalledTimes(1);
   expect(mockCreateUpload.mock.contexts[0]).toBe(
     mockCreateUpload.mock.contexts[1],
   );
@@ -284,6 +326,7 @@ it("aborts and clears private files on logout without sending a stale draft as a
   const { photo, pending, signal, complete } = await startTransfer();
   await useAuthStore.getState().logout();
   expect(mockClear).toHaveBeenCalled();
+  expect(photo.previewSource()).toBeUndefined();
   expect(signal?.aborted).toBe(true);
   useAuthStore.setState({
     status: "signedIn",
@@ -293,6 +336,7 @@ it("aborts and clears private files on logout without sending a stale draft as a
   await expect(pending).rejects.toThrow("Account changed.");
   await expect(photo.upload()).rejects.toThrow("Take a new visit photo.");
   await photo.discard();
+  expect(mockThumbnail.release).toHaveBeenCalledTimes(1);
   expect(mockFetch).not.toHaveBeenCalled();
 });
 

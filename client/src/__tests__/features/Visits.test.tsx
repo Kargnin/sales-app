@@ -338,7 +338,7 @@ it("opens the list when reselecting the Shops tab from a Visit link", async () =
 const evidence = "Live camera evidence";
 const loadPhoto = async () =>
   fireEvent(await screen.findByLabelText(evidence), "load", {
-    nativeEvent: { cacheType: "none" },
+    nativeEvent: { cacheType: "none", source: { width: 1200, height: 900 } },
   });
 const failPhoto = async () =>
   fireEvent(await screen.findByLabelText(evidence), "error", {
@@ -349,6 +349,7 @@ it("fetches uncached evidence natively on demand and unmounts the image on cance
   await open();
   await press("View photo");
   const image = await screen.findByLabelText(evidence);
+  expect(image).toHaveStyle({ aspectRatio: 1201 / 901 });
   expect(image).toHaveProp("cachePolicy", "none");
   expect(image).toHaveProp("source", [
     {
@@ -366,6 +367,9 @@ it("fetches uncached evidence natively on demand and unmounts the image on cance
   expect(screen.queryByLabelText(evidence)).not.toBeOnTheScreen();
   await press("View photo");
   await loadPhoto();
+  expect(screen.getByLabelText(evidence)).toHaveStyle({
+    aspectRatio: 1201 / 901,
+  });
   expect(screen.getByLabelText(evidence).props.source[0].cacheKey).not.toBe(
     firstKey,
   );
@@ -551,7 +555,7 @@ it("removes stale actions after a conflicting decision and hides purged evidence
       reviewStatus: "admin_rejected",
       resolvedAt,
       evidencePurgedAt: resolvedAt,
-      photoAvailable: false,
+      photoDimensions: null,
       notes: null,
       evidence: null,
       reference: null,

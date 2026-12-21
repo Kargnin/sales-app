@@ -59,8 +59,8 @@ export async function requestVisitCamera(): Promise<MissingPhoto | null> {
   }
 }
 
-// Only the compressed JPEG reaches the app's cache. Keep native image buffers
-// out of JS memory and release them before starting any network request.
+// Only the compressed JPEG reaches the app's cache. Keep pixels native and
+// release both full-size buffers before GPS collection or upload starts.
 async function takeJpeg(camera: CameraView) {
   const picture = await camera.takePictureAsync({ pictureRef: true });
   let context: ImageManipulatorContext | undefined;
@@ -76,11 +76,20 @@ async function takeJpeg(camera: CameraView) {
       );
     }
     image = await context.renderAsync();
-    const saved = await image.saveAsync({
-      format: SaveFormat.JPEG,
-      compress: 0.75,
-    });
-    return new File(saved.uri);
+    // Render the same frame in memory while the JPEG encodes. Giving Glide
+    // a local file URI instead would expose its path in Android diagnostics.
+    context.resize(width > height ? { width: 512 } : { height: 512 });
+    const [saved, thumbnail] = await Promise.allSettled([
+      image.saveAsync({ format: SaveFormat.JPEG, compress: 0.75 }),
+      context.renderAsync(),
+    ]);
+    const preview =
+      thumbnail.status === "fulfilled" ? thumbnail.value : undefined;
+    if (saved.status === "rejected") {
+      preview?.release();
+      throw saved.reason;
+    }
+    return { file: new File(saved.value.uri), preview };
   } finally {
     image?.release();
     context?.release();
@@ -143,6 +152,7 @@ async function sendJpeg(
 
 export interface VisitPhotoDraft {
   source: "draft";
+  previewSource(): ImageRef | undefined;
   upload(onProgress?: Progress): Promise<UploadedVisitPhoto>;
   cancel(): void;
   discard(): Promise<void>;
@@ -164,25 +174,33 @@ export async function captureVisitPhoto(
     mediaId: randomUUID(),
     capturedAt: new Date().toISOString(),
   });
-  let jpeg: File | undefined;
+  let shot: Awaited<ReturnType<typeof takeJpeg>> | undefined;
+  let closed = false;
+  function clearLocal() {
+    if (closed) return;
+    closed = true;
+    shot?.preview?.release();
+    removeLocal(shot?.file);
+  }
+
   try {
-    jpeg = await takeJpeg(camera);
-    if (!jpeg.size || jpeg.size > MAX_VISIT_PHOTO_BYTES) {
-      removeLocal(jpeg);
+    shot = await takeJpeg(camera);
+    if (!shot.file.size || shot.file.size > MAX_VISIT_PHOTO_BYTES) {
+      clearLocal();
       return missingVisitPhoto("capture_failed");
     }
     const drafts = visitPhotoDirectory();
     drafts.create({ idempotent: true });
-    jpeg.moveSync(drafts);
+    shot.file.moveSync(drafts);
   } catch {
-    removeLocal(jpeg);
+    clearLocal();
     return missingVisitPhoto("capture_failed");
   }
 
-  const file = jpeg;
+  const { file, preview } = shot;
   const isOwner = () => useAuthStore.getState().user === owner;
   if (!isOwner()) {
-    removeLocal(file);
+    clearLocal();
     throw new Error("Account changed. Please try again.");
   }
 
@@ -190,10 +208,12 @@ export async function captureVisitPhoto(
   const uploadPath = `${endpoint}?${new URLSearchParams(query)}`;
   let active: AbortController | undefined;
   let attempted = false;
-  let closed = false;
 
   return {
     source: "draft",
+    previewSource() {
+      return !closed && isOwner() ? preview : undefined;
+    },
     async upload(onProgress) {
       if (closed || !isOwner() || !file.exists)
         throw new Error("Take a new visit photo.");
@@ -214,8 +234,7 @@ export async function captureVisitPhoto(
           receipt.capturedAt !== query.capturedAt
         )
           throw new Error("Invalid photo receipt.");
-        closed = true;
-        removeLocal(file);
+        clearLocal();
         return receipt;
       } finally {
         clearTimeout(timeout);
@@ -227,9 +246,8 @@ export async function captureVisitPhoto(
       active?.abort();
     },
     async discard() {
-      closed = true;
       active?.abort();
-      removeLocal(file);
+      clearLocal();
       // A lost response can still leave a server draft. After logout only
       // the server's orphan cleanup may remove it.
       if (attempted && isOwner())

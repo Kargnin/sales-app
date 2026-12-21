@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
-import { View } from "react-native";
-import { Image, type ImageSource } from "expo-image";
+import type { ImageSource } from "expo-image";
 import { useIsFocused } from "expo-router";
+import type { AdminVisitDetail } from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
 import { Text } from "../../components/ui/text";
 import { ApiError, requestVisitPhoto } from "../../lib/http";
 import { useAuthStore, withSession } from "../../stores/authStore";
+import { VisitPhotoFrame } from "./visit-photo-frame";
 
 type PhotoProps = {
   id: string;
+  dimensions: NonNullable<AdminVisitDetail["photoDimensions"]>;
   online: boolean;
   onImageError: () => void;
 };
@@ -21,7 +23,7 @@ export function VisitPhoto(props: PhotoProps) {
   ) : null;
 }
 
-function PhotoPreview({ id, online, onImageError }: PhotoProps) {
+function PhotoPreview({ id, dimensions, online, onImageError }: PhotoProps) {
   const [state, setState] = useState<"hidden" | "loading" | "ready" | "failed">(
     "hidden",
   );
@@ -57,30 +59,28 @@ function PhotoPreview({ id, online, onImageError }: PhotoProps) {
 
   return (
     <>
+      {visible && source && (
+        <VisitPhotoFrame
+          source={source}
+          aspectRatio={dimensions.width / dimensions.height}
+          label="Live camera evidence"
+          maxHeight={480}
+          onLoad={() => setState("ready")}
+          onError={() => {
+            setSource(undefined);
+            setState("failed");
+            // Expo Image omits the HTTP status. Recheck the Visit through
+            // the session-aware API to handle expiry or lost access.
+            onImageError();
+          }}
+        />
+      )}
+      {/* Keep the frame in place while loading. A one-pixel resize can
+          trigger another uncached native image request. */}
       {state === "loading" && (
         <Text role="status" accessibilityLiveRegion="polite">
           Loading photo…
         </Text>
-      )}
-      {visible && source && (
-        <View className="w-full h-80 overflow-hidden rounded-10 bg-surface-recessed">
-          <Image
-            style={{ flex: 1 }}
-            accessible
-            accessibilityLabel="Live camera evidence"
-            source={source}
-            cachePolicy="none"
-            contentFit="contain"
-            onLoad={() => setState("ready")}
-            onError={() => {
-              setSource(undefined);
-              setState("failed");
-              // Expo Image omits the HTTP status. Recheck the Visit through
-              // the session-aware API to handle expiry or lost access.
-              onImageError();
-            }}
-          />
-        </View>
       )}
       {state === "failed" && (
         <Text role="alert">

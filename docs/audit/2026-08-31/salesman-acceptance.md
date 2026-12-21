@@ -65,6 +65,18 @@ The first upload test forced HTTP 503. Check-in stayed disabled until the same u
 
 Workspace typecheck, all 438 Client tests in 42 suites and clean Android and web exports passed on the final revision. Physical Android camera orientation, daylight readability, TalkBack and performance remain unverified.
 
+### Visit photo framing
+
+22 December 2026. Use a synthetic subject with visible markers near all four edges. Compare the [live view](../../../client/src/features/visits/visit-camera.tsx), the uploaded JPEG, the Salesman’s thumbnail during GPS collection or upload, and **View photo** in the Admin Visit. Check portrait and short screens with large text. The [shared viewer](../../../client/src/features/visits/visit-photo-frame.tsx) uses the actual image proportions. Blank space around the image is expected if the frame has a different shape.
+
+The standard Expo Android emulator generated a timestamp image at 1,017 × 1,356 px. The Salesman’s 346 × 462 px thumbnail stayed visible through GPS collection and a failed upload. Retry reused the same 13,602-byte JPEG and upload path. Success removed the thumbnail. Retaking the photo and closing the popup cleared the earlier preview.
+
+A temporary diagnostic build used CameraX for the emulator’s virtual scene. The 1,017 × 1,356 px viewfinder and a compact 662 × 883 px viewfinder at 360 × 640 dp with 130% text produced 960 × 1,280 px JPEGs. The ceiling, window, right cabinet and rug remained visible in the JPEGs and the 346–347 × 462 px Salesman thumbnails. The diagnostic change stayed outside the repository.
+
+The [Admin response](../../../server/README.md#admin-visit-history-and-review) now supplies the stored JPEG dimensions. The screen reserves that space before requesting the image. A prior draft resized the viewer on load and fetched some JPEGs twice. On the final Android check, four openings per image made exactly eight authenticated HTTP 200 requests with `no-store`, including a delayed response. The 960 × 1,280 px CameraX JPEG displayed at 910 × 1,212 px. The 1,200 × 900 px landscape fixture displayed at 910 × 682 px with all four borders visible. The browser passed six phone and desktop simulations across three image sizes and handled HTTP 401 and 403 separately.
+
+All 1,054 tests passed locally across 94 suites, including 469 Server, 117 Shared, 462 Client and six required Chromium journeys. A clean install passed typecheck, server build and Android export. Web export passed separately. The 84 focused [capture](../../../client/src/__tests__/features/VisitCapture.test.tsx), [upload and cleanup](../../../client/src/__tests__/lib/visitPhoto.test.ts) and [viewer](../../../client/src/__tests__/features/VisitPhoto.test.tsx) checks passed again in isolation. Two unrelated React `act` warnings appeared in the full run. The 26 Yoga layout checks measured control and frame bounds. No user photos or physical devices were used. The iOS camera library may crop to its preview aspect before returning an image. Compare the edges on physical Android and iOS hardware separately.
+
 ## Evidence to date
 
 | Check                                                                          | Result and limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |

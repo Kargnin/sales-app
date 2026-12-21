@@ -33,10 +33,10 @@ type State =
       status: "preview" | "ready" | "taking";
       signal: AbortSignal;
     }
-  | { step: "permission" | "first" | "second" }
-  | { step: "location"; photo: CameraResult }
-  | { step: "upload"; progress?: number }
-  | ({ step: "retry"; issue?: string } & Result)
+  | { step: "permission" }
+  | { step: "location" | "first" | "second"; photo: CameraResult }
+  | { step: "upload"; photo: VisitPhotoDraft; progress?: number }
+  | ({ step: "retry"; photo: CameraResult; issue?: string } & Result)
   | ({ step: "review" } & Result)
   | ({ step: "done"; draft?: VisitPhotoDraft } & Result);
 
@@ -86,18 +86,18 @@ export function useVisitCapture(
     return () => subscription.remove();
   }, [focused, cancel]);
 
-  function accept(result: Result) {
+  function accept({ evidence, warnings }: Result) {
     const attempt = active.current;
     if (!attempt) return;
-    if (result.evidence.photo.source === "missing") {
+    if (evidence.photo.source === "missing") {
       discard(attempt.draft);
       attempt.draft = undefined;
     }
     // The parent can now submit this exact receipt. Only an explicit retake
     // may discard it, since unmount can follow a lost Visit acknowledgement.
     active.current = null;
-    setState({ ...result, step: "done", draft: attempt.draft });
-    onChange(result.evidence);
+    setState({ evidence, warnings, step: "done", draft: attempt.draft });
+    onChange(evidence);
   }
 
   async function finish(
@@ -109,14 +109,14 @@ export function useVisitCapture(
     let photo: VisitPhoto;
     if (capture.source === "missing") photo = capture;
     else {
-      setState({ step: "upload" });
+      setState({ step: "upload", photo: capture });
       try {
         photo = await capture.upload(({ bytesSent, totalBytes }) => {
           if (active.current === attempt && totalBytes > 0)
             setState((previous) =>
               previous.step === "upload"
                 ? {
-                    step: "upload",
+                    ...previous,
                     progress: Math.round((100 * bytesSent) / totalBytes),
                   }
                 : previous,
@@ -131,7 +131,7 @@ export function useVisitCapture(
     const evidence = { ...sample, photo };
     const result = { evidence, warnings: captureWarnings(evidence, issue) };
     if (photo.source === "missing" && photo.reason === "upload_failed")
-      setState({ ...result, step: "retry", issue });
+      setState({ ...result, step: "retry", photo: capture, issue });
     else if (result.warnings.length) setState({ ...result, step: "review" });
     else accept(result);
   }
@@ -155,7 +155,7 @@ export function useVisitCapture(
       attempt.controller.signal,
       (step) => {
         attempt.phase = "live";
-        setState({ step });
+        setState({ step, photo });
       },
     );
     if (active.current !== attempt) return;
@@ -233,6 +233,10 @@ export function useVisitCapture(
 
   return {
     state,
+    previewDraft:
+      focused && "photo" in state && state.photo.source === "draft"
+        ? state.photo
+        : undefined,
     openCamera,
     takePhoto,
     cancel,
