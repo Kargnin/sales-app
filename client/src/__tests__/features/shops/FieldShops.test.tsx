@@ -281,6 +281,43 @@ it("renders only the active native map or list and never reads another page to s
   expect(requests).toHaveBeenCalledTimes(1);
 });
 
+it("keeps the same list rows across Back and disables contacts in place until the new page arrives", async () => {
+  let finish!: (result: Response) => void;
+  requests.mockResolvedValueOnce(page(bakery, store)).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const client = await directory();
+  const row = await screen.findByRole("button", { name: /^Shop Shree/ });
+  const actions = screen.getAllByRole("button", { name: contact });
+  expect(actions).toHaveLength(6);
+  await userEvent.setup().press(row);
+  jest.mocked(useIsFocused).mockReturnValue(false);
+  await screen.rerender(<FieldShops />);
+  await act(() => client.invalidateQueries());
+  expect(requests).toHaveBeenCalledTimes(1);
+  expect(
+    screen.queryByRole("button", { name: /^Shop Shree/ }),
+  ).not.toBeOnTheScreen();
+
+  jest.mocked(useIsFocused).mockReturnValue(true);
+  await screen.rerender(<FieldShops />);
+  await screen.findByText(/Refreshing/);
+  // The original native row must survive, not a new list at scroll offset 0.
+  expect(row).toBeVisible();
+  for (const action of actions) {
+    expect(action).toBeVisible();
+    expect(action).toBeDisabled();
+  }
+  await act(() => finish(page(bakery, store)));
+  await screen.findByRole("button", {
+    name: "Call " + store.name,
+    disabled: false,
+  });
+  for (const action of actions) expect(action).toBeEnabled();
+});
+
 it("distinguishes an empty directory from an unfetched page while offline", async () => {
   const user = userEvent.setup();
   requests

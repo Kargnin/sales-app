@@ -54,12 +54,14 @@ export default function FieldShops() {
   const showOverview =
     !submissions && !input.trim() && !search && !pages.cursor && !map;
   const metrics = useDashboardMetrics(showOverview && !denied);
-  if (!user || !focused) return null;
+  // Keep the list's native scroll position while a detail screen covers it.
+  // Only the active directory needs a live map.
+  if (!user || (map && !focused)) return null;
   if (denied) return <AccessDenied />;
 
   const { error, refetch, isFetching } = list;
   const refresh = () => {
-    if (!online || searching) return;
+    if (!focused || !online || searching) return;
     void refetch();
     if (showOverview) void metrics.refetch();
   };
@@ -123,7 +125,7 @@ export default function FieldShops() {
         };
 
   return (
-    <View className="flex-1 bg-canvas">
+    <View className="flex-1 bg-canvas" aria-hidden={!focused}>
       <TabHeader
         title="Shops"
         subtitle={user.tenantName}
@@ -268,7 +270,8 @@ export default function FieldShops() {
             renderShop={(shop) => (
               <FieldShopRow
                 shop={shop}
-                current={online && !error && !isFetching}
+                showContacts={online && !error}
+                checking={!focused || isFetching}
                 onOpen={() => openShop(shop)}
               />
             )}

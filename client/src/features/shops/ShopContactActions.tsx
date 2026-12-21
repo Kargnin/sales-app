@@ -5,7 +5,13 @@ import { isAvailableShop, type Shop } from "@sales-app/shared";
 import { Button } from "../../components/ui/button";
 import { Text } from "../../components/ui/text";
 
-export function ShopContactActions({ shop }: { shop: Shop }) {
+export function ShopContactActions({
+  shop,
+  disabled,
+}: {
+  shop: Shop;
+  disabled?: boolean;
+}) {
   const [error, setError] = useState("");
   if (!isAvailableShop(shop)) return null;
   const { name, primaryPhone, referenceLocation } = shop;
@@ -48,6 +54,7 @@ export function ShopContactActions({ shop }: { shop: Shop }) {
             variant="secondary"
             className="grow flex-col gap-1 px-2 py-2"
             accessibilityLabel={label}
+            disabled={disabled}
             onPress={() => open(url)}
           >
             <Ionicons name={icon} size={20} />

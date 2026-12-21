@@ -45,7 +45,11 @@ The Salesman registered a Shop on the emulator. Admin approval and location conf
 
 The linked ₹251 Order committed once despite a dropped HTTP 201 response. **Check submission** recovered it through a read alone. The server marked the Visit GPS verified. The emulator reported `not_mocked` for virtual coordinates, so the result cannot establish real GPS accuracy. The Creator dismissed the share chooser twice and copied the same demo link twice. Neither the link nor the cancellation deadline changed. The colleague received HTTP 403 for Order detail, summary and signing. No message went out and signing was disabled. After the Admin started preparation, the Salesman opened **Fulfilment advanced** and saw **Preparing**.
 
-**Open finding.** With 2.6 seconds of added delay, returning from Shop detail with Android Back reset the list scroll position. Recheck this separately before judging navigation on a physical phone.
+### Shop list return
+
+With 2.6 seconds of added delay, Android Back originally reset the Shop list position. After the fix, the same row remained at y = 522 px before opening the Shop, while refreshing after Back and after the response. Contact controls stayed in place but were disabled during the refresh. This retest used the same debug APK with updated JavaScript from Metro.
+
+The [regression test](../../../client/src/__tests__/features/shops/FieldShops.test.tsx) checks that the original rows survive, contacts remain unavailable during revalidation and invalidating an unfocused list triggers no new directory read. The [screen](../../../client/app/%28salesman%29/field/index.tsx) hides covered rows from accessibility and unmounts the map when it loses focus. All 431 Client tests, Client typecheck and a fresh Android export passed in an isolated follow-up run. Repeat the navigation on the physical phone.
 
 ## Evidence to date
 

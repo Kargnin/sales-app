@@ -8,11 +8,13 @@ import { ShopContactActions } from "./ShopContactActions";
 
 export function FieldShopRow({
   shop,
-  current,
+  showContacts,
+  checking,
   onOpen,
 }: {
   shop: Shop | ShopSubmission;
-  current: boolean;
+  showContacts: boolean;
+  checking: boolean;
   onOpen: () => void;
 }) {
   const reason = "rejectionReason" in shop && shop.rejectionReason;
@@ -47,7 +49,7 @@ export function FieldShopRow({
           {reason}
         </Text>
       )}
-      {current && <ShopContactActions shop={shop} />}
+      {showContacts && <ShopContactActions shop={shop} disabled={checking} />}
     </Card>
   );
 }
