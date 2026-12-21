@@ -2,7 +2,7 @@
 
 Updated 21 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-14 passed CI. The [Admin gate](./admin-acceptance.md) cleared the way for the Salesman milestone. SAL-01 through SAL-07 and the [loading and error checks](./loading-and-error-states.md) passed CI. Checked items describe evidence for that task only.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-14 passed CI. The [Admin gate](./admin-acceptance.md) cleared the way for the Salesman milestone. SAL-01 through SAL-08 and the [loading and error checks](./loading-and-error-states.md) passed CI. Checked items describe evidence for that task only.
 
 ## Working rules
 
@@ -779,7 +779,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `ADM-02`, `SAL-02`, `SAL-07`
 
-**Status.** Independent review, 1,010 tests across 91 suites and the Android emulator walkthrough passed. CI is pending. SAL-09 physical Android acceptance remains open.
+**Status.** Independent review, 1,010 tests across 91 suites, the Android emulator walkthrough and [CI at `f47c5ea`](https://github.com/Kargnin/sales-app/actions/runs/50863237728) passed. SAL-09 physical Android acceptance remains open.
 
 - [x] Build Salesman database inbox/unread state and typed deep links. Push delivery remains deferred.
 - [x] Add role-meaningful dashboard metrics and actionable cards.
@@ -796,12 +796,14 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `SAL-01`–`SAL-08`
 
+**Status.** Open. The phone connection and [physical walkthrough](./salesman-acceptance.md) are pending. Browser, API and Android emulator checks have separate evidence. The public Retailer page follows at RET-02.
+
 - [ ] Test on representative low-end Android hardware in bright outdoor conditions.
 - [ ] Cover precise versus approximate permission; trusted versus geocoded/manual/legacy Shop coordinates; 50 m distance, 30 m reported-accuracy, 60 s age at capture for both readings and the photo, 3 s sampling, and 50 m inter-reading boundaries; mocked/inconsistent readings; camera/media failure; duplicate taps; clock skew; slow upload; Session expiry/force-close; transient network interruption; logout; and overlapping Visit prevention.
 - [ ] Verify on Android that an acknowledged Order's Creator can repeatedly share/copy its environment-correct link, another Salesman cannot, and opening or not sharing the link has no effect on validity or the cancellation clock.
 - [ ] Check optional Documenso signing, creator-only access, warm list/detail performance, logout cache cleanup and that no Retailer details, Visit evidence, signing links or location data reach Umami.
 - [ ] Run cross-role flow: Salesman registers Shop → Admin approves → Salesman checks in/places Order → Admin processes → Salesman receives status.
-- [ ] Run load, Tenant-isolation, and lifecycle concurrency tests.
+- [x] Run [local load, Tenant isolation and lifecycle concurrency checks](./salesman-acceptance.md#evidence-to-date) with synthetic records. Physical network and rendering checks remain open.
 
 **Acceptance:** the agreed connected Salesman critical journey passes on real hardware with no cross-role/Tenant leak, duplicate business event, or false success during network failure.
 

@@ -1,6 +1,6 @@
 # Final v1 implementation plan
 
-Updated 21 December 2026. [SAL-07](./implementation-status.md#sal-07--salesman-visit-and-order-history) passed [CI at `7fa1fc2`](https://github.com/Kargnin/sales-app/actions/runs/50855973686). [SAL-08](./implementation-status.md#sal-08--salesman-overview-inbox-and-account) passed local checks and awaits CI. [SAL-09](./admin-first-backlog.md#sal-09--salesman-real-device-online-acceptance-gate) requires an online walkthrough on representative physical Android hardware before the Retailer milestone.
+Updated 21 December 2026. SAL-08 passed [CI at `f47c5ea`](https://github.com/Kargnin/sales-app/actions/runs/50863237728). **SAL-09 remains open.** Follow the [USB checklist](./salesman-acceptance.md) and verify the connected journey on representative physical Android hardware before RET-01.
 
 This document is the single authoritative execution order for v1. The detailed task checklists and acceptance criteria remain in the [Admin-first implementation backlog](./admin-first-backlog.md); this plan controls sequencing, milestone gates, and what may be escalated as a product decision.
 

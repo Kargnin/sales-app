@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import {
   adminOrderDetailSchema,
   inviteResponseSchema,
+  orderReceiptSchema,
+  salesmanOrderDetailSchema,
   shopReviewSchema,
   shopSubmissionListSchema,
   userSchema,
@@ -26,6 +28,18 @@ import { app } from './helpers/http.js';
 
 const web = config.PUBLIC_APP_ORIGIN;
 const api = config.BETTER_AUTH_URL;
+type Client = Awaited<ReturnType<typeof openClient>>;
+
+async function copyStatusLinkTwice(client: Client, shareUrl: string | null) {
+  expect(shareUrl?.startsWith(web + '/order#')).toBe(true);
+  for (let copy = 0; copy < 2; copy++) {
+    await client.page.evaluate(() => navigator.clipboard.writeText(''));
+    await client.click('Copy status link');
+    await client.see('Status link copied.');
+    // Avoid printing a private status link on mismatch.
+    expect((await client.clipboard()) === shareUrl).toBe(true);
+  }
+}
 
 async function registerAndRecover(provider: 'google' | 'apple') {
   const admin = await openClient(provider);
@@ -57,8 +71,8 @@ async function registerAndRecover(provider: 'google' | 'apple') {
 }
 
 it('Google sign-in through Shop and Product setup to a refunded phone Order', async () => {
-  const { page, button, click, see, nav, fill, clipboard } =
-    await registerAndRecover('google');
+  const admin = await registerAndRecover('google');
+  const { page, button, click, see, nav, fill } = admin;
 
   await nav('Shops');
   await see('0 shops');
@@ -144,14 +158,7 @@ it('Google sign-in through Shop and Product setup to a refunded phone Order', as
   await click('Preview and print');
   await see('Not a tax invoice');
   await click('Close');
-  expect(before.shareUrl?.startsWith(web + '/order#')).toBe(true);
-  for (let copy = 0; copy < 2; copy++) {
-    await page.evaluate(() => navigator.clipboard.writeText(''));
-    await click('Copy status link');
-    await see('Status link copied.');
-    // Avoid printing a private status link on mismatch.
-    expect((await clipboard()) === before.shareUrl).toBe(true);
-  }
+  await copyStatusLinkTwice(admin, before.shareUrl);
   const after = await order();
   expect(after.version).toBe(before.version);
   expect(after.cancellationWindowExpiresAt).toBe(
@@ -185,10 +192,8 @@ it('Google sign-in through Shop and Product setup to a refunded phone Order', as
   expect(await button(/^Correct payment/).count()).toBe(0);
 });
 
-it('Apple sign-in through invitation, Shop and Visit review, deactivation and expiry', async () => {
-  const { page, button, click, see, nav, fill, clipboard } =
-    await registerAndRecover('apple');
-
+async function inviteSalesman(admin: Client) {
+  const { nav, click, fill, see, clipboard } = admin;
   const email = randomUUID() + '@example.org';
   await nav('Team Management');
   await click('Add Salesman');
@@ -199,6 +204,13 @@ it('Apple sign-in through invitation, Shop and Visit review, deactivation and ex
   const invitation = new URL(await clipboard());
   expect(invitation.origin).toBe(web);
   await click('Done');
+  return { email, inviteUrl: invitation.href };
+}
+
+it('Apple sign-in through invitation, Shop and Visit review, deactivation and expiry', async () => {
+  const admin = await registerAndRecover('apple');
+  const { page, button, click, see, nav, fill } = admin;
+  const { email, inviteUrl } = await inviteSalesman(admin);
 
   // This journey stays in the Admin browser. The Salesman acts through the API.
   const cookie = await signIn(email);
@@ -211,7 +223,7 @@ it('Apple sign-in through invitation, Shop and Visit review, deactivation and ex
   await request(app)
     .post('/auth/register-salesman')
     .set('Cookie', cookie)
-    .send({ token: invitation.hash.slice(1), username })
+    .send({ token: new URL(inviteUrl).hash.slice(1), username })
     .expect(201);
   const { body: shop } = await post('/api/shops', {
     ...shopInput,
@@ -765,4 +777,140 @@ it('Salesman retries registration, corrects a rejection and receives approval fo
     'rejected',
     'pending_approval',
   ]);
+});
+
+it('Salesman recovers a Visit Order and follows Admin approval and delivery in a separate session', async () => {
+  const admin = await registerAndRecover('apple');
+  await admin.nav('Product Catalog');
+  await admin.click('Add Product');
+  await admin.fill('Product name', 'Mint soap');
+  await admin.fill('Selling price (INR)', '24.75');
+  await admin.click('Add Product');
+  await admin.click('View product');
+
+  const seller = await openClient('google', await inviteSalesman(admin));
+  const { page, click, see, fill, button } = seller;
+  await click('Continue with Google');
+  await see('Join Prakash Soap');
+  await fill('Username', 'seller_' + randomUUID().slice(0, 8));
+  await click('Accept invitation');
+  await click('Register shop');
+  await fill('Shop name', 'Lake Market');
+  await fill('Primary phone', '+919876543210');
+  await click('Continue');
+  await fill('Latitude', '19.01');
+  await fill('Longitude', '72.89');
+  await click('Submit');
+  await click('View submission');
+  await see('Pending Approval');
+
+  await admin.nav('Dashboard');
+  await admin.click('Shops awaiting approval, 1');
+  await admin.click('Review Lake Market');
+  await admin.click('Approve');
+  await admin.click('Confirm approval');
+  await admin.see('Shop approved.');
+  await click('Refresh');
+  await button('Phone order').waitFor();
+
+  // Only check-in needs the native app. Send missing evidence through this
+  // browser's authenticated session and resume the resulting Visit in the UI.
+  const shopId = new URL(page.url()).pathname.split('/').pop();
+  const response = await page.request.post(api + '/api/visits', {
+    data: { ...missingEvidence, shopId, submissionId: randomUUID() },
+  });
+  expect(response.status()).toBe(201);
+  const visit = await response.json();
+  await click('Back');
+  await page.getByLabel(/^Visits, tab/).click();
+  await click(/^View visit at Lake Market, .*Resume visit/);
+  await click('Finish with Order');
+  await click('Increase Mint soap');
+  await click('Increase Mint soap');
+  await click('Review order');
+  await see('The order will be on hold for Admin review of this visit.');
+
+  // Drop the acknowledgement only after commit. Reconnect must not replay
+  // the write or show a status link before the Salesman checks the result.
+  const submissions: string[] = [];
+  await page.route(api + '/api/orders', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const committed = await route.fetch();
+    submissions.push(orderReceiptSchema.parse(await committed.json()).id);
+    await route.abort('connectionreset');
+  });
+  await click('Place order and finish visit');
+  await see('Submission unconfirmed');
+  expect(await button('Copy status link').count()).toBe(0);
+  await page.context().setOffline(true);
+  await see('Reconnect to check this order.');
+  expect(await button('Check submission').isDisabled()).toBe(true);
+  await page.context().setOffline(false);
+  await click('Check submission');
+  await see('Visit review hold');
+  expect(submissions).toHaveLength(1);
+  const path = '/orders/' + submissions[0];
+  await page.waitForURL(web + '/field' + path);
+  const order = async () =>
+    salesmanOrderDetailSchema.parse(
+      await (await page.request.get(api + '/api' + path)).json(),
+    );
+  const first = await order();
+  expect(first).toMatchObject({
+    shopId,
+    visitId: visit.id,
+    totalAmount: '49.50',
+    activeHolds: ['visit_review'],
+  });
+  await copyStatusLinkTwice(seller, first.shareUrl);
+  await see('Documenso signing isn’t enabled.');
+  await click('Record payment');
+  await page.getByRole('radio', { name: 'Cash' }).click();
+  await fill('Amount (INR)', '49.51');
+  expect(await button('Save payment').isDisabled()).toBe(true);
+  await fill('Amount (INR)', '19.25');
+  await click('Save payment');
+  await see(/Payment recorded.*Outstanding ₹30.25/);
+
+  await admin.click('Back');
+  await admin.click('Back');
+  await admin.nav('Visit history');
+  await admin.click('Review queue');
+  await admin.click(/^View visit at Lake Market/);
+  await admin.see('Camera permission denied');
+  await admin.see('Visit review hold');
+  await admin.click('Accept visit');
+  const reason = 'Retailer confirmed by phone';
+  await admin.fill('Reason', reason);
+  await admin.click('Confirm acceptance');
+  await admin.see('Visit accepted by Admin.');
+  await admin.click('View order');
+  await admin.see('Partially paid');
+  for (const [action, confirm] of [
+    ['Start preparing', 'Confirm preparation'],
+    ['Mark ready for dispatch', 'Confirm ready'],
+    ['Mark dispatched', 'Confirm dispatch'],
+    ['Mark delivered', 'Confirm delivery'],
+  ]) {
+    await admin.click(action);
+    await admin.click(confirm);
+  }
+  await admin.see('Delivery recorded.');
+
+  await page.goto(web);
+  await click(/^Notifications, [1-9]/);
+  await see('Visit review hold released');
+  await button('View order').first().click();
+  await page.waitForURL(web + '/field' + path);
+  await see('Delivered · Current');
+  await see(/^Accepted by Admin ·/);
+  expect(await button('Cancel order').count()).toBe(0);
+  const delivered = await order();
+  expect(delivered).toMatchObject({
+    activeHolds: [],
+    outstandingAmount: '30.25',
+    cancellationWindowExpiresAt: first.cancellationWindowExpiresAt,
+  });
+  expect(delivered.payments).toHaveLength(1);
+  expect(JSON.stringify(delivered).includes(reason)).toBe(false);
 });

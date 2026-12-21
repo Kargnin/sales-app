@@ -2,10 +2,18 @@
 
 ## Current status — 21 December 2026
 
-**SAL-08 passed local checks and awaits CI.** The [SAL-09](./admin-first-backlog.md#sal-09--salesman-real-device-online-acceptance-gate) physical Android acceptance gate remains open.
+**SAL-08 passed CI. The SAL-09 physical Android gate remains open.** The phone has not yet been connected for this walkthrough. Complete [device acceptance](./salesman-acceptance.md) before RET-01.
+
+### SAL-09 — Connected field acceptance
+
+- **Before the phone test.** All 1,017 checks passed locally across 92 suites, including 465 Server tests with 31 Rules checks, 116 Shared tests, 430 Client tests and six Chromium journeys. The [build record](./salesman-acceptance.md#verified-builds) distinguishes the debug APK from the separate Android and web exports. No physical phone was used.
+- **Local evidence.** Six Chromium journeys include a Salesman Shop submission through Admin approval, a linked Order, partial collection and delivery. The Visit started through an authenticated API fixture. The [evidence record](./salesman-acceptance.md#evidence-to-date) also covers separate Android emulator runs, concurrent starts, duplicate Order and collection checks, Tenant isolation and local API timing.
+- **Current emulator.** The [verified debug APK](./salesman-acceptance.md#current-android-emulator-run) completed a separate native check-in, linked Order, lost response recovery, manual link checks and a fulfilment notification. Android Back reset the Shop list position under an imposed delay. The scroll issue remains open.
+- **Still open.** Follow the [USB setup](./salesman-acceptance.md#connect-the-phone) and [physical checks](./salesman-acceptance.md#physical-checks-still-open). The local Google profile requires a private owner-approved test identity. Demo status links do not imply a public Retailer page. Live signing and hosted reporting remain at REL-01.
 
 ### SAL-08 — Salesman overview, inbox and account
 
+- Client, Server and Shared passed [CI at `f47c5ea`](https://github.com/Kargnin/sales-app/actions/runs/50863237728). The SAL-08 results below cover five Chromium journeys. The sixth was added during SAL-09.
 - **Overview.** On the first unfiltered **Available Shops** list page, [My order value](../../../client/src/features/dashboard/field-overview.tsx) opens personal Orders and **Accepted visits** opens Visit history. Both reset prior filters. The [all-time metrics](../../../server/README.md#dashboard-metrics) count the caller’s non-cancelled Orders and their automatically verified or Admin-accepted Visits. A pending Shop shortcut appears only for the caller’s own open registrations.
 - **Inbox.** The bell opens the signed-in User’s notices. [Destination checks](../../../client/src/features/notifications/destination.ts) reject a response containing notices for the wrong role before storing or displaying it. Opening a record preserves unread status. Marking one or all read requires acknowledgement. Push remains deferred.
 - **Account.** In [Me](../../../client/app/%28salesman%29/field/me.tsx), check the linked provider and active sessions. Save or clear a phone number, sign out elsewhere or end this session. The Salesman cannot change the Tenant timeout, close the business or manage Team membership. An interrupted refresh preserves the unsaved phone edit and blocks stale actions.

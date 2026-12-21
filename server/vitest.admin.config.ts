@@ -18,6 +18,7 @@ const browserCoverage: Reporter = {
       'Invited Salesman sign-in, Admin denial, connection recovery and sign-out',
       'Salesman sees shared approved Shops and only their own non-archived submissions',
       'Salesman retries registration, corrects a rejection and receives approval for the same Shop',
+      'Salesman recovers a Visit Order and follows Admin approval and delivery in a separate session',
     ]);
     for (const file of modules) {
       for (const test of file.children.allTests()) {

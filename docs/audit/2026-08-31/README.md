@@ -1,6 +1,6 @@
 # Sales App implementation audit
 
-Updated 21 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). SAL-07 passed [CI at `7fa1fc2`](https://github.com/Kargnin/sales-app/actions/runs/50855973686). See [SAL-08](./implementation-status.md#sal-08--salesman-overview-inbox-and-account) for the Salesman overview, notifications and account controls. The [SAL-09](./admin-first-backlog.md#sal-09--salesman-real-device-online-acceptance-gate) physical Android acceptance gate remains open. Earlier audit results below are historical.
+Updated 21 December 2026. Start with the [execution plan](./final-implementation-plan.md) and [current status](./implementation-status.md). SAL-08 passed [CI at `f47c5ea`](https://github.com/Kargnin/sales-app/actions/runs/50863237728). The [SAL-09 evidence and USB checklist](./salesman-acceptance.md) separate the completed local checks from the open physical Android gate. Earlier audit results below are historical.
 
 ## Reports
 
