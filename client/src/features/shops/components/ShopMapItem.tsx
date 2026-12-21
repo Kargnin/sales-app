@@ -1,52 +1,81 @@
-import { View, TouchableOpacity } from "react-native";
+import { Pressable, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import type { Shop } from "@sales-app/shared";
+import type { ShopMapItem as MapShop } from "@sales-app/shared";
 import { Text } from "../../../components/ui/text";
-import { shopStatusLabel } from "../ShopCard";
+import { ShopStatusBadge, shopStatusLabel } from "../ShopCard";
 
-interface ShopMapItemProps {
-  shop: Shop;
-  isSelected?: boolean;
-  onSelect: (shop: Shop) => void;
-  onShopPress: (shop: Shop) => void;
+interface PinProps {
+  position: number;
+  selected: boolean;
+}
+
+export function ShopNumber({ position, selected }: PinProps) {
+  // The native map snapshots this view into a marker bitmap.
+  const diameter = selected ? 40 : 32;
+  return (
+    <View
+      style={{ width: diameter, height: diameter, borderRadius: diameter / 2 }}
+      className={`items-center justify-center ${
+        selected
+          ? "bg-midnight border-2 border-ember-orange"
+          : "bg-surface border border-charcoal"
+      }`}
+    >
+      <Text
+        variant="label-medium"
+        color={selected ? "surface" : "midnight"}
+        className="font-body-semibold tabular-nums"
+        selectable={false}
+        maxFontSizeMultiplier={1.2}
+      >
+        {position}
+      </Text>
+    </View>
+  );
+}
+
+interface ShopMapItemProps extends PinProps {
+  shop: MapShop;
+  onShopPress: (id: string) => void;
 }
 
 export function ShopMapItem({
   shop,
-  isSelected,
-  onSelect,
+  position,
+  selected,
   onShopPress,
 }: ShopMapItemProps) {
   return (
-    <View
-      className={`flex-row items-center gap-2 px-3 py-2 mx-4 mb-2 rounded-10 border bg-surface ${isSelected ? "border-midnight" : "border-stone-border"}`}
+    <Pressable
+      onPress={() => onShopPress(shop.id)}
+      accessibilityRole="button"
+      accessibilityLabel={`View details for ${shop.name}`}
+      accessibilityState={{ selected }}
+      accessibilityHint={[shop.addressLine, shopStatusLabel(shop)]
+        .filter(Boolean)
+        .join(", ")}
+      className={`flex-1 flex-row items-center gap-3 rounded-10 border p-3 bg-surface active:bg-surface-recessed ${
+        selected ? "border-midnight" : "border-stone-border"
+      }`}
     >
-      <TouchableOpacity
-        onPress={() => onSelect(shop)}
-        accessibilityRole="button"
-        accessibilityLabel={`Show ${shop.name} on map`}
-        accessibilityState={{ selected: isSelected }}
-        accessibilityHint={`${shopStatusLabel(shop)}, ${shop.primaryPhone}`}
-        className="flex-1 min-h-[48px] justify-center"
-      >
-        <Text variant="label-medium" color="charcoal" numberOfLines={2}>
+      <ShopNumber position={position} selected={selected} />
+      <View pointerEvents="none" className="flex-1 min-w-0 items-start gap-1">
+        <Text
+          variant="heading-sm"
+          color="midnight"
+          numberOfLines={1}
+          selectable={false}
+        >
           {shop.name}
         </Text>
         {shop.addressLine && (
-          <Text variant="caption" numberOfLines={1}>
+          <Text numberOfLines={1} selectable={false}>
             {shop.addressLine}
           </Text>
         )}
-        <Text variant="caption">{shopStatusLabel(shop)}</Text>
-      </TouchableOpacity>
-      <TouchableOpacity
-        onPress={() => onShopPress(shop)}
-        className="w-[48px] h-[48px] rounded-full bg-surface-recessed items-center justify-center border border-stone-border"
-        accessibilityLabel={`View details for ${shop.name}`}
-        accessibilityRole="button"
-      >
-        <Ionicons name="chevron-forward" size={18} />
-      </TouchableOpacity>
-    </View>
+        <ShopStatusBadge shop={shop} />
+      </View>
+      <Ionicons name="chevron-forward" size={20} accessible={false} />
+    </Pressable>
   );
 }

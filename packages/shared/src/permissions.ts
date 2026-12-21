@@ -73,7 +73,9 @@ type ShopResource = Pick<
   'tenantId' | 'approvalStatus' | 'archivedAt' | 'registeredByUserId'
 >;
 
-export function isAvailableShop(shop: ShopResource) {
+export function isAvailableShop(
+  shop: Pick<Shop, 'approvalStatus' | 'archivedAt'>,
+) {
   return shop.approvalStatus === 'approved' && shop.archivedAt === null;
 }
 

@@ -1,4 +1,10 @@
-import { shopSchema, type User, type ShopReview } from "@sales-app/shared";
+import {
+  shopSchema,
+  type Shop,
+  type ShopMapItem,
+  type User,
+  type ShopReview,
+} from "@sales-app/shared";
 
 const tenantId = "6df88275-1db1-4801-9da5-ee4b33e3ffb7";
 const adminId = "e2fdaca2-cde5-485a-a7ff-4ee2ac705766";
@@ -79,6 +85,26 @@ export const bakery = makeShop(
   19.252,
   72.874,
 );
+
+export function mapItem(shop: Shop): ShopMapItem {
+  const {
+    id,
+    name,
+    addressLine,
+    approvalStatus,
+    archivedAt,
+    referenceLocation,
+  } = shop;
+  const { latitude, longitude } = referenceLocation;
+  return {
+    id,
+    name,
+    addressLine,
+    approvalStatus,
+    archivedAt,
+    referenceLocation: { latitude, longitude },
+  };
+}
 
 export const pendingReview: ShopReview = {
   shop: { ...store, approvalStatus: "pending_approval", version: 1 },

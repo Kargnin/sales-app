@@ -1,4 +1,10 @@
-import { act, render, screen, userEvent } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  userEvent,
+} from "@testing-library/react-native";
 import {
   QueryClient,
   QueryClientProvider,
@@ -7,7 +13,7 @@ import {
 import { router, useIsFocused } from "expo-router";
 import FieldShops from "../../../../app/(salesman)/field/index";
 import { useAuthStore } from "../../../stores/authStore";
-import { bakery, shopAdmin, store } from "../../../test/shop-fixtures";
+import { bakery, mapItem, shopAdmin, store } from "../../../test/shop-fixtures";
 
 jest.mock("../../../lib/constants", () => ({
   API_BASE_URL: "https://api.test",
@@ -257,28 +263,57 @@ it("cancels a previous lookup and never replaces submissions with its late respo
   expect(screen.queryByText(store.name)).not.toBeOnTheScreen();
 });
 
-it("renders only the active native map or list and never reads another page to switch views", async () => {
+it("shows off-page matches on the map without fetching another list page and restores on Back", async () => {
   const user = userEvent.setup();
-  requests.mockImplementation(() => page(store));
+  requests.mockImplementation((url: string) =>
+    url.endsWith("/api/shops/map")
+      ? response({ shops: [mapItem(bakery), mapItem(store)], hasMore: false })
+      : page(store),
+  );
   await directory();
   await user.press(
     await screen.findByRole("button", { name: "Switch to Map view" }),
   );
-  expect(screen.getByTestId("shop-marker-" + store.id)).toBeOnTheScreen();
+  await fireEvent(screen.getByTestId("shop-map-view"), "layout", {
+    nativeEvent: { layout: { width: 360, height: 680 } },
+  });
+  await fireEvent(screen.getByTestId("map-view"), "mapReady");
+  await fireEvent(screen.getByTestId("map-view"), "layout", {
+    nativeEvent: { layout: { width: 360, height: 440 } },
+  });
+  expect(
+    await screen.findByTestId("shop-marker-" + bakery.id),
+  ).toBeOnTheScreen();
   expect(screen.queryByRole("button", { name: contact })).not.toBeOnTheScreen();
-  await user.press(button("View details for " + store.name));
+  expect(
+    screen.queryByRole("button", { name: "My Submissions" }),
+  ).not.toBeOnTheScreen();
+  await user.press(button("View details for " + bakery.name));
   expect(router.push).toHaveBeenCalledWith({
     pathname: "/field/shops/[shopId]",
-    params: { shopId: store.id },
+    params: { shopId: bakery.id },
   });
+  jest.mocked(useIsFocused).mockReturnValue(false);
+  await screen.rerender(<FieldShops />);
+  expect(screen.queryByTestId("shop-map-view")).not.toBeOnTheScreen();
+  jest.mocked(useIsFocused).mockReturnValue(true);
+  await screen.rerender(<FieldShops />);
+  expect(
+    await screen.findByTestId("shop-marker-" + bakery.id),
+  ).toBeOnTheScreen();
   await user.press(button("Switch to List view"));
   expect(screen.queryByTestId("shop-map-view")).not.toBeOnTheScreen();
   expect(button("Call " + store.name)).toBeEnabled();
   await user.press(button("Switch to Map view"));
-  jest.mocked(useIsFocused).mockReturnValue(false);
-  await screen.rerender(<FieldShops />);
-  expect(screen.queryByTestId("shop-map-view")).not.toBeOnTheScreen();
-  expect(requests).toHaveBeenCalledTimes(1);
+  expect(
+    await screen.findByTestId("shop-marker-" + bakery.id),
+  ).toBeOnTheScreen();
+  expect(
+    requests.mock.calls.filter(([url]) => url.includes("/api/shops?")),
+  ).toHaveLength(2);
+  expect(
+    requests.mock.calls.filter(([url]) => url.endsWith("/api/shops/map")),
+  ).toHaveLength(3);
 });
 
 it("keeps the same list rows across Back and disables contacts in place until the new page arrives", async () => {

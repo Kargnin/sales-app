@@ -334,9 +334,30 @@ jest.mock("react-native-maps", () => {
     React.useImperativeHandle(ref, () => ({
       animateToRegion: jest.fn(),
       animateCamera: jest.fn(),
+      setCamera: jest.fn(),
       fitToElements: jest.fn(),
       fitToSuppliedMarkers: jest.fn(),
       fitToCoordinates: jest.fn(),
+      getCamera: async () => ({
+        center: { latitude: 19, longitude: 73 },
+        heading: 0,
+        pitch: 0,
+        zoom: 12,
+      }),
+      getMapBoundaries: async () => {
+        const { latitude, longitude, latitudeDelta, longitudeDelta } =
+          props.initialRegion;
+        return {
+          northEast: {
+            latitude: latitude + latitudeDelta / 2,
+            longitude: longitude + longitudeDelta / 2,
+          },
+          southWest: {
+            latitude: latitude - latitudeDelta / 2,
+            longitude: longitude - longitudeDelta / 2,
+          },
+        };
+      },
       setMapBoundaries: jest.fn(),
       takeSnapshot: jest.fn(),
       pointForCoordinate: jest.fn(),

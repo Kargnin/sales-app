@@ -14,7 +14,9 @@ export const approvalFilters = (
   Object.keys(approvalLabels) as ShopStatus[]
 ).map((key) => ({ key, label: approvalLabels[key] }));
 
-export function shopStatusColor(shop: Shop) {
+type ShopState = Pick<Shop, "approvalStatus" | "archivedAt">;
+
+export function shopStatusColor(shop: ShopState) {
   if (shop.archivedAt) return "bg-stone-border";
   if (shop.approvalStatus === "pending_approval") return "bg-warning/20";
   return shop.approvalStatus === "approved"
@@ -22,13 +24,13 @@ export function shopStatusColor(shop: Shop) {
     : "bg-mascot-peach";
 }
 
-export function shopStatusLabel(shop: Shop) {
+export function shopStatusLabel(shop: ShopState) {
   return (
     approvalLabels[shop.approvalStatus] + (shop.archivedAt ? " · Archived" : "")
   );
 }
 
-export function ShopStatusBadge({ shop }: { shop: Shop }) {
+export function ShopStatusBadge({ shop }: { shop: ShopState }) {
   return (
     <Text
       variant="caption"

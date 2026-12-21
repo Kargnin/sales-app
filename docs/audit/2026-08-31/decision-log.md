@@ -522,6 +522,10 @@ Web must not show a map toggle, location picker, map preview, or tappable placeh
 
 > **Existing implementation gap:** The generic web `ShopMapCanvas` is explicitly a placeholder but renders as a tappable map substitute, emits its centre, and claims “Tap map preview to position pin & auto-fill address” (`client/src/features/shops/components/ShopMapCanvas.tsx:30-79`). The Shop list always renders a Grid/Map toggle (`client/app/(admin)/shops/index.tsx:168-212`), Shop capture exposes an expandable map preview and picker (`client/src/features/shops/Step2ShopLocation.tsx:531-574`), and Shop detail renders the same placeholder even though it already has a functional external Maps action (`client/app/(admin)/shops/[id].tsx:520-530`, `:787-814`). The native-specific canvas contains the real map, markers, and controls (`client/src/features/shops/components/ShopMapCanvas.native.tsx:256-352`). V1 should hide/remove the misleading web-only surfaces, not build web-map parity.
 
+**Native discovery, 22 December 2026.** The [Shop map](../../../client/README.md#explore-shops-by-area) opens from the Admin directory and Salesman Available Shops. The current page sets the initial view. An area search covers all matching Shops in the Tenant that the caller may see and returns at most 50 numbered pins. The list’s alphabetical order and page cursor do not determine the map results. Panning preserves the last result until **Search this area**. Recenter and fit search the resulting view. Selecting a pin and moving between cards preserve the current result set.
+
+Location access is requested only when the User explicitly recenters the discovery map. The [area request](../../../server/README.md#shop-map) carries bounds in the body. It cannot move a Shop pin, change location trust or provide Visit evidence. My Submissions stays list-only. Desktop and web retain the non-map boundary above.
+
 **Recorded in:** `PRODUCT.md`, `FND-01`, `ADM-04`, `ADM-10`, `ADM-13`–`ADM-14`, implementation status, route traceability, documentation staleness, risks `SHOP-06` and `PERF-02`, and `FUT-12`.
 
 ### DEC-035 — Neon-hosted PostgreSQL is the v1 primary datastore

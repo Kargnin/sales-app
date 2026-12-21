@@ -171,11 +171,15 @@ const revisionMismatch = 'Reference location does not match this Shop revision';
 export const shopSchema = shopFields.refine(matchesRevision, revisionMismatch);
 export type Shop = z.infer<typeof shopSchema>;
 
-export const shopQuerySchema = listQuery({
-  search: z.string().trim().max(160).optional(),
-  sort: z.enum(['name_asc', 'name_desc']).optional(),
+const shopSearch = z.string().trim().max(160).optional();
+const shopStatusFilters = {
   approvalStatus: z.nativeEnum(ShopStatus).optional(),
   includeArchived: z.enum(['true', 'false']).optional(),
+};
+export const shopQuerySchema = listQuery({
+  search: shopSearch,
+  sort: z.enum(['name_asc', 'name_desc']).optional(),
+  ...shopStatusFilters,
 });
 export const shopListSchema = z
   .object({
@@ -183,6 +187,44 @@ export const shopListSchema = z
     pagination: paginationSchema,
   })
   .strict();
+
+export const shopMapQuerySchema = z
+  .object({
+    north: coordinatesSchema.shape.latitude,
+    south: coordinatesSchema.shape.latitude,
+    east: coordinatesSchema.shape.longitude,
+    west: coordinatesSchema.shape.longitude,
+    search: shopSearch,
+    ...shopStatusFilters,
+  })
+  .strict()
+  .refine(({ north, south }) => north > south, 'Invalid latitude range')
+  // A west bound greater than east crosses the international date line.
+  .refine(
+    ({ west, east }) => west !== east && west - east < 360,
+    'Invalid longitude range',
+  );
+export type ShopMapQuery = z.infer<typeof shopMapQuerySchema>;
+
+export const shopMapItemSchema = shopFields
+  .pick({
+    id: true,
+    name: true,
+    addressLine: true,
+    approvalStatus: true,
+    archivedAt: true,
+  })
+  .extend({ referenceLocation: coordinatesSchema });
+export type ShopMapItem = z.infer<typeof shopMapItemSchema>;
+
+export const SHOP_MAP_LIMIT = 50;
+export const shopMapSchema = z
+  .object({
+    shops: z.array(shopMapItemSchema).max(SHOP_MAP_LIMIT),
+    hasMore: z.boolean(),
+  })
+  .strict();
+export type ShopMap = z.infer<typeof shopMapSchema>;
 
 const historyEntry = z
   .object({

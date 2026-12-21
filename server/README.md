@@ -205,6 +205,14 @@ Run `npm run test:emulator --workspace=server` to exercise the [access tests](sr
 
 The private Shop document holds the current `rejectionReason` alongside the Shop state so a bounded list needs no audit queries. The [submission contract](../packages/shared/src/schemas/shop.schemas.ts) excludes the review history. The general Shop response omits the reason. Only Admin review includes previous decisions.
 
+### Shop map
+
+Send an authenticated `POST /api/shops/map` with a JSON body such as `{"north":20,"south":19,"west":72,"east":73}`. This is a read. Keep coordinates out of URLs and logs. Bounds include their edges. A west value larger than east crosses the date line. The [request](../packages/shared/src/schemas/shop.schemas.ts) accepts the directory's optional `search` name prefix, `approvalStatus` and `includeArchived` (`"true"` or `"false"`). Salesmen see only Available Shops, including when they registered a pending or archived Shop. Only Admins may include archived Shops.
+
+The [map tests](src/__tests__/shop-map.test.ts) in `npm run test:emulator --workspace=server` find a Shop beyond the first directory page. Each pin includes the Shop ID, name, address line, approval status, archive time and current reference coordinates. The API returns up to 50 pins. When `hasMore` is true, zoom in or narrow the search. This is a viewport query without distance ranking or pagination.
+
+Before hosted use, verify the four [Shop indexes](../firestore.indexes.json) ending in `referenceLocation.latitude`, `referenceLocation.longitude`, `nameKey`. Exercise each approval and archive filter combination with and without search. The query reads at most 51 matching Shop documents, but [index entries scanned](https://firebase.google.com/docs/firestore/query-data/multiple-range-fields) depend on the viewport and data distribution. Verify scans on representative areas in the protected hosted environment.
+
 ### Shop review
 
 1. Open `GET /api/shops?approvalStatus=pending_approval&limit=10` as Admin. Use `pagination.totalCount` for the pending count. The default list excludes archived Shops.

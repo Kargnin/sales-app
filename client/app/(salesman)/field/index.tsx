@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Keyboard, View } from "react-native";
 import { router, useIsFocused } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { hasPermission, type Shop, type ShopStatus } from "@sales-app/shared";
+import { hasPermission, type ShopStatus } from "@sales-app/shared";
 import { TabHeader } from "../../../src/components/layout/tab-header";
 import { AccessDenied } from "../../../src/components/layout/route-guard";
 import {
@@ -22,8 +22,10 @@ import {
   approvalLabels,
 } from "../../../src/features/shops/ShopCard";
 import { ShopGridView } from "../../../src/features/shops/ShopGridView";
-import { ShopViewToggleFAB } from "../../../src/features/shops/ShopViewToggleFAB";
-import { getShopMaps } from "../../../src/features/shops/maps";
+import {
+  ShopExplorer,
+  useShopExplorer,
+} from "../../../src/features/shops/shop-explorer";
 import { useDashboardMetrics } from "../../../src/hooks/queries/useDashboardMetrics";
 import { useFieldShops } from "../../../src/hooks/queries/useShops";
 import {
@@ -43,8 +45,12 @@ export default function FieldShops() {
   const [submissions, setSubmissions] = useState(false);
   const [approvalStatus, setApprovalStatus] = useState<ShopStatus>();
   const [sort, setSort] = useState<NameSort>("name_asc");
-  const [map, setMap] = useState(false);
-  const { shopMaps, mapsError } = getShopMaps();
+  const explorer = useShopExplorer(
+    { search, approvalStatus },
+    sort,
+    pages.cursor,
+    submissions,
+  );
   const searching = input.trim() !== search;
   const { list, denied } = useFieldShops(
     submissions,
@@ -52,11 +58,11 @@ export default function FieldShops() {
     focused && online && !searching,
   );
   const showOverview =
-    !submissions && !input.trim() && !search && !pages.cursor && !map;
+    !submissions && !input.trim() && !search && !pages.cursor && !explorer.map;
   const metrics = useDashboardMetrics(showOverview && !denied);
   // Keep the list's native scroll position while a detail screen covers it.
   // Only the active directory needs a live map.
-  if (!user || (map && !focused)) return null;
+  if (!user) return null;
   if (denied) return <AccessDenied />;
 
   const { error, refetch, isFetching } = list;
@@ -69,32 +75,62 @@ export default function FieldShops() {
   const showResults =
     data && (data.shops.length > 0 || (online && !error && !isFetching));
   const loading = online && (searching || list.isPending);
-  const openShop = (shop: Shop) =>
+  const openShop = (shopId: string) =>
     router.push({
       pathname: "/field/shops/[shopId]",
       params: {
-        shopId: shop.id,
+        shopId,
         ...(submissions && { source: "submissions" }),
       },
     });
   const pageControls = (
     <PageControls pagination={data?.pagination} pages={pages} />
   );
-  const resultsKey = JSON.stringify([
-    submissions,
-    search,
-    sort,
-    approvalStatus,
-    pages.cursor,
-  ]);
   const filtered = !!(search || approvalStatus || pages.cursor);
   const selectDirectory = (mine: boolean, status?: ShopStatus) => {
     Keyboard.dismiss();
     pages.reset();
     setApprovalStatus(status);
-    setMap(false);
     setSubmissions(mine);
   };
+  const toolbar = (
+    <FilterToolbar
+      searchPlaceholder="Search by name"
+      search={input}
+      onSearchChange={setInput}
+      searchMaxLength={160}
+      activeFilter={approvalStatus}
+      onFilterChange={(status) => {
+        pages.reset();
+        setApprovalStatus(status);
+      }}
+      filterOptions={submissions ? approvalFilters : undefined}
+      sort={sort}
+      onSortChange={
+        explorer.map
+          ? undefined
+          : (value) => {
+              pages.reset();
+              setSort(value);
+            }
+      }
+    >
+      {explorer.toggle}
+    </FilterToolbar>
+  );
+  if (explorer.map)
+    return focused ? (
+      <ShopExplorer
+        {...explorer.map}
+        list={list}
+        online={online}
+        searching={searching}
+        onShopPress={openShop}
+      >
+        {toolbar}
+      </ShopExplorer>
+    ) : null;
+
   const overview = showOverview ? (
     <View className="mx-1.5 mb-3">
       <FieldOverview
@@ -169,34 +205,7 @@ export default function FieldShops() {
             })}
           </View>
         )}
-        <FilterToolbar
-          searchPlaceholder="Search by name"
-          search={input}
-          onSearchChange={setInput}
-          searchMaxLength={160}
-          activeFilter={approvalStatus}
-          onFilterChange={(status) => {
-            pages.reset();
-            setApprovalStatus(status);
-          }}
-          filterOptions={submissions ? approvalFilters : undefined}
-          sort={sort}
-          onSortChange={(value) => {
-            pages.reset();
-            setSort(value);
-          }}
-        >
-          {!submissions && shopMaps && !!data?.shops.length && (
-            <ShopViewToggleFAB
-              list
-              viewMode={map ? "map" : "grid"}
-              onToggle={() => {
-                Keyboard.dismiss();
-                setMap(!map);
-              }}
-            />
-          )}
-        </FilterToolbar>
+        {toolbar}
         {!online ? (
           <Text role="alert" className="px-4 pb-3">
             {data?.shops.length
@@ -218,9 +227,9 @@ export default function FieldShops() {
             />
           </View>
         ) : null}
-        {!submissions && mapsError && (
+        {!submissions && explorer.mapsError && (
           <Text role="alert" className="px-4 mb-2">
-            {mapsError}
+            {explorer.mapsError}
           </Text>
         )}
         {hasPermission(user.role, "orders:submit") && <FieldDraftButton />}
@@ -249,35 +258,27 @@ export default function FieldShops() {
             </Button>
           )}
         </View>
-        {map && shopMaps && data?.shops.length ? (
-          <shopMaps.ShopMapView
-            key={resultsKey}
-            shops={data.shops}
-            onShopPress={openShop}
-            footer={pageControls}
-          />
-        ) : (
-          <ShopGridView
-            key={resultsKey}
-            columns={1}
-            wide={false}
-            shops={data?.shops ?? []}
-            isLoading={loading}
-            isRefetching={online && list.isRefetching}
-            onRefresh={refresh}
-            header={overview}
-            empty={showResults ? empty : null}
-            renderShop={(shop) => (
-              <FieldShopRow
-                shop={shop}
-                showContacts={online && !error}
-                checking={!focused || isFetching}
-                onOpen={() => openShop(shop)}
-              />
-            )}
-            footer={pageControls}
-          />
-        )}
+        <ShopGridView
+          key={explorer.listKey}
+          scrollOffset={explorer.scrollOffset}
+          columns={1}
+          wide={false}
+          shops={data?.shops ?? []}
+          isLoading={loading}
+          isRefetching={online && list.isRefetching}
+          onRefresh={refresh}
+          header={overview}
+          empty={showResults ? empty : null}
+          renderShop={(shop) => (
+            <FieldShopRow
+              shop={shop}
+              showContacts={online && !error}
+              checking={!focused || isFetching}
+              onOpen={() => openShop(shop.id)}
+            />
+          )}
+          footer={pageControls}
+        />
       </View>
     </View>
   );

@@ -6,6 +6,7 @@ import {
   orderQuerySchema,
   paginationSchema,
   productQuerySchema,
+  shopMapQuerySchema,
   shopQuerySchema,
   teamQuerySchema,
   visitQuerySchema,
@@ -14,6 +15,32 @@ import {
 const cursor = 'x'.repeat(80);
 
 describe('Bounded list requests', () => {
+  it('requires a nonempty numeric map viewport without paging or caller scope', () => {
+    const world = { north: 90, south: -90, west: -180, east: 180 };
+    expect(shopMapQuerySchema.parse(world)).toEqual(world);
+    for (const invalid of [
+      { north: undefined },
+      { north: '90' },
+      { north: 91 },
+      { south: -91 },
+      { south: 30, north: 20 },
+      { south: 90 },
+      { west: -181 },
+      { east: 181 },
+      { west: 180 },
+      { east: -180, west: 180 },
+      { limit: 25 },
+      { page: 2 },
+      { cursor },
+      { sort: 'name_desc' },
+      { tenantId: 'other' },
+      { submissions: true },
+    ])
+      expect(
+        shopMapQuerySchema.safeParse({ ...world, ...invalid }).success,
+      ).toBe(false);
+  });
+
   it('limits discovery across Creators to cancelled Orders with effective collections', () => {
     for (const status of ['due', 'partially_refunded', 'refunded'] as const)
       expect(isTeamRefundFilter(status)).toBe(true);

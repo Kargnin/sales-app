@@ -1,5 +1,10 @@
-import { FlatList, View } from "react-native";
-import type { ReactElement } from "react";
+import {
+  FlatList,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
+import { useState, type ReactElement, type RefObject } from "react";
 import type { Shop } from "@sales-app/shared";
 import { Text } from "../../components/ui/text";
 import { Card } from "../../components/ui/card";
@@ -11,6 +16,7 @@ interface ShopGridViewProps<T extends Shop> {
   isLoading: boolean;
   isRefetching: boolean;
   onRefresh: () => void;
+  scrollOffset: RefObject<number | null>;
   renderShop: (shop: T) => ReactElement;
   header?: ReactElement | null;
   empty: { title: string; message: string } | null;
@@ -22,6 +28,7 @@ export function ShopGridView<T extends Shop>({
   isLoading,
   isRefetching,
   onRefresh,
+  scrollOffset,
   renderShop,
   empty,
   columns: gridColumns,
@@ -30,10 +37,23 @@ export function ShopGridView<T extends Shop>({
   footer,
 }: ShopGridViewProps<T>) {
   const columns = wide ? 1 : gridColumns;
+  const [initialOffset] = useState(() => ({
+    x: 0,
+    y: scrollOffset.current ?? 0,
+  }));
+  const rememberOffset = ({
+    nativeEvent,
+  }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffset.current = Math.max(0, nativeEvent.contentOffset.y);
+  };
   return (
     <FlatList
       key={columns}
+      testID="shop-grid-view"
       numColumns={columns}
+      contentOffset={initialOffset}
+      onScrollEndDrag={rememberOffset}
+      onMomentumScrollEnd={rememberOffset}
       data={shops}
       keyExtractor={(shop) => shop.id}
       keyboardShouldPersistTaps="handled"

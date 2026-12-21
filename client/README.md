@@ -85,7 +85,7 @@ Run `npm test -- --runInBand OrderEntry FieldVisits` from `client` for the guard
 
 ## Salesman Shop checks
 
-Use the [local Salesman fixtures](../server/README.md#salesman-access-demo). At `/field`, open **Available Shops** and check that a colleague’s approved Shop appears. Search by name prefix, reverse the sort order and move between pages. Switch to **My Submissions** and filter by approval status. On a configured native build, **Switch to Map view** shows the current page. Select a pin and open details from its highlighted row.
+Use the [local Salesman fixtures](../server/README.md#salesman-access-demo). At `/field`, open **Available Shops** and check that a colleague’s approved Shop appears. Search by name prefix, reverse the sort order and move between pages. Switch to **My Submissions** and filter by approval status. On a configured native build, return to **Available Shops** and follow the [map walkthrough](#explore-shops-by-area).
 
 For an approved Shop, check **Call**, **WhatsApp** and **Directions**. These controls open the dialer, a chat without a prefilled message or directions to the recorded coordinates only after a tap. Phone numbers, addresses and location trust are visible independently of an embedded map. Pending and rejected submissions have no contact actions.
 
@@ -97,6 +97,18 @@ For an approved Shop, check **Call**, **WhatsApp** and **Directions**. These con
 4. Approve the same Shop as Admin. Open the approval notice as the Salesman and verify the corrected phone and contact actions. **Back** returns to the inbox without marking the notice as read. The Shop should now appear in **Available Shops** for a second Salesman. An archived Shop is unavailable.
 
 Run `npm test -- --runInBand FieldShopDetail FieldShops WizardShopFlow` from `client` to check the guarded routes, location capture, retries, correction and external links without launching other apps. Verify GPS accuracy, real link handlers and signed map tiles separately on Android hardware.
+
+## Explore Shops by area
+
+Use a [configured native build](#android-shop-maps) and the [Shop map API](../server/README.md#shop-map) with synthetic Shops. Place an approved Shop outside the first list page but inside the same geographic area.
+
+1. Open **Shops** as Admin or **Available Shops** as a Salesman. Scroll down, then tap **Map**. The first view fits the current directory page. The app searches the visible area for matching Shops across all pages. Opening the map does not request the phone’s location.
+2. Tap a numbered pin, swipe the cards or use **Next shop** and **Previous shop**. The pin and selected card stay in sync. If two Shops share a coordinate, use the cards to reach each one. Open a card and return with Back. Check the selected Shop and the map position.
+3. Pan or zoom. Results stay tied to the previous area until you choose **Search this area**. Try a name prefix and, as Admin, the approval and archive filters. If only 50 results are shown and more match, zoom in or refine the search. Use **Fit shops** to frame the results.
+4. Tap **Recenter map to my location**. Only this map action requests a current foreground fix. Deny permission and check that the prior area remains usable. Allow a simulated fix and confirm the new area loads without changing any Shop reference or Visit evidence.
+5. Return with **Grid** as Admin or **List** as Salesman. An unchanged directory keeps its page and scroll position. Interrupt a map refresh and check the saved-data or retry message. Confirm that **My Submissions** and web directories have no embedded map.
+
+Run `npm test -- --runInBand ShopExplorer ShopMap FieldShops` from `client`. Verify real tile access and location accuracy on a signed physical device separately.
 
 ## Android shop maps
 

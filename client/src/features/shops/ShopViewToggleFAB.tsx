@@ -1,37 +1,41 @@
-import { Pressable } from "react-native";
+import { useWindowDimensions } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { Button } from "../../components/ui/button";
+import { Text } from "../../components/ui/text";
 import { useThemeColor } from "../../components/ui/use-theme-color";
 
-interface ShopViewToggleFABProps {
-  viewMode: "grid" | "map";
-  list?: boolean;
-  onToggle: () => void;
-}
+const icons = {
+  Map: "map-outline",
+  List: "list-outline",
+  Grid: "grid-outline",
+} as const;
 
 export function ShopViewToggleFAB({
-  viewMode,
-  list,
+  destination,
   onToggle,
-}: ShopViewToggleFABProps) {
-  const isGrid = viewMode === "grid";
+}: {
+  destination: keyof typeof icons;
+  onToggle: () => void;
+}) {
+  const { width, fontScale } = useWindowDimensions();
+  const white = useThemeColor("surface");
   return (
-    <Pressable
+    <Button
       onPress={onToggle}
-      accessibilityRole="button"
-      accessibilityLabel={
-        isGrid
-          ? "Switch to Map view"
-          : list
-            ? "Switch to List view"
-            : "Switch to Grid view"
-      }
-      className="h-[48px] w-[48px] items-center justify-center rounded-pill bg-midnight active:opacity-80"
+      accessibilityLabel={`Switch to ${destination} view`}
+      className="px-3 py-2 gap-1.5"
     >
-      <Ionicons
-        name={isGrid ? "map-outline" : list ? "list-outline" : "grid-outline"}
-        size={22}
-        color={useThemeColor("surface")}
-      />
-    </Pressable>
+      {width / fontScale >= 360 && (
+        <Ionicons
+          name={icons[destination]}
+          size={18}
+          color={white}
+          accessible={false}
+        />
+      )}
+      <Text variant="label-medium" color="surface" selectable={false}>
+        {destination}
+      </Text>
+    </Button>
   );
 }

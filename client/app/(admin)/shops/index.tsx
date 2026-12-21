@@ -15,12 +15,7 @@ import { useAdminLayout } from "../../../src/components/layout/use-admin-layout"
 import { useDashboardMetrics } from "../../../src/hooks/queries/useDashboardMetrics";
 import { useShops } from "../../../src/hooks/queries/useShops";
 import { useOnline } from "../../../src/hooks/useOnline";
-import {
-  ShopCard,
-  ShopGridView,
-  getShopMaps,
-  ShopViewToggleFAB,
-} from "../../../src/features/shops";
+import { ShopCard, ShopGridView } from "../../../src/features/shops";
 import {
   FilterToolbar,
   type NameSort,
@@ -29,6 +24,10 @@ import {
   approvalFilters,
   approvalLabels,
 } from "../../../src/features/shops/ShopCard";
+import {
+  ShopExplorer,
+  useShopExplorer,
+} from "../../../src/features/shops/shop-explorer";
 import { ApiError } from "../../../src/lib/apiClient";
 import { openNewOrder } from "../../../src/features/orders/new-order-button";
 
@@ -36,24 +35,30 @@ export default function AllShopsScreen() {
   const focused = useIsFocused();
   const online = useOnline();
   const { columns, contentWidth } = useAdminLayout();
-  const { shopMaps, mapsError } = getShopMaps();
   const pages = useCursorPages();
   const { input, setInput, search } = useListSearch(pages.reset);
   const [approvalStatus, setApprovalStatus] = useState<ShopStatus>();
   const [sort, setSort] = useState<NameSort>("name_asc");
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [viewMode, setViewMode] = useState<"grid" | "map">("grid");
-  const { data, isPending, error, refetch, isRefetching } = useShops(
+  const filters = {
+    search,
+    approvalStatus,
+    includeArchived: includeArchived ? ("true" as const) : undefined,
+  };
+  const explorer = useShopExplorer(filters, sort, pages.cursor);
+  const searching = input.trim() !== search;
+  const list = useShops(
     {
       ...pages.position,
       search,
       sort,
       approvalStatus,
-      includeArchived: includeArchived ? "true" : undefined,
+      includeArchived: filters.includeArchived,
     },
-    { enabled: focused, staleTime: 0 },
+    { enabled: focused && !searching, staleTime: 0 },
   );
-  const metrics = useDashboardMetrics();
+  const { data, isPending, error, refetch, isRefetching } = list;
+  const metrics = useDashboardMetrics(!explorer.map);
   const showResults =
     data && (data.shops.length > 0 || (online && !error && !isRefetching));
   const count =
@@ -63,7 +68,7 @@ export default function AllShopsScreen() {
     void refetch();
     void metrics.refetch();
   };
-  const openShop = (shop: Shop) => router.push(`/(admin)/shops/${shop.id}`);
+  const openShop = (id: string) => router.push(`/(admin)/shops/${id}`);
   const actionFor = (shop: Shop) => {
     if (!shop.archivedAt && shop.approvalStatus === "pending_approval")
       return {
@@ -81,7 +86,7 @@ export default function AllShopsScreen() {
     return {
       label: "View details",
       accessibilityLabel: `View details for ${shop.name}`,
-      onPress: () => openShop(shop),
+      onPress: () => openShop(shop.id),
     };
   };
   const pageControls = (
@@ -89,6 +94,49 @@ export default function AllShopsScreen() {
   );
   if (error instanceof ApiError && error.status === 403)
     return <AccessDenied />;
+
+  const toolbar = (
+    <FilterToolbar
+      searchPlaceholder="Search by name"
+      search={input}
+      onSearchChange={setInput}
+      searchMaxLength={160}
+      activeFilter={approvalStatus}
+      onFilterChange={(status) => {
+        pages.reset();
+        setApprovalStatus(status);
+      }}
+      filterOptions={approvalFilters}
+      sort={sort}
+      onSortChange={
+        explorer.map
+          ? undefined
+          : (value) => {
+              pages.reset();
+              setSort(value);
+            }
+      }
+      includeArchived={includeArchived}
+      onIncludeArchivedChange={(include) => {
+        pages.reset();
+        setIncludeArchived(include);
+      }}
+    >
+      {explorer.toggle}
+    </FilterToolbar>
+  );
+  if (explorer.map)
+    return focused ? (
+      <ShopExplorer
+        {...explorer.map}
+        list={list}
+        online={online}
+        searching={searching}
+        onShopPress={openShop}
+      >
+        {toolbar}
+      </ShopExplorer>
+    ) : null;
 
   return (
     <View className="flex-1 bg-canvas">
@@ -111,37 +159,7 @@ export default function AllShopsScreen() {
             Register Shop
           </Button>
         </View>
-        <FilterToolbar
-          searchPlaceholder="Search by name"
-          search={input}
-          onSearchChange={setInput}
-          searchMaxLength={160}
-          activeFilter={approvalStatus}
-          onFilterChange={(status) => {
-            pages.reset();
-            setApprovalStatus(status);
-          }}
-          filterOptions={approvalFilters}
-          sort={sort}
-          onSortChange={(value) => {
-            pages.reset();
-            setSort(value);
-          }}
-          includeArchived={includeArchived}
-          onIncludeArchivedChange={(include) => {
-            pages.reset();
-            setIncludeArchived(include);
-          }}
-        >
-          {shopMaps && !!data?.shops.length && (
-            <ShopViewToggleFAB
-              viewMode={viewMode}
-              onToggle={() =>
-                setViewMode((mode) => (mode === "grid" ? "map" : "grid"))
-              }
-            />
-          )}
-        </FilterToolbar>
+        {toolbar}
         {!online ? (
           <Text role="alert" className="px-4 mb-2">
             {data?.shops.length
@@ -171,9 +189,9 @@ export default function AllShopsScreen() {
             />
           </View>
         ) : null}
-        {mapsError && (
+        {explorer.mapsError && (
           <Text role="alert" className="px-4 mb-2">
-            {mapsError}
+            {explorer.mapsError}
           </Text>
         )}
         {showResults && (
@@ -199,47 +217,33 @@ export default function AllShopsScreen() {
           </Text>
         )}
       </View>
-      {focused &&
-        (showResults || (online && isPending)) &&
-        (shopMaps && viewMode === "map" && data?.shops.length ? (
-          <shopMaps.ShopMapView
-            key={JSON.stringify([
-              pages.cursor,
-              search,
-              approvalStatus,
-              sort,
-              includeArchived,
-            ])}
-            shops={data.shops}
-            onShopPress={openShop}
+      {focused && (showResults || (online && isPending)) && (
+        <View className="flex-1 w-full max-w-5xl self-center">
+          <ShopGridView
+            key={explorer.listKey}
+            scrollOffset={explorer.scrollOffset}
+            columns={columns}
+            wide={contentWidth >= 768}
+            shops={data?.shops ?? []}
+            isLoading={isPending}
+            isRefetching={online && isRefetching}
+            onRefresh={refresh}
+            empty={{
+              title: "No shops found",
+              message: "Try another name or filter, or register a shop.",
+            }}
+            renderShop={(shop) => (
+              <ShopCard
+                shop={shop}
+                wide={contentWidth >= 768}
+                onPress={() => openShop(shop.id)}
+                action={actionFor(shop)}
+              />
+            )}
             footer={pageControls}
           />
-        ) : (
-          <View className="flex-1 w-full max-w-5xl self-center">
-            <ShopGridView
-              key={pages.cursor}
-              columns={columns}
-              wide={contentWidth >= 768}
-              shops={data?.shops ?? []}
-              isLoading={isPending}
-              isRefetching={online && isRefetching}
-              onRefresh={refresh}
-              empty={{
-                title: "No shops found",
-                message: "Try another name or filter, or register a shop.",
-              }}
-              renderShop={(shop) => (
-                <ShopCard
-                  shop={shop}
-                  wide={contentWidth >= 768}
-                  onPress={() => openShop(shop)}
-                  action={actionFor(shop)}
-                />
-              )}
-              footer={pageControls}
-            />
-          </View>
-        ))}
+        </View>
+      )}
     </View>
   );
 }

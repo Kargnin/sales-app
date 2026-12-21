@@ -1,9 +1,13 @@
 import { memberNames } from '../services/membership.service.js';
 import { Router, type Request, type Response } from 'express';
+import { Filter } from 'firebase-admin/firestore';
 import {
   createShopCommandSchema,
   hasPermission,
   pageQuerySchema,
+  SHOP_MAP_LIMIT,
+  shopMapQuerySchema,
+  shopMapSchema,
   shopQuerySchema,
   shopListSchema,
   shopReviewSchema,
@@ -11,6 +15,8 @@ import {
   shopSubmissionSchema,
   shopTransitionSchemas,
   updateShopCommandSchema,
+  type AuthPayload,
+  type ShopMapQuery,
   type ShopTransitionAction,
 } from '@sales-app/shared';
 import { CommandError } from '../db/errors.js';
@@ -32,26 +38,37 @@ import { readList, searchPrefix } from './paging.js';
 const router = Router();
 router.use(authenticate);
 
-async function listShops(req: Request, res: Response, submissions: boolean) {
-  const actor = req.user!;
-  const { role, sub, tenantId } = actor;
-  // Bind the cursor to the endpoint as well as the User and query.
-  const filters = { ...parseQuery(shopQuerySchema, req), submissions };
-  let query = searchPrefix(shops(tenantId), 'nameKey', filters.search);
+function scopedShops(
+  { role, sub, tenantId }: AuthPayload,
+  {
+    search,
+    approvalStatus,
+    includeArchived,
+  }: Pick<ShopMapQuery, 'search' | 'approvalStatus' | 'includeArchived'>,
+  submissions: boolean,
+) {
+  let query = searchPrefix(shops(tenantId), 'nameKey', search);
   const readAll = hasPermission(role, 'shops:read-all');
-  if (!readAll || filters.includeArchived !== 'true')
+  if (!readAll || includeArchived !== 'true')
     query = query.where('archivedAt', '==', null);
   if (submissions) {
     query = query.where('registeredByUserId', '==', sub);
   } else if (!readAll) {
-    if (filters.approvalStatus && filters.approvalStatus !== 'approved')
+    if (approvalStatus && approvalStatus !== 'approved')
       throw new CommandError(403, 'Use My Submissions for unapproved Shops');
-    filters.approvalStatus = 'approved';
+    approvalStatus = 'approved';
   }
-  if (filters.approvalStatus)
-    query = query.where('approvalStatus', '==', filters.approvalStatus);
+  if (approvalStatus)
+    query = query.where('approvalStatus', '==', approvalStatus);
+  return query;
+}
+
+async function listShops(req: Request, res: Response, submissions: boolean) {
+  const actor = req.user!;
+  // Bind the cursor to the endpoint as well as the User and query.
+  const filters = { ...parseQuery(shopQuerySchema, req), submissions };
   const page = await readList(
-    query,
+    scopedShops(actor, filters, submissions),
     filters,
     actor,
     'shops',
@@ -65,6 +82,55 @@ async function listShops(req: Request, res: Response, submissions: boolean) {
 
 router.get('/', authorize('shops:read'), (req, res) =>
   listShops(req, res, false),
+);
+
+// Keep viewport coordinates out of URLs. Filter the whole directory before
+// limiting the response, including when a viewport crosses the date line.
+router.post(
+  '/map',
+  authorize('shops:read'),
+  validate(shopMapQuerySchema),
+  async (req, res) => {
+    const actor = req.user!;
+    const { north, south, east, west, ...filters }: ShopMapQuery = req.body;
+    const latField = 'referenceLocation.latitude';
+    const lngField = 'referenceLocation.longitude';
+    const lower = Filter.where(lngField, '>=', west);
+    const upper = Filter.where(lngField, '<=', east);
+    const result = await scopedShops(actor, filters, false)
+      .where(latField, '>=', south)
+      .where(latField, '<=', north)
+      .where(west > east ? Filter.or(lower, upper) : Filter.and(lower, upper))
+      .orderBy(latField)
+      .orderBy(lngField)
+      .orderBy('nameKey')
+      .limit(SHOP_MAP_LIMIT + 1)
+      .get();
+    const items = result.docs.slice(0, SHOP_MAP_LIMIT).map((doc) => {
+      const {
+        id,
+        name,
+        addressLine,
+        approvalStatus,
+        archivedAt,
+        referenceLocation: { latitude, longitude },
+      } = visibleShop(doc.data(), actor);
+      return {
+        id,
+        name,
+        addressLine,
+        approvalStatus,
+        archivedAt,
+        referenceLocation: { latitude, longitude },
+      };
+    });
+    res.json(
+      shopMapSchema.parse({
+        shops: items,
+        hasMore: result.size > SHOP_MAP_LIMIT,
+      }),
+    );
+  },
 );
 
 router.get('/submissions', authorize('shops:read-submissions'), (req, res) =>

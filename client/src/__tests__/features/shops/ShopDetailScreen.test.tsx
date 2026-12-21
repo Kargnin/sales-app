@@ -194,7 +194,10 @@ describe("Android Maps configuration", () => {
           screen.getByRole("button", { name: "Switch to Map view" }),
         );
         expect(screen.getByTestId("map-view")).toBeOnTheScreen();
-        expect(button("Next")).toBeEnabled();
+        expect(
+          screen.queryByRole("button", { name: "Next" }),
+        ).not.toBeOnTheScreen();
+        expect(screen.queryByText("Register Shop")).not.toBeOnTheScreen();
         await user.press(button("Switch to Grid view"));
         expect(screen.queryByTestId("map-view")).not.toBeOnTheScreen();
         expect(button("Next")).toBeEnabled();
