@@ -3,6 +3,7 @@ import { useIsFocused } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   accountSecuritySchema,
+  hasPermission,
   successSchema,
   tenantSettingsSchema,
   updateProfileSchema,
@@ -23,6 +24,7 @@ const tenantSettings = "/api/tenant/settings";
 export function useSettings() {
   const online = useOnline();
   const focused = useIsFocused();
+  const role = useAuthStore((state) => state.user?.role);
   const client = useQueryClient();
   const accountKey = usePrivateKey("account-security");
   const settingsKey = usePrivateKey("tenant-settings");
@@ -34,7 +36,7 @@ export function useSettings() {
   const ownProfile = (user: User) =>
     user.id === accountKey[1] &&
     user.tenantId === accountKey[0] &&
-    user.role === "admin";
+    user.role === role;
 
   const account = useQuery({
     queryKey: accountKey,
@@ -50,7 +52,7 @@ export function useSettings() {
   });
   const settings = useQuery({
     queryKey: settingsKey,
-    enabled,
+    enabled: enabled && !!role && hasPermission(role, "tenant:settings"),
     staleTime: 0,
     queryFn: ({ signal }) =>
       apiClient(tenantSettings, tenantSettingsSchema, { signal }),
@@ -64,6 +66,7 @@ export function useSettings() {
       user &&
       current?.id === user.id &&
       current.tenantId === user.tenantId &&
+      current.role === user.role &&
       current.phone !== user.phone
     )
       useAuthStore.setState({ user });
@@ -113,7 +116,7 @@ export function useSettings() {
   useDiscardDeniedData("account-security", denied);
   useDiscardDeniedData("tenant-settings", denied);
   // Removing denied queries also removes the error. Keep this screen blocked
-  // until the Admin leaves instead of immediately issuing the same reads.
+  // until the user leaves instead of immediately issuing the same reads.
   useEffect(() => {
     if (!focused) setBlocked(false);
     else if (denied) setBlocked(true);

@@ -13,6 +13,7 @@ import { LoadError } from "../../../src/components/shared/LoadError";
 import { PageControls } from "../../../src/components/shared/PageControls";
 import { Button } from "../../../src/components/ui/button";
 import { Text } from "../../../src/components/ui/text";
+import { FieldOverview } from "../../../src/features/dashboard/field-overview";
 import { InboxBell } from "../../../src/features/notifications/notification-bell";
 import { FieldDraftButton } from "../../../src/features/orders/field-draft-button";
 import { FieldShopRow } from "../../../src/features/shops/field-shop-row";
@@ -23,6 +24,7 @@ import {
 import { ShopGridView } from "../../../src/features/shops/ShopGridView";
 import { ShopViewToggleFAB } from "../../../src/features/shops/ShopViewToggleFAB";
 import { getShopMaps } from "../../../src/features/shops/maps";
+import { useDashboardMetrics } from "../../../src/hooks/queries/useDashboardMetrics";
 import { useFieldShops } from "../../../src/hooks/queries/useShops";
 import {
   useCursorPages,
@@ -30,6 +32,7 @@ import {
 } from "../../../src/hooks/useCursorPages";
 import { useOnline } from "../../../src/hooks/useOnline";
 import { useAuthStore } from "../../../src/stores/authStore";
+import { useUIStore } from "../../../src/stores/uiStore";
 
 export default function FieldShops() {
   const user = useAuthStore((state) => state.user);
@@ -48,10 +51,18 @@ export default function FieldShops() {
     { ...pages.position, search, sort, approvalStatus },
     focused && online && !searching,
   );
+  const showOverview =
+    !submissions && !input.trim() && !search && !pages.cursor && !map;
+  const metrics = useDashboardMetrics(showOverview && !denied);
   if (!user || !focused) return null;
   if (denied) return <AccessDenied />;
 
   const { error, refetch, isFetching } = list;
+  const refresh = () => {
+    if (!online || searching) return;
+    void refetch();
+    if (showOverview) void metrics.refetch();
+  };
   const data = searching ? undefined : list.data;
   const showResults =
     data && (data.shops.length > 0 || (online && !error && !isFetching));
@@ -75,6 +86,30 @@ export default function FieldShops() {
     pages.cursor,
   ]);
   const filtered = !!(search || approvalStatus || pages.cursor);
+  const selectDirectory = (mine: boolean, status?: ShopStatus) => {
+    Keyboard.dismiss();
+    pages.reset();
+    setApprovalStatus(status);
+    setMap(false);
+    setSubmissions(mine);
+  };
+  const overview = showOverview ? (
+    <View className="mx-1.5 mb-3">
+      <FieldOverview
+        metrics={metrics}
+        online={online}
+        onOrders={() => {
+          useUIStore.getState().resetOrderList();
+          router.navigate("/(salesman)/field/orders");
+        }}
+        onVisits={() => {
+          useUIStore.getState().resetVisitList();
+          router.navigate("/(salesman)/field/visits?view=history");
+        }}
+        onPending={() => selectDirectory(true, "pending_approval")}
+      />
+    </View>
+  ) : null;
   const empty = filtered
     ? { title: "No shops found", message: "Try another name or filter." }
     : submissions
@@ -103,7 +138,7 @@ export default function FieldShops() {
           accessibilityLabel="Refresh shops"
           disabled={!online || isFetching || searching}
           loading={online && isFetching}
-          onPress={() => refetch()}
+          onPress={refresh}
         >
           {!(online && isFetching) && (
             <Ionicons name="refresh-outline" size={22} />
@@ -123,12 +158,7 @@ export default function FieldShops() {
                   variant={selected ? "primary" : "secondary"}
                   accessibilityState={{ selected }}
                   onPress={() => {
-                    if (selected) return;
-                    Keyboard.dismiss();
-                    pages.reset();
-                    setApprovalStatus(undefined);
-                    setMap(false);
-                    setSubmissions(index === 1);
+                    if (!selected) selectDirectory(index === 1);
                   }}
                 >
                   {label}
@@ -217,9 +247,7 @@ export default function FieldShops() {
             </Button>
           )}
         </View>
-        {!showResults && !loading ? (
-          <View className="px-4">{pageControls}</View>
-        ) : map && shopMaps && data?.shops.length ? (
+        {map && shopMaps && data?.shops.length ? (
           <shopMaps.ShopMapView
             key={resultsKey}
             shops={data.shops}
@@ -234,10 +262,9 @@ export default function FieldShops() {
             shops={data?.shops ?? []}
             isLoading={loading}
             isRefetching={online && list.isRefetching}
-            onRefresh={() => {
-              if (online && !searching) void refetch();
-            }}
-            empty={empty}
+            onRefresh={refresh}
+            header={overview}
+            empty={showResults ? empty : null}
             renderShop={(shop) => (
               <FieldShopRow
                 shop={shop}
@@ -245,7 +272,7 @@ export default function FieldShops() {
                 onOpen={() => openShop(shop)}
               />
             )}
-            footer={data ? pageControls : null}
+            footer={pageControls}
           />
         )}
       </View>

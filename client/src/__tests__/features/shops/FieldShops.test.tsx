@@ -47,6 +47,13 @@ const page = (...shops: unknown[]) =>
     },
   });
 const requests = jest.fn();
+const totals = jest.fn();
+const activity = {
+  totalRevenue: "251040.50",
+  totalVisits: 12,
+  pendingApprovals: 2,
+  activeSalesmen: 1,
+};
 const originalFetch = globalThis.fetch;
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const contact = /^(Call |WhatsApp |Directions to )/;
@@ -54,15 +61,19 @@ const contact = /^(Call |WhatsApp |Directions to )/;
 beforeEach(() => {
   useAuthStore.setState({ status: "signedIn", user: rep });
   jest.mocked(useIsFocused).mockReturnValue(true);
+  totals.mockImplementation(() => response(activity));
   globalThis.fetch = async (url, init) =>
     String(url).endsWith("/api/notifications/unread-count")
       ? response({ unreadCount: 2 })
-      : requests(String(url), init?.signal);
+      : String(url).endsWith("/api/dashboard/metrics")
+        ? totals(init?.headers)
+        : requests(String(url), init?.signal);
 });
 afterEach(() => {
   globalThis.fetch = originalFetch;
   onlineManager.setOnline(true);
   requests.mockReset();
+  totals.mockReset();
   jest.clearAllMocks();
 });
 
@@ -77,6 +88,61 @@ async function directory() {
   });
   return client;
 }
+
+it("links personal totals to the pending submissions of this user, independently of available shops", async () => {
+  const user = userEvent.setup();
+  requests.mockImplementation(() => page());
+  await directory();
+  expect(await screen.findByText("No available shops yet")).toBeVisible();
+  expect(button("My order value, ₹2,51,040.50, all time")).toBeEnabled();
+  expect(button("Accepted visits, 12, all time")).toBeEnabled();
+  expect(
+    screen.getByText("All time · Excludes cancelled orders"),
+  ).toBeVisible();
+  expect(
+    screen.queryByText(/active salesmen|review shops|revenue|today/i),
+  ).not.toBeOnTheScreen();
+  expect(totals).toHaveBeenCalledWith(
+    expect.objectContaining({ "X-Expected-User": rep.id }),
+  );
+  await user.press(button("2 shops awaiting approval"));
+  expect(button("My Submissions")).toBeSelected();
+  expect(requests.mock.calls[1][0]).toContain(
+    "/api/shops/submissions?page=1&limit=10&sort=name_asc&approvalStatus=pending_approval",
+  );
+  expect(screen.queryByText("My order value")).not.toBeOnTheScreen();
+  expect(totals).toHaveBeenCalledTimes(1);
+});
+
+it("keeps shop access during a failed activity read and drops saved metrics on denial", async () => {
+  const user = userEvent.setup();
+  requests.mockImplementation(() => page(store));
+  totals.mockRejectedValueOnce(new TypeError("offline"));
+  const client = await directory();
+  await screen.findByText("Couldn’t load your activity.");
+  expect(button(/^Shop Shree/)).toBeEnabled();
+  expect(screen.queryByText("₹0.00")).not.toBeOnTheScreen();
+  await user.press(button("Retry activity"));
+  expect(await screen.findByText("₹2,51,040.50")).toBeVisible();
+  await act(() => onlineManager.setOnline(false));
+  expect(screen.getByText("Showing saved activity.")).toBeVisible();
+  totals.mockRejectedValueOnce(new TypeError("offline"));
+  await act(() => onlineManager.setOnline(true));
+  expect(
+    await screen.findByText("Couldn’t refresh. Showing saved activity."),
+  ).toBeVisible();
+  expect(screen.getByText("₹2,51,040.50")).toBeVisible();
+  totals.mockResolvedValueOnce(response({ error: "Forbidden" }, 403));
+  await user.press(button("Retry activity"));
+  expect(
+    await screen.findByText("You don’t have access to your activity."),
+  ).toBeVisible();
+  expect(screen.queryByText("₹2,51,040.50")).not.toBeOnTheScreen();
+  expect(
+    client.getQueriesData({ queryKey: [rep.tenantId, rep.id, "dashboard"] }),
+  ).toEqual([]);
+  expect(button(/^Shop Shree/)).toBeEnabled();
+});
 
 it("shows a colleague’s shop, then only the Salesman’s own submissions with their current status", async () => {
   const user = userEvent.setup();

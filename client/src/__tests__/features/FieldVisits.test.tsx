@@ -25,7 +25,7 @@ import {
 import { requestVisitCamera } from "../../lib/visitPhoto.native";
 import { queryClient } from "../../lib/queryClient";
 import { useAuthStore } from "../../stores/authStore";
-import { shopAdmin, store } from "../../test/shop-fixtures";
+import { emptyFieldActivity, shopAdmin, store } from "../../test/shop-fixtures";
 import { visitDetail, visitOrder, visitTeam } from "../../test/visit-detail";
 import { orderDetail } from "../../test/order-detail";
 
@@ -158,6 +158,8 @@ beforeEach(() => {
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const { pathname, searchParams } = new URL(String(input));
       if (pathname === "/api/users/me") return reply(rep);
+      if (pathname === "/api/dashboard/metrics")
+        return reply(emptyFieldActivity);
       if (init?.method === "POST")
         return write(pathname, JSON.parse(String(init.body)));
       if (pathname === listUrl) return list(searchParams.get("shopId"));

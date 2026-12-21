@@ -14,6 +14,7 @@ import { queryClient } from "../../../lib/queryClient";
 import { useAuthStore } from "../../../stores/authStore";
 import {
   bakery,
+  emptyFieldActivity,
   pendingReview,
   shopAdmin,
   store,
@@ -60,6 +61,8 @@ beforeEach(() => {
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const { pathname } = new URL(String(input));
       if (pathname === "/api/users/me") return reply(salesman);
+      if (pathname === "/api/dashboard/metrics")
+        return reply(emptyFieldActivity);
       if (init?.body)
         return write(pathname, init.method, JSON.parse(String(init.body)));
       if (pathname === "/api/notifications/unread-count")

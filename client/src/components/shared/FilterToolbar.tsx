@@ -96,23 +96,29 @@ export function ListToolbar({
         {children}
       </View>
       <Modal visible={open} transparent onRequestClose={close}>
-        <ScrollView
-          className="flex-1 bg-midnight/40"
-          contentContainerStyle={{
-            flexGrow: 1,
-            justifyContent: "center",
-            paddingHorizontal: 16,
+        <View
+          className="flex-1 justify-center bg-midnight/40 px-4"
+          style={{
             paddingTop: insets.top + 16,
             paddingBottom: insets.bottom + 16,
           }}
         >
-          <View className="gap-3 bg-canvas rounded-10 w-full max-w-md self-center p-5">
-            {filters}
-            <Button onPress={close} accessibilityLabel="Apply filters">
+          <View className="shrink bg-canvas rounded-10 w-full max-w-md self-center">
+            <ScrollView
+              contentContainerStyle={{ padding: 20, gap: 12 }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {filters}
+            </ScrollView>
+            <Button
+              className="mx-5 mb-5"
+              onPress={close}
+              accessibilityLabel="Apply filters"
+            >
               Done
             </Button>
           </View>
-        </ScrollView>
+        </View>
       </Modal>
     </View>
   );

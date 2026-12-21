@@ -2,7 +2,9 @@ import { useState } from "react";
 import { View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { AccountSecurity } from "@sales-app/shared";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { ActionDialog } from "../../components/shared/ActionDialog";
+import { LoadError } from "../../components/shared/LoadError";
 import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
 import { Text } from "../../components/ui/text";
@@ -10,7 +12,63 @@ import { formatTimestamp } from "../../lib/format";
 import { SettingField } from "./setting-field";
 import { SignOutDialog } from "./sign-out-dialog";
 
-export function ProfileCard({
+export function AccountSettings({
+  account,
+  online,
+  savePhone,
+  revokeOthers,
+  columns,
+}: {
+  account: UseQueryResult<AccountSecurity>;
+  online: boolean;
+  savePhone: (text: string) => Promise<string>;
+  revokeOthers: () => Promise<void>;
+  columns: boolean;
+}) {
+  const disabled = !online || account.isFetching || !!account.error;
+  return (
+    <>
+      {online && account.error && (
+        <LoadError
+          message={
+            account.data
+              ? "Couldn’t refresh your profile and sessions. Showing saved details."
+              : account.error.message
+          }
+          onRetry={account.refetch}
+          retrying={account.isFetching}
+        />
+      )}
+      {online && account.isPending && (
+        <View
+          accessible
+          accessibilityLabel="Loading profile and sessions"
+          className="h-64 rounded-10 bg-stone-border"
+        />
+      )}
+      <View className={columns ? "gap-4 md:flex-row md:items-start" : "gap-4"}>
+        {account.data && (
+          <View className={columns ? "min-w-0 md:flex-1" : undefined}>
+            <ProfileCard
+              account={account.data}
+              disabled={disabled}
+              onSave={savePhone}
+            />
+          </View>
+        )}
+        <View className={columns ? "min-w-0 md:flex-1" : undefined}>
+          <SessionsCard
+            account={account.data}
+            disabled={disabled}
+            onRevoke={revokeOthers}
+          />
+        </View>
+      </View>
+    </>
+  );
+}
+
+function ProfileCard({
   account: { user, provider },
   disabled,
   onSave,
@@ -36,7 +94,7 @@ export function ProfileCard({
           color="charcoal"
           className="bg-surface-recessed px-3 py-1 rounded-pill"
         >
-          Administrator
+          {user.role === "admin" ? "Administrator" : "Salesman · Active"}
         </Text>
       </View>
       <View className="gap-1 border-t border-stone-border pt-4">
@@ -65,18 +123,19 @@ export function ProfileCard({
   );
 }
 
-export function SessionsCard({
-  account: { signedInAt, expiresAt, otherSessionCount },
+function SessionsCard({
+  account,
   disabled,
   onRevoke,
 }: {
-  account: AccountSecurity;
+  account: AccountSecurity | undefined;
   disabled: boolean;
   onRevoke: () => Promise<void>;
 }) {
   const [action, setAction] = useState<"here" | "others">();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
+  const otherSessionCount = account?.otherSessionCount;
 
   async function revoke() {
     if (pending || disabled) return;
@@ -101,37 +160,41 @@ export function SessionsCard({
       <Text variant="heading-sm" color="midnight" role="heading">
         Sessions
       </Text>
-      <View className="gap-1">
-        <Text variant="label-medium" color="charcoal">
-          This session
-        </Text>
-        <Text>Signed in {formatTimestamp(signedInAt)}</Text>
-        <Text>Expires {formatTimestamp(expiresAt)}</Text>
-      </View>
+      {account && (
+        <View className="gap-1">
+          <Text variant="label-medium" color="charcoal">
+            This session
+          </Text>
+          <Text>Signed in {formatTimestamp(account.signedInAt)}</Text>
+          <Text>Expires {formatTimestamp(account.expiresAt)}</Text>
+        </View>
+      )}
       <Button variant="secondary" onPress={() => setAction("here")}>
         Sign out on this device
       </Button>
-      <View className="gap-3 border-t border-stone-border pt-4">
-        <Text role="status" accessibilityLiveRegion="polite">
-          {otherSessionCount === 0
-            ? "No other active sessions."
-            : otherSessionCount === 1
-              ? "1 other active session"
-              : `${otherSessionCount} other active sessions`}
-        </Text>
-        {otherSessionCount > 0 && (
-          <Button
-            variant="secondary"
-            disabled={disabled}
-            onPress={() => {
-              setError(undefined);
-              setAction("others");
-            }}
-          >
-            Sign out other sessions
-          </Button>
-        )}
-      </View>
+      {otherSessionCount !== undefined && (
+        <View className="gap-3 border-t border-stone-border pt-4">
+          <Text role="status" accessibilityLiveRegion="polite">
+            {otherSessionCount === 0
+              ? "No other active sessions."
+              : otherSessionCount === 1
+                ? "1 other active session"
+                : `${otherSessionCount} other active sessions`}
+          </Text>
+          {otherSessionCount > 0 && (
+            <Button
+              variant="secondary"
+              disabled={disabled}
+              onPress={() => {
+                setError(undefined);
+                setAction("others");
+              }}
+            >
+              Sign out other sessions
+            </Button>
+          )}
+        </View>
+      )}
       {action === "here" && (
         <SignOutDialog onClose={() => setAction(undefined)} />
       )}

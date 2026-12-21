@@ -6,10 +6,7 @@ import { LoadError } from "../../../src/components/shared/LoadError";
 import { Button } from "../../../src/components/ui/button";
 import { Card } from "../../../src/components/ui/card";
 import { Text } from "../../../src/components/ui/text";
-import {
-  ProfileCard,
-  SessionsCard,
-} from "../../../src/features/settings/account";
+import { AccountSettings } from "../../../src/features/settings/account";
 import { SettingField } from "../../../src/features/settings/setting-field";
 import { TenantClosureCard } from "../../../src/features/settings/tenant-closure-card";
 import { useSettings } from "../../../src/hooks/queries/useSettings";
@@ -29,7 +26,6 @@ export default function SettingsScreen() {
   if (denied) return <AccessDenied />;
 
   const refreshing = account.isFetching || settings.isFetching;
-  const accountDisabled = !online || account.isFetching || !!account.error;
 
   return (
     <KeyboardAvoidingView
@@ -70,38 +66,13 @@ export default function SettingsScreen() {
         )}
         <View className="gap-4 md:flex-row md:items-start">
           <View className="gap-4 md:flex-1 min-w-0">
-            {online && account.error && (
-              <LoadError
-                message={
-                  account.data
-                    ? "Couldn’t refresh your profile and sessions. Showing saved details."
-                    : account.error.message
-                }
-                onRetry={account.refetch}
-                retrying={account.isFetching}
-              />
-            )}
-            {online && account.isPending && (
-              <View
-                accessible
-                accessibilityLabel="Loading profile and sessions"
-                className="h-64 rounded-10 bg-stone-border"
-              />
-            )}
-            {account.data && (
-              <>
-                <ProfileCard
-                  account={account.data}
-                  disabled={accountDisabled}
-                  onSave={savePhone}
-                />
-                <SessionsCard
-                  account={account.data}
-                  disabled={accountDisabled}
-                  onRevoke={revokeOthers}
-                />
-              </>
-            )}
+            <AccountSettings
+              account={account}
+              online={online}
+              savePhone={savePhone}
+              revokeOthers={revokeOthers}
+              columns={false}
+            />
           </View>
           <View className="gap-4 md:flex-1 min-w-0">
             {online && settings.error && (

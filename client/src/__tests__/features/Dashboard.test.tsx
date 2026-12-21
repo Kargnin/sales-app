@@ -11,7 +11,7 @@ import { router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { orderListItemSchema } from "@sales-app/shared";
 import { queryClient } from "../../lib/queryClient";
-import { shopAdmin } from "../../test/shop-fixtures";
+import { emptyFieldActivity, shopAdmin } from "../../test/shop-fixtures";
 import { orderDetail } from "../../test/order-detail";
 import { visitDetail, visitRow, visitTeam } from "../../test/visit-detail";
 
@@ -39,6 +39,7 @@ const reply = (data: unknown, status = 200) =>
 const totals = jest.fn();
 const orders = jest.fn();
 const visits = jest.fn();
+let account = shopAdmin;
 const open = () => renderRouter("./app", { initialUrl: "/dashboard" });
 const press = async (name: string | RegExp) =>
   userEvent
@@ -46,16 +47,26 @@ const press = async (name: string | RegExp) =>
     .press(await screen.findByRole("button", { name, disabled: false }));
 
 beforeEach(() => {
+  account = shopAdmin;
   totals.mockImplementation(() => reply(metrics));
   orders.mockImplementation(() => reply({ orders: [order], pagination }));
   visits.mockImplementation(() => reply({ visits: [visitRow], pagination }));
   globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
     const { pathname, searchParams } = new URL(String(input));
-    if (pathname === "/api/users/me") return reply(shopAdmin);
+    if (pathname === "/api/users/me") return reply(account);
     if (pathname === "/api/notifications/unread-count")
       return reply({ unreadCount: 0 });
     if (pathname === "/api/dashboard/metrics")
       return totals(Object.fromEntries(searchParams));
+    if (pathname === "/api/shops")
+      return reply({ shops: [], pagination: empty });
+    if (pathname === "/api/visits/sessions")
+      return reply({
+        sessions: [],
+        visitor: null,
+        serverTime: account.createdAt,
+        pagination: empty,
+      });
     if (pathname === "/api/orders")
       return orders(Object.fromEntries(searchParams));
     if (pathname === "/api/visits")
@@ -70,6 +81,38 @@ beforeEach(() => {
     if (pathname === "/api/visits/" + visitRow.id) return reply(visitDetail);
     throw new Error("Unexpected request " + pathname);
   });
+});
+
+it("opens my orders and visit history from Shops with fresh filters even after browsing team refunds", async () => {
+  const user = userEvent.setup();
+  account = { ...shopAdmin, role: "salesman" };
+  totals.mockImplementation(() => reply(emptyFieldActivity));
+  orders.mockImplementation(() => reply({ orders: [], pagination: empty }));
+  visits.mockImplementation(() => reply({ visits: [], pagination: empty }));
+  await renderRouter("./app", { initialUrl: "/field" });
+  expect(await screen.findByText("₹0.00")).toBeVisible();
+  expect(totals.mock.calls).toEqual([[{}]]);
+  expect(orders).not.toHaveBeenCalled();
+  expect(visits).not.toHaveBeenCalled();
+  await press("My order value, ₹0.00, all time");
+  await press("Refund due");
+  expect(await screen.findByText("Team refunds")).toBeVisible();
+  await user.press(screen.getByLabelText("Shops, tab, 1 of 4"));
+  await press("My order value, ₹0.00, all time");
+  expect(await screen.findByText("No orders yet")).toBeVisible();
+  expect(screen.getByText("My orders")).toBeVisible();
+  expect(orders).toHaveBeenLastCalledWith({ page: "1", limit: "10" });
+  await user.press(screen.getByLabelText("Shops, tab, 1 of 4"));
+  await press("Accepted visits, 0, all time");
+  expect(await screen.findByText("No visits recorded yet")).toBeVisible();
+  await press("Today");
+  await press("Unfinished");
+  await user.press(screen.getByLabelText("Shops, tab, 1 of 4"));
+  await press("Accepted visits, 0, all time");
+  expect(await screen.findByText("No visits recorded yet")).toBeVisible();
+  expect(screen.getByRole("button", { name: "History" })).toBeSelected();
+  expect(screen.getByRole("button", { name: "All" })).toBeSelected();
+  expect(visits).toHaveBeenLastCalledWith({ page: "1", limit: "10" });
 });
 
 afterEach(() => {

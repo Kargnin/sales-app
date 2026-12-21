@@ -9,6 +9,7 @@ import { renderRouter } from "expo-router/testing-library";
 import { queryClient } from "../../lib/queryClient";
 import { getMenuItems } from "../../components/layout/sideMenuItems";
 import { useAuthStore } from "../../stores/authStore";
+import { emptyFieldActivity } from "../../test/shop-fixtures";
 import {
   clearProviderCookie,
   signInProvider,
@@ -75,6 +76,8 @@ const response = (body: unknown, status = 200) =>
 beforeEach(() => {
   // The Admin and field headers request the badge independently.
   globalThis.fetch = (url, init) => {
+    if (String(url).endsWith("/api/dashboard/metrics"))
+      return Promise.resolve(response(emptyFieldActivity));
     if (String(url).includes("/api/visits/sessions?"))
       return Promise.resolve(
         response({
@@ -252,6 +255,12 @@ it("retains business and username fields on rejection without requesting identit
 
 it("keeps a private invitation through provider sign-in, rejects the wrong recipient, then accepts once", async () => {
   const user = userEvent.setup();
+  const invited = {
+    ...account,
+    role: "salesman",
+    username: "newname",
+    tenantName: "Soap Co",
+  };
   fetchMock
     .mockResolvedValueOnce(signedOut())
     .mockResolvedValueOnce(unregistered())
@@ -269,18 +278,17 @@ it("keeps a private invitation through provider sign-in, rejects the wrong recip
         role: "salesman",
       }),
     )
+    .mockResolvedValueOnce(response(invited, 201))
+    .mockResolvedValueOnce(response(emptyShops))
     .mockResolvedValueOnce(
-      response(
-        {
-          ...account,
-          role: "salesman",
-          username: "newname",
-          tenantName: "Soap Co",
-        },
-        201,
-      ),
-    )
-    .mockResolvedValueOnce(response(emptyShops));
+      response({
+        user: invited,
+        provider: "apple",
+        signedInAt: invited.createdAt,
+        expiresAt: "2026-11-09T08:00:00.000Z",
+        otherSessionCount: 0,
+      }),
+    );
   await renderRouter("./app", { initialUrl: "/invite#" + invitationToken });
   expect(await screen.findByText("Join your team")).toBeOnTheScreen();
   expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -324,7 +332,9 @@ it("keeps a private invitation through provider sign-in, rejects the wrong recip
   await user.press(screen.getByRole("button", { name: "Open my account" }));
   expect(await screen.findByText("Salesman · Active")).toBeVisible();
   expect(screen.getByText(owner.email)).toBeVisible();
-  await user.press(screen.getByRole("button", { name: "Sign out" }));
+  await user.press(
+    screen.getByRole("button", { name: "Sign out on this device" }),
+  );
   await user.press(
     await screen.findByRole("button", { name: "Confirm sign-out" }),
   );

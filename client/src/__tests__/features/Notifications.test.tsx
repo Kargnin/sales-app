@@ -233,6 +233,7 @@ it("returns to the field from an inbox deep link and disables changes while offl
 it("hides the unread badge and waits to read an uncached inbox until reconnect", async () => {
   const user = userEvent.setup();
   session.mockReturnValue(salesman);
+  list.mockImplementation(() => reply({ ...first, notifications: [approved] }));
   await renderRouter("./app", { initialUrl: "/field" });
   await button("Notifications, 1 unread");
   await act(() => onlineManager.setOnline(false));
@@ -248,8 +249,67 @@ it("hides the unread badge and waits to read an uncached inbox until reconnect",
   expect(screen.queryByText("No notifications yet")).not.toBeOnTheScreen();
   expect(list).not.toHaveBeenCalled();
   await act(() => onlineManager.setOnline(true));
-  expect(await screen.findByText(notice.message)).toBeVisible();
+  expect(await screen.findByText(approved.message)).toBeVisible();
   expect(list).toHaveBeenCalledTimes(1);
+});
+
+it("rejects a mixed-role response before rendering either Visit intent in the Admin inbox", async () => {
+  list.mockResolvedValueOnce(
+    reply({
+      ...first,
+      notifications: [
+        { ...notice, type: "visit_status", destination: "visit_review" },
+        {
+          ...notice,
+          id: store.id,
+          type: "visit_status",
+          destination: "visit_detail",
+        },
+      ],
+    }),
+  );
+  await renderRouter("./app", { initialUrl: "/notifications" });
+  expect(await button("Retry")).toBeEnabled();
+  expect(
+    screen.queryByRole("button", { name: "View visit" }),
+  ).not.toBeOnTheScreen();
+  expect(
+    queryClient.getQueryData([
+      shopAdmin.tenantId,
+      shopAdmin.id,
+      "notifications",
+      { page: 1 },
+    ]),
+  ).toBeUndefined();
+});
+
+it("keeps Admin-only notifications out of the field inbox and recovers on retry", async () => {
+  const user = userEvent.setup();
+  session.mockReturnValue(salesman);
+  list
+    .mockResolvedValueOnce(reply(first))
+    .mockResolvedValueOnce(
+      reply({
+        ...first,
+        notifications: [
+          { ...notice, type: "new_order", destination: "order_detail" },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(reply({ ...first, notifications: [approved] }));
+  await renderRouter("./app", { initialUrl: "/notifications" });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const retry = await button("Retry");
+    expect(screen.queryByText(notice.message)).not.toBeOnTheScreen();
+    expect(
+      screen.queryByRole("button", {
+        name: /Review shop|View order|Mark as read/,
+      }),
+    ).not.toBeOnTheScreen();
+    await user.press(retry);
+  }
+  expect(await button("View shop")).toBeEnabled();
+  expect(await button("Mark all as read")).toBeEnabled();
 });
 
 it("blocks the inbox while verifying identity and discards saved notices when access is denied", async () => {

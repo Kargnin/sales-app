@@ -12,7 +12,8 @@ interface ShopGridViewProps<T extends Shop> {
   isRefetching: boolean;
   onRefresh: () => void;
   renderShop: (shop: T) => ReactElement;
-  empty: { title: string; message: string };
+  header?: ReactElement | null;
+  empty: { title: string; message: string } | null;
   footer: ReactElement | null;
 }
 
@@ -25,6 +26,7 @@ export function ShopGridView<T extends Shop>({
   empty,
   columns: gridColumns,
   wide,
+  header,
   footer,
 }: ShopGridViewProps<T>) {
   const columns = wide ? 1 : gridColumns;
@@ -38,6 +40,7 @@ export function ShopGridView<T extends Shop>({
       contentInsetAdjustmentBehavior="automatic"
       refreshing={isRefetching}
       onRefresh={onRefresh}
+      ListHeaderComponent={header}
       contentContainerStyle={{
         paddingHorizontal: 10,
         paddingBottom: 16,
@@ -60,14 +63,14 @@ export function ShopGridView<T extends Shop>({
             <View className="bg-stone-border rounded-10 h-48" />
             <View className="bg-stone-border rounded-10 h-48" />
           </View>
-        ) : (
+        ) : empty ? (
           <Card className="m-2 gap-2">
             <Text variant="heading-sm" color="charcoal">
               {empty.title}
             </Text>
             <Text>{empty.message}</Text>
           </Card>
-        )
+        ) : null
       }
       ListFooterComponent={footer}
     />

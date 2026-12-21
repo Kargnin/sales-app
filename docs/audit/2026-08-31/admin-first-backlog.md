@@ -2,7 +2,7 @@
 
 Updated 21 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-14 passed CI. The [Admin gate](./admin-acceptance.md) cleared the way for the Salesman milestone. SAL-01 through SAL-06 and the [loading and error checks](./loading-and-error-states.md) passed CI. Checked items describe evidence for that task only.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-14 passed CI. The [Admin gate](./admin-acceptance.md) cleared the way for the Salesman milestone. SAL-01 through SAL-07 and the [loading and error checks](./loading-and-error-states.md) passed CI. Checked items describe evidence for that task only.
 
 ## Working rules
 
@@ -759,7 +759,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `SAL-05`, `SAL-06`
 
-**Status.** Independent review, 997 tests across 91 suites, three additional browser probes and the Android emulator walkthrough passed. CI is pending.
+**Status.** Independent review, 997 tests across 91 suites, three additional browser probes and the Android emulator walkthrough passed. Client, Server and Shared passed [CI at `7fa1fc2`](https://github.com/Kargnin/sales-app/actions/runs/50855973686).
 
 - [x] Add paginated lists/detail, Paid, Partially Paid, Unpaid, and Pending Collection filters, separate verification/hold/fulfilment/payment timelines, and Shop links. Pending Collection selects only Unpaid or Partially Paid Orders with a positive collectible balance, and Partially Paid uses a text label plus yellow indicator without creating another destination.
 - [x] Show immutable submitted contents and any whole-Order cancellation outcome without presenting a replacement Order as a revision of the original.
@@ -779,10 +779,14 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `ADM-02`, `SAL-02`, `SAL-07`
 
-- [ ] Build Salesman database inbox/unread state and typed deep links. Keep push delivery deferred; v1 does not add provider registration or retry state.
-- [ ] Add role-meaningful dashboard metrics and actionable cards.
-- [ ] Add profile, linked provider and session settings and remove unsupported help/support destinations instead of shipping placeholders.
-- [ ] Make session and network-error behavior safe and recoverable without promising offline operation.
+**Status.** Independent review, 1,010 tests across 91 suites and the Android emulator walkthrough passed. CI is pending. SAL-09 physical Android acceptance remains open.
+
+- [x] Build Salesman database inbox/unread state and typed deep links. Push delivery remains deferred.
+- [x] Add role-meaningful dashboard metrics and actionable cards.
+- [x] Add profile, linked provider and session settings and remove unsupported help/support destinations instead of shipping placeholders.
+- [x] Make session and network-error behavior safe and recoverable without promising offline operation.
+
+**Demo.** From **Shops**, open **My order value** after viewing team Refunds and verify the personal Order list resets. Follow **Accepted visits** to history and the pending Shop shortcut to **My Submissions**. In the inbox, open a Shop, Visit or Order. Check the count before and after marking notices read. In **Me**, disconnect during a phone edit, reconnect, save, then revoke another session. See the [verification record](./implementation-status.md#sal-08--salesman-overview-inbox-and-account).
 
 **Acceptance:** all Salesman top-level navigation destinations are real, permission-correct, and clearly require connectivity where they mutate or refresh data.
 

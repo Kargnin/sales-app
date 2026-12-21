@@ -17,6 +17,7 @@ import {
   type NotificationList,
 } from "@sales-app/shared";
 import { apiClient, ApiError } from "../../lib/apiClient";
+import { destinationFor } from "../../features/notifications/destination";
 import { useAuthStore } from "../../stores/authStore";
 import { usePrivateKey } from "../usePrivateKey";
 import { useDiscardDeniedData, useListQuery } from "./useListQuery";
@@ -48,6 +49,7 @@ type MarkRead = { id: string } | Pick<NotificationList, "readThrough">;
 
 export function useNotifications(pages: ReturnType<typeof useCursorPages>) {
   const key = usePrivateKey("notifications");
+  const role = useAuthStore((state) => state.user?.role);
   const client = useQueryClient();
   const focused = useIsFocused();
   const online = useOnline();
@@ -55,7 +57,13 @@ export function useNotifications(pages: ReturnType<typeof useCursorPages>) {
     "notifications",
     endpoint,
     notificationQuerySchema,
-    notificationListSchema,
+    // Reject the whole response before caching even the text of a notice
+    // that belongs to the other role.
+    notificationListSchema.refine(({ notifications }) =>
+      notifications.every(
+        (item) => role && destinationFor(role, item) !== null,
+      ),
+    ),
     pages.position,
     { enabled: focused && online, staleTime: 0 },
   );

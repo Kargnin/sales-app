@@ -63,6 +63,37 @@ describe('Profile and session settings', () => {
     },
   );
 
+  it('lets a Salesman change and clear only their own phone number', async () => {
+    const admin = await registerAdmin();
+    const seller = await registerSalesman(admin);
+    const patch = (input: object) =>
+      request(app)
+        .patch('/api/users/me')
+        .set('Cookie', seller.cookie)
+        .set('X-Expected-User', seller.id)
+        .send({ submissionId: randomUUID(), ...input });
+    const phone = '+919876543210';
+    await patch({ phone, userId: admin.id }).expect(400);
+    await patch({ phone, role: 'admin' }).expect(400);
+    await patch({ phone: '123' }).expect(400);
+    await patch({ phone }).expect(200);
+    const account = accountSecuritySchema.parse(
+      (await security(seller.cookie).expect(200)).body,
+    );
+    expect(account.user).toMatchObject({
+      id: seller.id,
+      role: 'salesman',
+      phone,
+    });
+    expect(
+      (await security(admin.cookie).expect(200)).body.user.phone,
+    ).toBeNull();
+    await patch({ phone: null }).expect(200);
+    expect(
+      (await security(seller.cookie).expect(200)).body.user.phone,
+    ).toBeNull();
+  });
+
   it('revokes only other sessions belonging to the caller, once per submission', async () => {
     const admin = await registerAdmin();
     const seller = await registerSalesman(admin);

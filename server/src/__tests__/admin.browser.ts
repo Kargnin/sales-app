@@ -12,7 +12,10 @@ import { config } from '../config.js';
 import { db } from '../db/connection.js';
 import { openClient } from './helpers/browser.js';
 import {
+  createOrder,
+  createProduct,
   createShop,
+  orderBody,
   registerAdmin,
   registerSalesman,
   signIn,
@@ -291,9 +294,25 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   );
   const adminRequests: string[] = [];
   const visitBadgeUsers = new Set<string>();
+  const personalRoutes = new Set([
+    'GET /api/dashboard/metrics',
+    'GET /api/users/me/security',
+    'PATCH /api/users/me',
+    'POST /api/users/me/revoke-other-sessions',
+  ]);
+  const personalRequests = new Set<string>();
+  const personalUsers = new Set<string>();
   page.on('request', (request) => {
-    const { origin, pathname, searchParams } = new URL(request.url());
-    if (origin !== api || pathname === '/api/users/me') return;
+    const { origin, pathname, search, searchParams } = new URL(request.url());
+    if (origin !== api) return;
+    const route = request.method() + ' ' + pathname;
+    // Initial identity resolution cannot yet include an expected User.
+    if (!search && route === 'GET /api/users/me') return;
+    if (!search && personalRoutes.has(route)) {
+      personalRequests.add(route);
+      personalUsers.add(request.headers()['x-expected-user']);
+      return;
+    }
     // The field tabs read the Salesman's own unfinished Visit count.
     if (request.method() === 'GET' && pathname === '/api/visits/sessions') {
       visitBadgeUsers.add(request.headers()['x-expected-user']);
@@ -393,9 +412,42 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   await click('Back');
   await click('My Submissions');
   await button(/^Shop Corner Store, Approved/).waitFor();
+  const otherSession = await signIn(email);
   await click('Open my account');
   await see('Salesman · Active');
-  await click('Sign out');
+  await see('Google account');
+  await see('1 other active session');
+  expect(
+    await button(
+      /Save timeout|Close business|Manage team|Help|Support/i,
+    ).count(),
+  ).toBe(0);
+  const phone = '+919876543211';
+  await fill('Phone number (optional)', phone);
+  await page.context().setOffline(true);
+  await see(/You’re offline. Reconnect to refresh your account/);
+  for (const label of [
+    'Refresh account',
+    'Save phone number',
+    'Sign out other sessions',
+  ])
+    expect(await button(label).isDisabled()).toBe(true);
+  await page.context().setOffline(false);
+  await click('Save phone number');
+  await see('Phone number updated.');
+  await click('Sign out other sessions');
+  await click('Confirm and sign out others');
+  await see('No other active sessions.');
+  await request(app)
+    .get('/api/users/me')
+    .set('Cookie', otherSession)
+    .expect(401);
+  expect(
+    userSchema.parse(
+      await (await page.request.get(api + '/api/users/me')).json(),
+    ),
+  ).toMatchObject({ id: user.id, phone, role: 'salesman' });
+  await click('Sign out on this device');
   await click('Confirm sign-out');
   await button('Continue with Google').waitFor();
   expect((await page.request.get(api + '/api/users/me')).status()).toBe(401);
@@ -413,6 +465,8 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   expect(await shops.count()).toBe(0);
   expect(adminRequests).toEqual([]);
   expect([...visitBadgeUsers]).toEqual([user.id]);
+  expect(personalRequests).toEqual(personalRoutes);
+  expect([...personalUsers]).toEqual([user.id]);
 });
 
 it('Salesman sees shared approved Shops and only their own non-archived submissions', async () => {
@@ -439,14 +493,91 @@ it('Salesman sees shared approved Shops and only their own non-archived submissi
   await change(archived.id, 'archive');
   await change(rejected.id, 'reject');
 
+  // Admin sales and a colleague's pending Shop must not inflate the field totals.
+  const product = await createProduct(admin);
+  await createOrder(admin, shared.id, product.id, 2);
+  const { body: visit } = await request(app)
+    .post('/api/visits')
+    .set('Cookie', colleague.cookie)
+    .send({ submissionId: randomUUID(), shopId: shared.id, ...missingEvidence })
+    .expect(201);
+  const { body: order } = await request(app)
+    .post('/api/orders')
+    .set('Cookie', colleague.cookie)
+    .send({
+      ...orderBody(shared.id, product.id),
+      intakeMethod: 'in_person',
+      visitId: visit.id,
+    })
+    .expect(201);
+  await request(app)
+    .post('/api/visits/' + visit.id + '/review')
+    .set('Cookie', admin.cookie)
+    .send({
+      submissionId: randomUUID(),
+      decision: 'accept',
+      reason: 'Shop confirmed the visit',
+    })
+    .expect(200);
+
   const { page, see, click, fill, button } = await openClient('google', {
     email: colleague.email,
   });
   await click('Continue with Google');
+  const home = page.getByLabel(/^Shops, tab/);
+  const value = button('My order value, ₹25.50, all time');
+  await value.waitFor();
+  await page.route(api + '/api/dashboard/metrics', (route) => route.abort(), {
+    times: 1,
+  });
+  await click('Refresh shops');
+  await see('Couldn’t refresh. Showing saved activity.');
+  await value.waitFor();
+  await click('Retry activity');
+  await button('Retry activity').waitFor({ state: 'hidden' });
+  await click('1 shop awaiting approval');
+  await button(/^Shop East Market, Pending Approval/).waitFor();
+  await see('1 shop · Pending Approval');
+  await click('Available Shops');
+  await click('Accepted visits, 1, all time');
+  await see('My visit history');
+  await button(/^View visit at Corner Store, .*Accepted by Admin/).waitFor();
+  await home.click();
+  await value.click();
+  await click('Refund due');
+  await see('Team refunds');
+  await home.click();
+  await value.click();
+  await see('My orders');
+  await see('1 order');
+  await home.click();
+
+  await click('Notifications, 4 unread');
+  await see('4 unread');
+  await page.context().setOffline(true);
+  await see('You’re offline. Showing saved notifications.');
+  expect(await button('Mark all as read').isDisabled()).toBe(true);
+  await page.context().setOffline(false);
+  await click('View visit');
+  await page.waitForURL(web + '/field/visits/' + visit.id);
+  await see('Visit receipt');
+  await click('Back');
+  await click('View order');
+  await page.waitForURL(web + '/field/orders/' + order.id);
+  await see('Not started · Current');
+  expect(await button('Start preparing').count()).toBe(0);
+  await click('Back');
+  await see('4 unread');
+  await click('Mark all as read');
+  await see('0 unread');
+  await click('Back');
+  await button('Notifications, 0 unread').waitFor();
+
   const available = button(/^Shop Corner Store, Approved/);
   const rows = button(/^Shop .+,/);
   const contacts = button(/^(Call |WhatsApp |Directions to )/);
   await available.waitFor();
+  await button('Call Corner Store').waitFor();
   expect(await rows.count()).toBe(1);
   expect(await button(/switch to map view/i).count()).toBe(0);
   expect(await contacts.count()).toBe(3);

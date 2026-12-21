@@ -4,6 +4,13 @@ const tenantId = "6df88275-1db1-4801-9da5-ee4b33e3ffb7";
 const adminId = "e2fdaca2-cde5-485a-a7ff-4ee2ac705766";
 const registeredAt = "2026-12-02T06:00:00.000Z";
 
+export const emptyFieldActivity = {
+  totalRevenue: "0.00",
+  totalVisits: 0,
+  activeSalesmen: 1,
+  pendingApprovals: 0,
+};
+
 export const shopAdmin: User = {
   id: adminId,
   tenantId,

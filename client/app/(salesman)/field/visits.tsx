@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { FlatList, Keyboard, Pressable, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import type { FieldVisitListItem, VisitListItem } from "@sales-app/shared";
 import { TabHeader } from "../../../src/components/layout/tab-header";
 import { AccessDenied } from "../../../src/components/layout/route-guard";
@@ -31,6 +31,7 @@ import {
   useListSearch,
 } from "../../../src/hooks/useCursorPages";
 import { formatTimestamp } from "../../../src/lib/format";
+import { useUIStore } from "../../../src/stores/uiStore";
 
 type Row = FieldVisitListItem | VisitListItem;
 
@@ -78,7 +79,13 @@ function FieldVisitRow({ visit }: { visit: Row }) {
 }
 
 export default function FieldVisits() {
-  const [history, setHistory] = useState(false);
+  const version = useUIStore((state) => state.visitListVersion);
+  return <VisitList key={version} />;
+}
+
+function VisitList() {
+  const { view } = useLocalSearchParams<{ view?: string }>();
+  const history = view === "history";
   const pages = useCursorPages();
   const { input, setInput, search } = useListSearch(pages.reset);
   const searching = history && input.trim() !== search;
@@ -145,7 +152,7 @@ export default function FieldVisits() {
                   if (selected) return;
                   Keyboard.dismiss();
                   pages.reset();
-                  setHistory(!history);
+                  router.setParams({ view: history ? undefined : "history" });
                 }}
               >
                 {label}

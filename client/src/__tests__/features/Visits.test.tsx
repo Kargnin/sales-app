@@ -58,16 +58,6 @@ const notices: Notification[] = [
     isRead: false,
     createdAt: visitOrder.createdAt,
   },
-  {
-    id: visitOrder.id,
-    type: "visit_status",
-    destination: "visit_detail",
-    relatedEntityId: id,
-    title: "Closed",
-    message: "Session closed.",
-    isRead: true,
-    createdAt: visitOrder.createdAt,
-  },
 ];
 
 let visit: AdminVisitDetail;

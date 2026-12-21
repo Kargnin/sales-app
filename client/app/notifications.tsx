@@ -1,73 +1,18 @@
 import { FlatList, View } from "react-native";
 import { PageHeader } from "../src/components/layout/page-header";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  hasPermission,
-  type UserRole,
-  type Notification,
-} from "@sales-app/shared";
-import { router, type Href } from "expo-router";
+import type { UserRole } from "@sales-app/shared";
+import { router } from "expo-router";
 import { AccessDenied, RouteGuard } from "../src/components/layout/route-guard";
 import { PageControls } from "../src/components/shared/PageControls";
 import { LoadError } from "../src/components/shared/LoadError";
 import { Button } from "../src/components/ui/button";
 import { Card } from "../src/components/ui/card";
 import { Text } from "../src/components/ui/text";
+import { destinationFor } from "../src/features/notifications/destination";
 import { NotificationRow } from "../src/features/notifications/notification-row";
 import { useCursorPages } from "../src/hooks/useCursorPages";
 import { useNotifications } from "../src/hooks/queries/useNotifications";
-
-function destinationFor(role: UserRole, item: Notification): Href | null {
-  if (
-    item.type === "order_status" &&
-    hasPermission(role, "salesman:access") &&
-    hasPermission(role, "orders:read")
-  )
-    return {
-      pathname: "/field/orders/[id]",
-      params: { id: item.relatedEntityId },
-    };
-  if (
-    item.destination === "visit_detail" &&
-    hasPermission(role, "visits:complete")
-  )
-    return {
-      pathname: "/field/visits/[visitId]",
-      params: { visitId: item.relatedEntityId },
-    };
-  // Shop decisions go to the registering Salesman. Read the current
-  // submission even when the notice predates a correction or approval.
-  if (hasPermission(role, "shops:read-submissions")) {
-    return item.destination === "shop_detail"
-      ? {
-          pathname: "/field/shops/[shopId]",
-          params: { shopId: item.relatedEntityId, source: "submissions" },
-        }
-      : null;
-  }
-  if (!hasPermission(role, "admin:access")) return null;
-  switch (item.destination) {
-    case "shop_review":
-      return {
-        pathname: "/shop-approvals/[id]",
-        params: { id: item.relatedEntityId },
-      };
-    case "shop_detail":
-      return {
-        pathname: "/(admin)/shops/[id]",
-        params: { id: item.relatedEntityId },
-      };
-    case "order_detail":
-      return {
-        pathname: "/(admin)/orders/[id]",
-        params: { id: item.relatedEntityId },
-      };
-    case "visit_review":
-      return { pathname: "/visits/[id]", params: { id: item.relatedEntityId } };
-    case "visit_detail":
-      return null;
-  }
-}
 
 export default function NotificationsScreen() {
   return (

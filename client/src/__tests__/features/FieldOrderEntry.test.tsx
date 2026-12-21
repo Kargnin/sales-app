@@ -17,7 +17,7 @@ import { queryClient } from "../../lib/queryClient";
 import { useOrderDraft } from "../../stores/orderDraft";
 import { mockFiles } from "../../test/order-files";
 import { orderDetail } from "../../test/order-detail";
-import { shopAdmin, store } from "../../test/shop-fixtures";
+import { emptyFieldActivity, shopAdmin, store } from "../../test/shop-fixtures";
 import { visitDetail, visitTeam } from "../../test/visit-detail";
 
 jest.unmock("expo-router");
@@ -136,6 +136,8 @@ beforeEach(() => {
     async (url: RequestInfo | URL, config?: RequestInit) => {
       const { pathname } = new URL(String(url));
       if (pathname === "/api/users/me") return reply(seller);
+      if (pathname === "/api/dashboard/metrics")
+        return reply(emptyFieldActivity);
       if (pathname === "/api/shops")
         return reply({ shops: [store], pagination });
       if (pathname === "/api/shops/" + store.id) return reply(store);
