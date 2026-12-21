@@ -290,9 +290,15 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
     invitation,
   );
   const adminRequests: string[] = [];
+  const visitBadgeUsers = new Set<string>();
   page.on('request', (request) => {
     const { origin, pathname, searchParams } = new URL(request.url());
     if (origin !== api || pathname === '/api/users/me') return;
+    // The field tabs read the Salesman's own unfinished Visit count.
+    if (request.method() === 'GET' && pathname === '/api/visits/sessions') {
+      visitBadgeUsers.add(request.headers()['x-expected-user']);
+      return;
+    }
     if (
       /^\/api\/(dashboard|users|tenant|visits)(\/|$)/.test(pathname) ||
       (pathname === '/api/shops' &&
@@ -406,6 +412,7 @@ it('Invited Salesman sign-in, Admin denial, connection recovery and sign-out', a
   await button('Continue with Google').waitFor();
   expect(await shops.count()).toBe(0);
   expect(adminRequests).toEqual([]);
+  expect([...visitBadgeUsers]).toEqual([user.id]);
 });
 
 it('Salesman sees shared approved Shops and only their own non-archived submissions', async () => {

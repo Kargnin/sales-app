@@ -15,6 +15,13 @@ export const reviewLabels = {
   admin_rejected: "Rejected by Admin",
 } satisfies Record<Visit["reviewStatus"], string>;
 
+export const photoReasons = {
+  permission_denied: "Camera permission denied",
+  camera_unavailable: "Camera unavailable",
+  capture_failed: "Capture failed",
+  upload_failed: "Upload failed",
+};
+
 export function verificationLabel(visit: VisitListItem) {
   if (visit.reviewStatus === "review_required" && !visit.canReview)
     return visit.sessionStatus === "active"

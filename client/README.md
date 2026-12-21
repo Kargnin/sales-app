@@ -39,7 +39,7 @@ Stop the API and restart the client while the emulators remain running. Confirm 
 
 Leave reporting off for development, demo projects, emulators and ordinary CI. To enable it in a release, configure the [server](../server/README.md) with `UMAMI_WEBSITE_ID`. Set `EXPO_PUBLIC_UMAMI_ENABLED=true` on the client alongside a hosted Firebase project and an HTTPS API origin. The app sends only to `POST /api/telemetry` on its own server. Keep the website ID and all provider credentials out of the app. No browser analytics script, automatic page tracking or replay is installed.
 
-- The [shared contract](../packages/shared/src/schemas/telemetry.schemas.ts) allows sign-in, Shop review and Order submission outcomes. Success means server acknowledgement. A successful Shop review may be an approved or rejected Shop. Visit submission belongs to the Salesman workflow. An in-memory random UUID rotates when private state clears. The app omits cookies and referrers, skips retries and never waits for reporting to complete before continuing a workflow.
+- The [shared contract](../packages/shared/src/schemas/telemetry.schemas.ts) allows sign-in, Shop review, Visit submission and Order submission outcomes. Success means server acknowledgement. A successful Shop review may be an approved or rejected Shop. A Visit submission reports the Salesman’s check-in request. An in-memory random UUID rotates when private state clears. The app omits cookies and referrers, skips retries and never waits for reporting to complete before continuing a workflow.
 - Expo Router reports render failures. Browser and React Native handlers report uncaught errors and unhandled promise rejections on web and Hermes. Diagnostics contain a fixed kind, component, category, platform, app version and up to 24 numeric bundle positions. No message, raw stack, filenames, URLs, identifiers from the app or business data are sent. A fatal error that stops the process before transmission can be lost.
 - On Android 11 and later, the [local Expo module](modules/exit-history/android/src/main/java/sales/telemetry/ExitHistoryModule.kt) reads only timestamps and runtime or native crash reason codes from up to eight recent process exits. The next enabled launch of the same release reports each crash once with an independent random UUID. The private marker stores only the previous launch time and release. Disabling reporting removes it. No trace files, dumps, OS messages or native symbols leave the device. Android 10 and earlier and iOS have JS reports only. OS exit records may be unavailable, and a fatal JS error that also terminates Android may produce both kinds of report.
 
@@ -51,14 +51,25 @@ Use a unique numeric `expo.version` in `app.json` for each release. Keep the mat
 
 ## Native Visit evidence
 
-FND-06 provides the [native capture and upload helper](src/lib/visitPhoto.native.ts). Run `npm test -- --runInBand src/__tests__/lib/visitPhoto.test.ts` from `client` to exercise it with controlled camera, cache and network events. The Salesman screen belongs to SAL-05 after the Admin gate.
+FND-06 provides the [native capture and upload helper](src/lib/visitPhoto.native.ts). Run `npm test -- --runInBand src/__tests__/lib/visitPhoto.test.ts` from `client` to exercise it with controlled camera, cache and network events. The [Salesman check-in screen](app/field/visits/start.tsx) supports native mobile only.
 
 1. Call `requestVisitCamera()` when a Salesman requests a photo. On permission grant it returns `null`. Mount one [Expo SDK 56 CameraView](https://docs.expo.dev/versions/v56.0.0/sdk/camera/) and wait for `onCameraReady`. Call `captureVisitPhoto(cameraRef.current, shopId)` on shutter press while the preview is active.
 2. A successful capture yields an in-memory draft handle. [ImageManipulator](https://docs.expo.dev/versions/v56.0.0/sdk/imagemanipulator/) resizes the native photo to at most 2,048 pixels on its longest edge and saves a JPEG in private cache. Call `draft.upload(onProgress)` to send it through a foreground [File upload task](https://docs.expo.dev/versions/v56.0.0/sdk/filesystem/#createuploadtaskurl-options). Byte progress only measures transfer. Keep the acknowledged receipt for the Visit command. The helper deletes the local file on acknowledgement.
 3. After a failed transfer or `draft.cancel()`, explicitly retry with `draft.upload(onProgress)` to reuse the same capture time, file and upload ID. Call `draft.discard()` when retaking a photo or abandoning an unattached upload. The next session reset removes leftover local files. The server also cleans up abandoned uploads when the device could not confirm deletion.
 4. Permission and camera failures produce an explicit missing-photo reason. After a failed upload, offer retry or let the Salesman choose to proceed with `missingVisitPhoto("upload_failed")` and discard the draft. Missing evidence requires Admin review.
 
-Rebuild the native app after the camera plugin change. At SAL-05 verify permission denial, image orientation, slow transfer, cancellation, retry and account changes on Android hardware. Verify the saved photo from a second authorized session.
+Rebuild the native app after camera plugin changes. Repeat checks for permission denial, image orientation, slow transfer, cancellation, retry and account changes on Android hardware at SAL-09.
+
+### Check in and finish a Visit
+
+Use [local test accounts and storage](../server/README.md#salesman-visit-recovery) with two Salesmen in the same Tenant and an approved Shop. In the native app, sign in as one Salesman.
+
+1. Open **Shops** → **Available Shops**, select the Shop and choose **Start visit**. Tap **Open camera** and **Take photo**. Stay near the entrance while the app requests two high-accuracy GPS fixes. If permissions or capture fail, inspect the reason. Retry or choose **Continue for Admin review**.
+2. Choose **Check in**. Wait for the server to acknowledge the Visit. Open the same Shop from another Salesman account. Check that the occupied Shop shows the visitor and deadline without exposing their evidence.
+3. Return through **Visits** and choose **Finish without Order**. Check the receipt. For a Visit awaiting review, record a decision as Admin, then open **View visit** in the Salesman inbox. An Admin decision and automatic verification have distinct labels.
+4. On a separate test run, interrupt an acknowledgement. Choose **Check and retry start** or **Check and retry finish**. Each checks the server before resending an unchanged command. After leaving the form, check **Visits** for unfinished work.
+
+Run `npm test -- --runInBand FieldVisits VisitCapture visitPhoto` from `client` for the route, permission and retry tests. SAL-06 adds Salesman Order entry during a Visit.
 
 ## Salesman Shop checks
 

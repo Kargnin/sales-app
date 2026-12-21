@@ -9,13 +9,8 @@ import {
   LocationEvidence,
   OpenInMaps,
 } from "../shops/location-evidence";
+import { photoReasons } from "./visit-labels";
 
-const photoReasons = {
-  permission_denied: "Camera permission denied",
-  camera_unavailable: "Camera unavailable",
-  capture_failed: "Capture failed",
-  upload_failed: "Upload failed",
-};
 const metres = (distance: number) => `${Number(distance.toFixed(2))} m`;
 
 export function VisitEvidence({

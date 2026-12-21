@@ -74,10 +74,20 @@ const response = (body: unknown, status = 200) =>
 
 beforeEach(() => {
   // The Admin and field headers request the badge independently.
-  globalThis.fetch = (url, init) =>
-    String(url).endsWith("/api/notifications/unread-count")
+  globalThis.fetch = (url, init) => {
+    if (String(url).includes("/api/visits/sessions?"))
+      return Promise.resolve(
+        response({
+          sessions: [],
+          visitor: null,
+          serverTime: owner.createdAt,
+          pagination: emptyTeam.pagination,
+        }),
+      );
+    return String(url).endsWith("/api/notifications/unread-count")
       ? Promise.resolve(response({ unreadCount: 0 }))
       : fetchMock(url, init);
+  };
   discardInvitation();
 });
 
@@ -293,8 +303,9 @@ it("keeps a private invitation through provider sign-in, rejects the wrong recip
   expect(await screen.findByText("No available shops yet")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Shops" })).toBeVisible();
   expect(screen.getByText("Soap Co")).toBeVisible();
-  expect(screen.getByLabelText("Shops, tab, 1 of 2")).toBeSelected();
-  expect(screen.getByLabelText("Me, tab, 2 of 2")).toBeVisible();
+  expect(screen.getByLabelText("Shops, tab, 1 of 3")).toBeSelected();
+  expect(screen.getByLabelText("Visits, tab, 2 of 3")).toBeVisible();
+  expect(screen.getByLabelText("Me, tab, 3 of 3")).toBeVisible();
   expect(screen.queryByLabelText("Open side menu")).not.toBeOnTheScreen();
   expect(fetchMock).toHaveBeenCalledTimes(7);
   expect(

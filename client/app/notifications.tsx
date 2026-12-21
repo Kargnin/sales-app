@@ -18,6 +18,14 @@ import { useCursorPages } from "../src/hooks/useCursorPages";
 import { useNotifications } from "../src/hooks/queries/useNotifications";
 
 function destinationFor(role: UserRole, item: Notification): Href | null {
+  if (
+    item.destination === "visit_detail" &&
+    hasPermission(role, "visits:complete")
+  )
+    return {
+      pathname: "/field/visits/[visitId]",
+      params: { visitId: item.relatedEntityId },
+    };
   // Shop decisions go to the registering Salesman. Read the current
   // submission even when the notice predates a correction or approval.
   if (hasPermission(role, "shops:read-submissions")) {

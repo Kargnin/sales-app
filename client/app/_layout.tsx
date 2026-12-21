@@ -141,6 +141,14 @@ function SessionNavigator({ retry }: { retry: () => void }) {
               name="field/shops/[shopId]"
               options={{ title: "Shop details" }}
             />
+            <Stack.Screen
+              name="field/visits/start"
+              options={{ title: "Start visit" }}
+            />
+            <Stack.Screen
+              name="field/visits/[visitId]"
+              options={{ title: "Visit details" }}
+            />
           </Stack.Protected>
         </Stack>
       </BottomSheetModalProvider>

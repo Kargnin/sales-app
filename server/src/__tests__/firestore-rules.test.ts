@@ -10,6 +10,8 @@ import { db, firebaseApp } from '../db/connection.js';
 import { eraseMember } from '../services/identity-erasure.service.js';
 import {
   createProduct,
+  createShop,
+  missingEvidence,
   registerAdmin,
   registerSalesman,
   signIn,
@@ -323,6 +325,29 @@ describe('Firestore Security Rules', () => {
   ])('rejects an unsafe or stale projection with %o', async (data) => {
     await db.doc(path).update(data);
     expect((await read()).status).toBe(403);
+  });
+
+  it('keeps the Shop lock, Visit and receipt server-only even for the visiting Salesman', async () => {
+    const seller = await registerSalesman(admin);
+    const { headers } = await grant(seller);
+    const { id: shopId } = await createShop(admin);
+    const submissionId = randomUUID();
+    const { body: visit } = await request(app)
+      .post('/api/visits')
+      .set('Cookie', seller.cookie)
+      .send({ ...missingEvidence, shopId, submissionId })
+      .expect(201);
+    for (const document of [
+      `activeVisits/${shopId}`,
+      `visits/${visit.id}`,
+      `commandReceipts/${submissionId}`,
+    ]) {
+      const url = `${docs}/${tenant}/${document}`;
+      expect((await fetch(url, { headers })).status).toBe(403);
+      expect((await fetch(url, { headers, method: 'DELETE' })).status).toBe(
+        403,
+      );
+    }
   });
 
   it('denies private documents and even bounded collection and collection-group queries', async () => {

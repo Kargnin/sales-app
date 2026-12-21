@@ -64,6 +64,17 @@ beforeEach(() => {
         return write(pathname, init.method, JSON.parse(String(init.body)));
       if (pathname === "/api/notifications/unread-count")
         return reply({ unreadCount: 0 });
+      if (pathname === "/api/visits/sessions")
+        return reply({
+          sessions: [],
+          visitor: null,
+          serverTime: store.createdAt,
+          pagination: {
+            ...pendingReview.pagination,
+            totalCount: 0,
+            totalPages: 0,
+          },
+        });
       if (pathname === "/api/shops")
         return reply({
           shops: [available],

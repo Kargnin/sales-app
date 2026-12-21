@@ -5,6 +5,8 @@ import {
   createOrderSchema,
   createProductSchema,
   createVisitSchema,
+  fieldVisitSessionsSchema,
+  visitSubmissionStatusSchema,
   visitPhotoUploadSchema,
   uploadedVisitPhotoSchema,
   createPaymentSchema,
@@ -401,6 +403,21 @@ describe('Visits', () => {
     mediaId: '92026b37-e543-4d94-9a57-f275747074fe',
     capturedAt: '2026-12-16T09:20:00.000Z',
   };
+  it('limits a visiting colleague to a display name and deadline, and a start lookup to its ID', () => {
+    const visitor = { salesmanName: 'Sam', expiresAt: receipt.capturedAt };
+    const visitorSchema = fieldVisitSessionsSchema.shape.visitor;
+    expect(visitorSchema.parse(visitor)).toEqual(visitor);
+    expect(visitorSchema.parse(null)).toBeNull();
+    expect(
+      visitorSchema.safeParse({ ...visitor, salesmanId: shopId }).success,
+    ).toBe(false);
+    const pending = { submissionId: productId, visitId: null };
+    expect(visitSubmissionStatusSchema.parse(pending)).toEqual(pending);
+    expect(
+      visitSubmissionStatusSchema.safeParse({ ...pending, photo: receipt })
+        .success,
+    ).toBe(false);
+  });
   it('requires the Shop for upload and only a receipt for attachment', () => {
     const upload = { shopId, ...receipt };
     expect(visitPhotoUploadSchema.parse(upload)).toEqual(upload);

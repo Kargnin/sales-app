@@ -1,34 +1,71 @@
 import { randomUUID } from 'node:crypto';
-import type { Transaction } from 'firebase-admin/firestore';
+import type { DocumentData, Transaction } from 'firebase-admin/firestore';
 import {
   isAvailableShop,
   visitCompletionReceiptSchema,
   visitForceCloseReceiptSchema,
   visitSchema,
+  visitSubmissionStatusSchema,
   type AuthPayload,
   type CreateVisitCommand,
   type Submission,
   type VisitForceCloseCommand,
 } from '@sales-app/shared';
 import { runCommand } from '../db/commands.js';
+import { db } from '../db/connection.js';
 import { CommandError } from '../db/errors.js';
-import { entityId, shops, tenantRef } from '../db/schema.js';
+import { checkActor, entityId, shops, tenantRef } from '../db/schema.js';
 import { notificationRecipients, notifyUser } from './notification.service.js';
 import { visibleShop } from './shop.service.js';
 import { evaluateVisitEvidence } from './visit-evidence.service.js';
 import { attachVisitPhoto, scheduleVisitPurge } from './visit-photo.service.js';
 import { recordVisitEvent } from './visit-events.js';
 
-export function currentVisit(data: unknown) {
+// A read never mutates the Shop lock. Its deadline still applies until
+// the next command records the expiry or another Session acquires the Shop.
+export function sessionExpired(visit: DocumentData, serverTime: string) {
+  return visit.sessionStatus === 'active' && visit.expiresAt <= serverTime;
+}
+
+export function currentVisit(
+  data: DocumentData,
+  serverTime = new Date().toISOString(),
+) {
   const visit = visitSchema.strip().parse(data);
-  if (
-    visit.sessionStatus === 'active' &&
-    visit.expiresAt <= new Date().toISOString()
-  ) {
+  if (data.evidenceState === 'purging' || data.evidencePurgedAt)
+    visit.notes = null;
+  if (sessionExpired(visit, serverTime)) {
     visit.sessionStatus = 'expired';
     visit.endedAt = visit.expiresAt;
   }
   return visit;
+}
+
+const startCommand = 'visits.start';
+
+// A missing receipt may still be in flight. Explicit retries keep the same
+// submission ID even if this read returns null.
+export function visitSubmissionStatus(
+  actor: AuthPayload,
+  submissionId: string,
+) {
+  return db.runTransaction(
+    async (tx) => {
+      await checkActor(tx, actor, 'visits:start');
+      const ref = tenantRef(actor.tenantId)
+        .collection('commandReceipts')
+        .doc(submissionId.toLowerCase());
+      const receipt = (await tx.get(ref)).data();
+      return visitSubmissionStatusSchema.parse({
+        submissionId,
+        visitId:
+          receipt?.actorId === actor.sub && receipt.command === startCommand
+            ? receipt.result.id
+            : null,
+      });
+    },
+    { readOnly: true },
+  );
 }
 
 export function startVisit(actor: AuthPayload, input: CreateVisitCommand) {
@@ -41,7 +78,7 @@ export function startVisit(actor: AuthPayload, input: CreateVisitCommand) {
   return runCommand(
     actor,
     'visits:start',
-    'visits.start',
+    startCommand,
     input,
     async (tx, business) => {
       const { adminId, settings } = business;

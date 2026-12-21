@@ -190,6 +190,39 @@ export const visitSchema = visitFields.extend({
 });
 export type Visit = z.infer<typeof visitSchema>;
 
+// A closed Session may still accept a late finish. The visiting Salesman can
+// see that acknowledgement without receiving the Admin's evidence projection.
+export const fieldVisitSchema = visitSchema.extend({
+  lateCompletedAt: isoDateSchema.nullable(),
+  orderId: entityIdSchema.nullable(),
+});
+export type FieldVisit = z.infer<typeof fieldVisitSchema>;
+export const fieldVisitSessionSchema = z
+  .object({ serverTime: isoDateSchema, visit: fieldVisitSchema })
+  .strict();
+export const fieldVisitSessionsQuerySchema = listQuery({
+  shopId: entityIdSchema.optional(),
+});
+export const fieldVisitListItemSchema = visitFields
+  .omit({ reviewStatus: true })
+  .extend({
+    sessionStatus: visitFields.shape.sessionStatus.exclude(['completed']),
+  });
+export type FieldVisitListItem = z.infer<typeof fieldVisitListItemSchema>;
+export const fieldVisitSessionsSchema = z
+  .object({
+    serverTime: isoDateSchema,
+    sessions: z.array(fieldVisitListItemSchema),
+    pagination: paginationSchema,
+    visitor: visitListItemSchema
+      .pick({ salesmanName: true, expiresAt: true })
+      .nullable(),
+  })
+  .strict();
+export const visitSubmissionStatusSchema = submissionSchema.extend({
+  visitId: entityIdSchema.nullable(),
+});
+
 export const visitQuerySchema = listQuery({
   ...dateFilters,
   shopId: entityIdSchema.optional(),

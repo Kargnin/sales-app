@@ -53,7 +53,8 @@ export function NotificationRow({
             <Button variant="secondary" className="px-4" onPress={onOpen}>
               {item.destination === "shop_review"
                 ? "Review shop"
-                : item.destination === "visit_review"
+                : item.destination === "visit_review" ||
+                    item.destination === "visit_detail"
                   ? "View visit"
                   : item.destination === "order_detail"
                     ? "View order"

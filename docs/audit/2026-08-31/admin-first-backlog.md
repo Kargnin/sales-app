@@ -1,8 +1,8 @@
 # Admin-first implementation backlog
 
-Updated 17 December 2026 from the 31 August audit.
+Updated 21 December 2026 from the 31 August audit.
 
-The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-14 passed CI. The [Admin gate](./admin-acceptance.md) cleared the way for the Salesman milestone. Checked items describe evidence for that task only.
+The [final v1 implementation plan](./final-implementation-plan.md) sets execution order and milestone gates. This backlog supplies detailed acceptance criteria. FND-01 through FND-08 have passed. ADM-00 through ADM-14 passed CI. The [Admin gate](./admin-acceptance.md) cleared the way for the Salesman milestone. SAL-01 through SAL-04 and the [loading and error checks](./loading-and-error-states.md) passed CI. Checked items describe evidence for that task only.
 
 ## Working rules
 
@@ -689,7 +689,7 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `SAL-02`, `SAL-03`, `ADM-01`
 
-**Status.** Independent review and 884 tests in 85 suites passed locally. The Android emulator walkthrough passed, including the final address correction. CI is pending.
+**Status.** Independent review and 884 tests in 85 suites passed locally. The Android emulator walkthrough passed, including the final address correction. Client, Server and Shared passed [CI at `e4cfb4b`](https://github.com/Kargnin/sales-app/actions/runs/50001150662).
 
 - [x] Move/adapt the existing form into the Salesman route tree without Admin navigation leakage.
 - [x] Require a real reference location proposal for every new Shop, with explicit GPS permission/error/manual pin states, `High`/`Highest` current-location capture, pair/reported-accuracy validation, and provenance; never let the client assert trust or use `Balanced` or a fabricated fallback as a trusted Shop location. Include no extra profile inputs beyond the accepted minimal Shop contract.
@@ -706,17 +706,22 @@ Choose **Close business** and confirm. Sign back in as the original Admin. Only 
 
 **Dependencies:** `FND-06`, `FND-07`, `ADM-06`, `ADM-10`, `SAL-01`–`SAL-04`; Visit policy from `FND-01`
 
-- [ ] Select any Available Shop and request two current `High`/`Highest` foreground readings at least 3 seconds apart plus camera evidence; retain both readings, reported accuracy, fix timestamps, `ageAtCaptureMs`, evidence-capture time, permission precision, mocked flag where available, calculated distances, inter-reading separation, server-received time, and policy version.
-- [ ] Atomically start one active Visit Session per Shop, show the current visitor to other Salesmen, and complete it with an Order or “Finish without Order.”
-- [ ] Apply the server-side Tenant timeout captured for the Session; never trust a client-provided duration or device clock for Session expiry. Separately preserve location `ageAtCaptureMs = evidenceCapturedAt - fixTimestamp`; never redefine it as server receipt/upload delay.
-- [ ] Surface force-close/expiry, retain evidence, and send a late acknowledged completion to Admin review without reopening the Session.
-- [ ] Automatically verify only after on-time completion against a trusted Shop location when both precise readings are within 50 m, report accuracy of 30 m or better, are no more than 60 seconds old at evidence capture, have centres no more than 50 m apart, and the live-camera photo is also 0–60 seconds old at evidence capture. Measure these ages before upload. Enforce the policy on the server and distinguish automatic verification from Admin acceptance.
-- [ ] Launch the in-app camera for Visit evidence and reject gallery/file-sourced media at both client and server boundaries.
-- [ ] Permit a no-photo attempt only with a captured permission/failure reason and force `review_required`; never automatically verify it.
-- [ ] Allow up to 30 seconds to obtain qualifying current readings. Send stale/invalid/inconsistent coordinates, approximate permission, mocked readings, an untrusted Shop location, and missing or insufficient evidence to `review_required` rather than rejecting the Visit Attempt.
-- [ ] When a completed Visit with an Order becomes `review_required`, create the linked Order's Visit Review Hold atomically and explain the exception state to the Salesman.
-- [ ] Require server acknowledgement for start and completion; on interruption, refetch authoritative Session state before an idempotent retry.
-- [ ] Return a clear success/review summary and correct Visit-linked notification.
+**Status.** Independent review, 960 tests across 88 suites and the Android emulator walkthrough passed. CI is pending. The native app supports check-in and finishing without an Order. SAL-06 adds the linked Order form.
+
+- [x] Select any Available Shop and request two current `High`/`Highest` foreground readings at least 3 seconds apart plus camera evidence; retain both readings, reported accuracy, fix timestamps, `ageAtCaptureMs`, evidence-capture time, permission precision, mocked flag where available, calculated distances, inter-reading separation, server-received time, and policy version.
+- [x] Atomically start one active Visit Session per Shop, show the current visitor to other Salesmen and support **Finish without Order**. The API also supports [completion with an Order](#sal-06--build-salesman-order-creation-and-visit-linked-ordering).
+- [x] Apply the server-side Tenant timeout captured for the Session; never trust a client-provided duration or device clock for Session expiry. Separately preserve location `ageAtCaptureMs = evidenceCapturedAt - fixTimestamp`; never redefine it as server receipt/upload delay.
+- [x] Surface force-close/expiry, retain evidence, and send a late acknowledged completion to Admin review without reopening the Session.
+- [x] Automatically verify only after on-time completion against a trusted Shop location when both precise readings are within 50 m, report accuracy of 30 m or better, are no more than 60 seconds old at evidence capture, have centres no more than 50 m apart, and the live-camera photo is also 0–60 seconds old at evidence capture. Measure these ages before upload. Enforce the policy on the server and distinguish automatic verification from Admin acceptance.
+- [x] Launch the in-app camera for Visit evidence and reject gallery/file-sourced media at both client and server boundaries.
+- [x] Permit a no-photo attempt only with a captured permission/failure reason and force `review_required`; never automatically verify it.
+- [x] Allow up to 30 seconds to obtain qualifying current readings. Send stale/invalid/inconsistent coordinates, approximate permission, mocked readings, an untrusted Shop location, and missing or insufficient evidence to `review_required` rather than rejecting the Visit Attempt.
+- [x] Verify atomic creation of the Visit Review Hold in the API and display it in the Salesman receipt for an already linked Order. SAL-06 adds the field Order form.
+- [x] Require server acknowledgement for start and completion; on interruption, refetch authoritative Session state before an idempotent retry.
+- [x] Return a clear success/review summary and correct Visit-linked notification.
+- [ ] Repeat the GPS and camera workflow on physical Android hardware at SAL-09. Verify the two collection indexes for unfinished Sessions in a protected hosted environment before release.
+
+**Demo.** Use the [native walkthrough](../../../client/README.md#check-in-and-finish-a-visit) and the [recovery API](../../../server/README.md#salesman-visit-recovery). Check the occupied Shop with a second account, interrupt a confirmation and verify the original Session before retrying. Compare automatic verification with Admin acceptance. See the [verification record](./implementation-status.md#sal-05--salesman-visit-sessions).
 
 **Acceptance:** every attempt retains its evidence/outcome; every accepted Visit identifies automatic verification or Admin acceptance; rejected attempts remain auditable; no two active Sessions exist for one Shop; retries cannot duplicate transitions.
 

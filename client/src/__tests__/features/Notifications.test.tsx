@@ -83,6 +83,13 @@ beforeEach(() => {
         return reply({ orders: [], pagination: empty.pagination });
       if (path === "/api/visits")
         return reply({ visits: [], pagination: empty.pagination });
+      if (path === "/api/visits/sessions")
+        return reply({
+          sessions: [],
+          pagination: empty.pagination,
+          serverTime: store.createdAt,
+          visitor: null,
+        });
       throw new Error("Unexpected request " + path);
     },
   );
@@ -165,9 +172,10 @@ it("opens the Salesman inbox from Shops without linking to Admin screens", async
   expect(await screen.findByText("3 unread")).toBeVisible();
   expect(screen.getByText("Order dispatched")).toBeVisible();
   expect(screen.getByText("Visit approved")).toBeVisible();
+  expect(await button("View visit")).toBeEnabled();
   expect(
     screen.queryByRole("button", {
-      name: /View (order|visit)|Review shop/,
+      name: /View order|Review shop/,
     }),
   ).not.toBeOnTheScreen();
   expect(await button("Mark all as read")).toBeEnabled();

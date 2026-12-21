@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  fieldVisitSessionsQuerySchema,
   notificationQuerySchema,
   orderQuerySchema,
   paginationSchema,
@@ -17,6 +18,7 @@ describe('Bounded list requests', () => {
     productQuerySchema,
     orderQuerySchema,
     visitQuerySchema,
+    fieldVisitSessionsQuerySchema,
     teamQuerySchema,
     notificationQuerySchema,
   ])('enforces the same strict page and cursor bounds', (schema) => {

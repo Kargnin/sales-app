@@ -1,5 +1,8 @@
 import { raw, Router } from 'express';
 import {
+  fieldVisitListItemSchema,
+  fieldVisitSessionsQuerySchema,
+  fieldVisitSessionsSchema,
   hasPermission,
   submissionSchema,
   visitForceCloseCommandSchema,
@@ -20,11 +23,18 @@ import {
   validate,
 } from '../middleware/index.js';
 import { memberNames } from '../services/membership.service.js';
-import { adminVisitDetail } from '../services/visit-detail.service.js';
+import {
+  adminVisitDetail,
+  checkVisitOwner,
+  fieldVisitSession,
+  shopVisitor,
+} from '../services/visit-detail.service.js';
 import {
   startVisit,
   forceCloseVisit,
   finishVisit,
+  sessionExpired,
+  visitSubmissionStatus,
 } from '../services/visit-session.service.js';
 import {
   cancelVisitPhotoUpload,
@@ -68,6 +78,62 @@ router.get('/:visitId/photo', authorize('visits:read'), async (req, res) => {
   const jpeg = await readVisitPhoto(req.user!, entityId(req.params.visitId));
   res.type('image/jpeg').send(jpeg);
 });
+
+router.get('/sessions', authorize('visits:complete'), async (req, res) => {
+  const actor = req.user!;
+  const filters = parseQuery(fieldVisitSessionsQuerySchema, req);
+  const { shopId } = filters;
+  // Both finish paths either resolve the Visit or put it in the review queue.
+  // Expiry and force-close alone leave it available for a late finish.
+  let query = tenantRef(actor.tenantId)
+    .collection('visits')
+    .where('salesmanId', '==', actor.sub)
+    .where('resolvedAt', '==', null)
+    .where('readyForReview', '==', false);
+  if (shopId) query = query.where('shopId', '==', shopId);
+  const serverTime = new Date().toISOString();
+  const page = await readList(
+    query.select(...fieldVisitListItemSchema.keyof().options),
+    filters,
+    actor,
+    'sessions',
+    [['startedAt', 'desc']],
+    (visit) => {
+      checkVisitOwner(actor, visit);
+      return sessionExpired(visit, serverTime)
+        ? { ...visit, sessionStatus: 'expired' }
+        : visit;
+    },
+    async (tx) => {
+      await checkActor(tx, actor, 'visits:complete');
+      return {
+        serverTime,
+        visitor: shopId
+          ? await shopVisitor(tx, actor, shopId, serverTime)
+          : null,
+      };
+    },
+  );
+  res.json(fieldVisitSessionsSchema.parse(page));
+});
+
+router.get(
+  '/sessions/:visitId',
+  authorize('visits:complete'),
+  async (req, res) => {
+    res.json(await fieldVisitSession(req.user!, entityId(req.params.visitId)));
+  },
+);
+
+router.get(
+  '/submissions/:submissionId',
+  authorize('visits:start'),
+  async (req, res) => {
+    res.json(
+      await visitSubmissionStatus(req.user!, entityId(req.params.submissionId)),
+    );
+  },
+);
 
 router.get('/', authorize('visits:read'), async (req, res) => {
   const { tenantId, role, sub } = req.user!;
@@ -124,10 +190,9 @@ router.get('/', authorize('visits:read'), async (req, res) => {
       salesmanId: visit.salesmanId,
       startedAt: visit.startedAt,
       expiresAt: visit.expiresAt,
-      sessionStatus:
-        visit.sessionStatus === 'active' && visit.expiresAt <= now
-          ? 'expired'
-          : visit.sessionStatus,
+      sessionStatus: sessionExpired(visit, now)
+        ? 'expired'
+        : visit.sessionStatus,
       reviewStatus: visit.reviewStatus,
       salesmanName: names.get(visit.salesmanId),
       canReview: readAll && visit.readyForReview,

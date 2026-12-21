@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { Platform, ScrollView, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   canEditShop,
   entityIdSchema,
   hasPermission,
+  isAvailableShop,
   type ShopSubmission,
   type User,
 } from "@sales-app/shared";
@@ -151,6 +152,21 @@ function Details({
                 <Text role="heading" color="midnight" variant="display">
                   {shop.name}
                 </Text>
+                {current &&
+                  Platform.OS !== "web" &&
+                  isAvailableShop(shop) &&
+                  hasPermission(user.role, "visits:start") && (
+                    <Button
+                      onPress={() =>
+                        router.push({
+                          pathname: "/field/visits/start",
+                          params: { shopId: shop.id },
+                        })
+                      }
+                    >
+                      Start visit
+                    </Button>
+                  )}
                 {shop.approvalStatus === "pending_approval" && (
                   <Text>
                     Waiting for approval before this shop can receive visits or
