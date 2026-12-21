@@ -6,6 +6,7 @@ import {
   userEvent,
 } from "@testing-library/react-native";
 import { AppState } from "react-native";
+import { CameraView } from "expo-camera";
 import * as Location from "expo-location";
 import {
   visitEvidenceCaptureSchema,
@@ -21,16 +22,6 @@ import { useAuthStore } from "../../stores/authStore";
 import { shopAdmin, store } from "../../test/shop-fixtures";
 
 jest.mock("expo-router", () => ({ useIsFocused: () => true }));
-jest.mock("expo-camera", () => {
-  const React = require("react");
-  const { View } = require("react-native");
-  class CameraView extends React.Component {
-    render() {
-      return React.createElement(View, this.props);
-    }
-  }
-  return { CameraView };
-});
 jest.mock("../../lib/visitPhoto.native", () => ({
   ...jest.requireActual("../../lib/visitPhoto.native"),
   requestVisitCamera: jest.fn(),
@@ -80,6 +71,11 @@ const advance = (ms: number) =>
     await jest.advanceTimersByTimeAsync(ms);
   });
 const preview = () => screen.getByLabelText("Live storefront camera");
+const shutter = () => screen.getByRole("button", { name: "Take photo" });
+const expectCameraClosed = () =>
+  expect(
+    screen.queryByLabelText("Live storefront camera"),
+  ).not.toBeOnTheScreen();
 const view = (disabled = false) => (
   <VisitCapture shopId={store.id} disabled={disabled} onChange={onChange} />
 );
@@ -119,11 +115,20 @@ it("asks on demand, waits for the live camera, and freezes two current fixes bef
   });
   await render(view());
   expect(camera).not.toHaveBeenCalled();
+  expectCameraClosed();
   await press("Open camera");
-  expect(screen.getByRole("button", { name: "Take photo" })).toBeDisabled();
-  await fireEvent(preview(), "cameraReady");
+  expect(preview()).toBeVisible();
+  expect(preview()).toHaveProp("facing", "back");
+  expect(shutter()).toBeBusy();
+  expect(shutter()).toBeDisabled();
   await press("Take photo");
-  expect(take).toHaveBeenCalledWith(expect.anything(), store.id);
+  expect(take).not.toHaveBeenCalled();
+  await fireEvent(preview(), "cameraReady");
+  expect(shutter()).not.toBeBusy();
+  expect(shutter()).toBeEnabled();
+  await press("Take photo");
+  expect(take).toHaveBeenCalledWith(expect.any(CameraView), store.id);
+  expectCameraClosed();
   expect(gps).toHaveBeenCalledTimes(1);
   expect(draft.upload).not.toHaveBeenCalled();
   const first = Date.now();
@@ -160,6 +165,53 @@ it("asks on demand, waits for the live camera, and freezes two current fixes bef
   ).toBeDisabled();
   await screen.unmount();
   expect(draft.discard).not.toHaveBeenCalled();
+});
+
+it("unmounts the camera before the first location permission prompt", async () => {
+  let cameraAtPrompt;
+  authorize.mockImplementationOnce(async () => {
+    cameraAtPrompt = screen.queryByLabelText("Live storefront camera");
+    return permission;
+  });
+  await photograph();
+  expect(cameraAtPrompt).toBeNull();
+  expect(authorize).toHaveBeenCalledTimes(1);
+  await advance(3000);
+  expect(gps).toHaveBeenCalledTimes(2);
+});
+
+it("saves and uploads only one photo when the shutter is tapped again while saving", async () => {
+  const photo = Promise.withResolvers<VisitPhotoDraft>();
+  take.mockReturnValueOnce(photo.promise);
+  await photograph();
+  expect(screen.getByText(/Saving photo/)).toBeVisible();
+  expect(shutter()).toBeBusy();
+  expect(shutter()).toBeDisabled();
+  await press("Take photo");
+  expect(take).toHaveBeenCalledTimes(1);
+  expect(authorize).not.toHaveBeenCalled();
+  await act(() => photo.resolve(draft));
+  expectCameraClosed();
+  await advance(3000);
+  expect(draft.upload).toHaveBeenCalledTimes(1);
+  expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+it("discards a photo returned after Close without disturbing the reopened camera", async () => {
+  const photo = Promise.withResolvers<VisitPhotoDraft>();
+  take.mockReturnValueOnce(photo.promise);
+  await photograph();
+  await press("Close camera");
+  expectCameraClosed();
+  await press("Open camera");
+  await act(() => photo.resolve(draft));
+  expect(draft.discard).toHaveBeenCalledTimes(1);
+  expect(authorize).not.toHaveBeenCalled();
+  expect(draft.upload).not.toHaveBeenCalled();
+  expect(onChange).not.toHaveBeenCalled();
+  expect(shutter()).toBeDisabled();
+  await fireEvent(preview(), "cameraReady");
+  expect(shutter()).toBeEnabled();
 });
 
 it("gives 30 seconds total and keeps the first fix even if the second arrives too late", async () => {
@@ -221,6 +273,7 @@ it("preserves denial of both permissions without sending a fictitious location o
   authorize.mockResolvedValueOnce({ ...permission, granted: false });
   await render(view());
   await press("Open camera");
+  expectCameraClosed();
   expect(screen.getByText(/Camera permission denied/)).toBeVisible();
   expect(screen.getByText(/Location permission denied/)).toBeVisible();
   expect(take).not.toHaveBeenCalled();
@@ -262,6 +315,30 @@ it("discards an abandoned upload and records its failure only on explicit consen
     source: "missing",
     reason: "upload_failed",
   });
+});
+
+it("ignores startup events and timeouts from a preview released in the background", async () => {
+  const listener = jest.spyOn(AppState, "addEventListener");
+  await render(view());
+  await press("Open camera");
+  // Native events from the first view can arrive after it has unmounted.
+  const { onCameraReady, onMountError } = preview().props;
+  await advance(10_000);
+  const change = listener.mock.calls[0][1];
+  await act(() => change("background"));
+  expectCameraClosed();
+  await act(() => change("active"));
+  expect(camera).toHaveBeenCalledTimes(1);
+  expectCameraClosed();
+  await press("Open camera");
+  await advance(6000);
+  await act(() => onCameraReady());
+  expect(shutter()).toBeDisabled();
+  await act(() => onMountError({ nativeEvent: { message: "interrupted" } }));
+  await fireEvent(preview(), "cameraReady");
+  await advance(15_000);
+  expect(shutter()).toBeEnabled();
+  expect(authorize).not.toHaveBeenCalled();
 });
 
 it("cancels a foreground capture when interrupted, without a second request on resume", async () => {
@@ -339,7 +416,10 @@ it.each([60_000, 60_001])(
 it("shows camera mount failures and keeps usable GPS readings for review", async () => {
   await render(view());
   await press("Open camera");
-  await fireEvent(preview(), "mountError", { message: "device unavailable" });
+  await fireEvent(preview(), "mountError", {
+    nativeEvent: { message: "device unavailable" },
+  });
+  expectCameraClosed();
   await advance(3000);
   expect(take).not.toHaveBeenCalled();
   expect(screen.getByText("Camera unavailable")).toBeVisible();
@@ -350,6 +430,31 @@ it("shows camera mount failures and keeps usable GPS readings for review", async
     reason: "camera_unavailable",
   });
   expect(onChange.mock.calls[0][0]?.readings).toHaveLength(2);
+});
+
+it("starts the 15-second camera timeout only after permission and asks before proceeding without a photo", async () => {
+  const access = Promise.withResolvers<null>();
+  camera.mockReturnValueOnce(access.promise);
+  await render(view());
+  await press("Open camera");
+  await advance(20_000);
+  expectCameraClosed();
+  expect(authorize).not.toHaveBeenCalled();
+  await act(() => access.resolve(null));
+  await advance(14_999);
+  expect(preview()).toBeVisible();
+  await advance(1);
+  expectCameraClosed();
+  await advance(3000);
+  expect(screen.getByText("Camera unavailable")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Retake evidence" })).toBeEnabled();
+  expect(onChange).not.toHaveBeenCalled();
+  expect(draft.upload).not.toHaveBeenCalled();
+  await press("Continue for Admin review");
+  expect(onChange.mock.calls[0][0]?.photo).toEqual({
+    source: "missing",
+    reason: "camera_unavailable",
+  });
 });
 
 it("survives Android permission dialogs pausing the activity", async () => {
@@ -398,4 +503,6 @@ it("clears previously accepted evidence immediately when retaking it", async () 
   expect(onChange).toHaveBeenLastCalledWith(null);
   expect(draft.discard).toHaveBeenCalledTimes(1);
   expect(preview()).toBeVisible();
+  expect(shutter()).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Close camera" })).toBeEnabled();
 });

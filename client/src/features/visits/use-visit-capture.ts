@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState } from "react-native";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
+import { AppState, Keyboard } from "react-native";
 import type { CameraView } from "expo-camera";
 import { useIsFocused } from "expo-router";
 import type { VisitEvidenceCapture, VisitPhoto } from "@sales-app/shared";
@@ -14,7 +20,7 @@ import { captureReadings, captureWarnings } from "./capture-readings";
 
 type Attempt = {
   controller: AbortController;
-  phase: "permission" | "live" | "frozen";
+  phase: "permission" | "camera" | "taking" | "live" | "frozen";
   draft?: VisitPhotoDraft;
 };
 type CameraResult = Awaited<ReturnType<typeof captureVisitPhoto>>;
@@ -23,15 +29,12 @@ type Result = { evidence: VisitEvidenceCapture; warnings: string[] };
 type State =
   | { step: "idle"; error?: string }
   | {
-      step:
-        | "permission"
-        | "preview"
-        | "ready"
-        | "taking"
-        | "location"
-        | "first"
-        | "second";
+      step: "camera";
+      status: "preview" | "ready" | "taking";
+      signal: AbortSignal;
     }
+  | { step: "permission" | "first" | "second" }
+  | { step: "location"; photo: CameraResult }
   | { step: "upload"; progress?: number }
   | ({ step: "retry"; issue?: string } & Result)
   | ({ step: "review" } & Result)
@@ -71,7 +74,14 @@ export function useVisitCapture(
   useEffect(() => {
     if (!focused && active.current?.phase !== "frozen") cancel();
     const subscription = AppState.addEventListener("change", (next) => {
-      if (next === "background" && active.current?.phase === "live") cancel();
+      const attempt = active.current;
+      if (
+        next === "background" &&
+        attempt &&
+        attempt.phase !== "permission" &&
+        attempt.phase !== "frozen"
+      )
+        cancel();
     });
     return () => subscription.remove();
   }, [focused, cancel]);
@@ -126,14 +136,21 @@ export function useVisitCapture(
     else accept(result);
   }
 
-  async function collect(attempt: Attempt, photo: CameraResult) {
+  function finishCamera(attempt: Attempt, photo: CameraResult) {
     if (active.current !== attempt) {
       if (photo.source === "draft") discard(photo);
       return;
     }
     if (photo.source === "draft") attempt.draft = photo;
     attempt.phase = "permission";
-    setState({ step: "location" });
+    setState({ step: "location", photo });
+  }
+
+  // Android can pause the activity behind a permission prompt. Commit the
+  // camera unmount first so the preview is released while the user decides.
+  const collectLocation = useEffectEvent(async (photo: CameraResult) => {
+    const attempt = active.current;
+    if (!attempt) return;
     const { readings, issue } = await captureReadings(
       attempt.controller.signal,
       (step) => {
@@ -145,10 +162,15 @@ export function useVisitCapture(
     attempt.phase = "frozen";
     const sample = { readings, evidenceCapturedAt: new Date().toISOString() };
     await finish(attempt, photo, sample, issue);
-  }
+  });
+
+  useEffect(() => {
+    if (state.step === "location") void collectLocation(state.photo);
+  }, [state]);
 
   async function openCamera() {
     if (active.current) return;
+    Keyboard.dismiss();
     const attempt: Attempt = {
       controller: new AbortController(),
       phase: "permission",
@@ -158,9 +180,13 @@ export function useVisitCapture(
     try {
       const missing = await requestVisitCamera();
       if (active.current !== attempt) return;
-      if (missing) return collect(attempt, missing);
-      attempt.phase = "live";
-      setState({ step: "preview" });
+      if (missing) return finishCamera(attempt, missing);
+      attempt.phase = "camera";
+      setState({
+        step: "camera",
+        status: "preview",
+        signal: attempt.controller.signal,
+      });
     } catch {
       if (active.current !== attempt) return;
       cancel();
@@ -171,13 +197,30 @@ export function useVisitCapture(
     }
   }
 
-  async function takePhoto(camera: CameraView | null) {
+  // Native events can arrive after the popup has closed or been reopened.
+  function cameraAttempt() {
     const attempt = active.current;
-    if (!attempt || state.step !== "ready") return;
-    setState({ step: "taking" });
+    if (
+      state.step === "camera" &&
+      state.signal === attempt?.controller.signal &&
+      (attempt.phase === "camera" || attempt.phase === "taking")
+    )
+      return attempt;
+  }
+
+  async function takePhoto(camera: CameraView | null) {
+    const attempt = cameraAttempt();
+    if (
+      state.step !== "camera" ||
+      state.status !== "ready" ||
+      attempt?.phase !== "camera"
+    )
+      return;
+    attempt.phase = "taking";
+    setState({ ...state, status: "taking" });
     try {
       const photo = await captureVisitPhoto(camera, shopId);
-      return collect(attempt, photo);
+      finishCamera(attempt, photo);
     } catch {
       if (active.current !== attempt) return;
       cancel();
@@ -193,16 +236,21 @@ export function useVisitCapture(
     openCamera,
     takePhoto,
     cancel,
+    closeCamera() {
+      if (cameraAttempt()) cancel();
+    },
     cameraReady() {
-      if (state.step === "preview" && active.current)
-        setState({ step: "ready" });
+      if (
+        state.step === "camera" &&
+        state.status === "preview" &&
+        cameraAttempt()?.phase === "camera"
+      )
+        setState({ ...state, status: "ready" });
     },
     mountError() {
-      if (
-        active.current &&
-        (state.step === "preview" || state.step === "ready")
-      )
-        void collect(active.current, missingVisitPhoto("camera_unavailable"));
+      const attempt = cameraAttempt();
+      if (attempt?.phase === "camera")
+        finishCamera(attempt, missingVisitPhoto("camera_unavailable"));
     },
     retry() {
       if (!active.current?.draft || state.step !== "retry") return;
@@ -218,6 +266,7 @@ export function useVisitCapture(
       if (state.step === "review" || state.step === "retry") accept(state);
     },
     retake() {
+      if (active.current && active.current.phase !== "frozen") return;
       if (state.step === "done") {
         discard(state.draft);
         onChange(null);

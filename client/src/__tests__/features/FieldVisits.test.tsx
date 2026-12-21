@@ -2,6 +2,7 @@ import "react-native-reanimated";
 import { Platform } from "react-native";
 import {
   act,
+  fireEvent,
   render,
   screen,
   userEvent,
@@ -262,6 +263,35 @@ it("keeps the camera native-only", async () => {
   expect(screen.getByText(/Open the mobile app/)).toBeVisible();
   expect(list).not.toHaveBeenCalled();
 });
+
+it.each(["Android Back", "Close camera"])(
+  "returns from the live camera to the same unsent Start visit form with %s",
+  async (dismiss) => {
+    jest.mocked(requestVisitCamera).mockResolvedValueOnce(null);
+    await open(startPath);
+    await userEvent
+      .setup()
+      .type(
+        await screen.findByLabelText("Visit notes (optional)"),
+        "Side entrance",
+      );
+    await press("Open camera");
+    const preview = screen.getByLabelText("Live storefront camera");
+    expect(preview).toBeVisible();
+    if (dismiss === "Android Back") await fireEvent(preview, "requestClose");
+    else await press("Close camera");
+    expect(
+      screen.queryByLabelText("Live storefront camera"),
+    ).not.toBeOnTheScreen();
+    expect(screen.getByLabelText("Visit notes (optional)")).toHaveDisplayValue(
+      "Side entrance",
+    );
+    expect(screen.getByText(store.name)).toBeVisible();
+    expect(await button("Open camera")).toBeEnabled();
+    expect(await button("Check in")).toBeDisabled();
+    expect(write).not.toHaveBeenCalled();
+  },
+);
 
 it("waits for a server read at expiry even when the phone clock is wrong", async () => {
   jest.useFakeTimers({ now: Date.parse("2042-01-01T00:00:00Z") });

@@ -51,6 +51,20 @@ With 2.6 seconds of added delay, Android Back originally reset the Shop list pos
 
 The [regression test](../../../client/src/__tests__/features/shops/FieldShops.test.tsx) checks that the original rows survive, contacts remain unavailable during revalidation and invalidating an unfocused list triggers no new directory read. The [screen](../../../client/app/%28salesman%29/field/index.tsx) hides covered rows from accessibility and unmounts the map when it loses focus. All 431 Client tests, Client typecheck and a fresh Android export passed in an isolated follow-up run. Repeat the navigation on the physical phone.
 
+### In-app Visit camera · 22 December 2026
+
+Follow the [native check-in walkthrough](../../../client/README.md#check-in-and-finish-a-visit). **Open camera** dismisses the notes keyboard and opens a [rear-camera popup](../../../client/src/features/visits/visit-camera.tsx) over the same form. Only the operating system’s permission prompt may appear. No camera app, file chooser or gallery opens.
+
+The [capture tests](../../../client/src/__tests__/features/VisitCapture.test.tsx) cover duplicate shutter presses, backgrounding, late results, retakes and upload retry. The 15-second preview timeout starts after the permission prompt. Startup failure offers a retake or explicit continuation for Admin review. The [route tests](../../../client/src/__tests__/features/FieldVisits.test.tsx) verify that Close and Android Back keep the note and leave check-in unsubmitted.
+
+On the Pixel 7 emulator at 411 dp, the 387 × 517 dp live preview, 80 dp shutter and 48 dp Close button stayed within the app. The keyboard dismissed when opening the popup. Close, Android Back and reopening after backgrounding preserved the note. With permission denied, the app explained the missing evidence and required an explicit choice to continue for review.
+
+An initial run held the camera behind the first location permission prompt. The revised [capture hook](../../../client/src/features/visits/use-visit-capture.ts) unmounts the popup before requesting location. The form appeared behind the prompt and Android released the camera while the prompt remained unanswered.
+
+The first upload test forced HTTP 503. Check-in stayed disabled until the same upload succeeded on retry. **Retake evidence** removed that upload before the replacement photo was used. On the final permission retest, the camera service showed no active client about one second after the location prompt appeared. After permission was granted, two simulated fixes reported 5 m accuracy 7.037 seconds apart. The 13,596-byte JPEG upload returned HTTP 200. One HTTP 201 confirmed the Visit with its original note.
+
+Workspace typecheck, all 438 Client tests in 42 suites and clean Android and web exports passed on the final revision. Physical Android camera orientation, daylight readability, TalkBack and performance remain unverified.
+
 ## Evidence to date
 
 | Check                                                                          | Result and limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |

@@ -64,10 +64,11 @@ Rebuild the native app after camera plugin changes. Repeat checks for permission
 
 Use [local test accounts and storage](../server/README.md#salesman-visit-recovery) with two Salesmen in the same Tenant and an approved Shop. In the native app, sign in as one Salesman.
 
-1. Open **Shops** → **Available Shops**, select the Shop and choose **Start visit**. Tap **Open camera** and **Take photo**. Stay near the entrance while the app requests two high-accuracy GPS fixes. If permissions or capture fail, inspect the reason. Retry or choose **Continue for Admin review**.
-2. Choose **Check in**. Wait for the server to acknowledge the Visit. Open the same Shop from another Salesman account. Check that the occupied Shop shows the visitor and deadline without exposing their evidence.
-3. Return through **Visits** and choose **Finish without Order**. Check the receipt. For a Visit awaiting review, record a decision as Admin, then open **View visit** in the Salesman inbox. An Admin decision and automatic verification have distinct labels.
-4. On a separate test run, interrupt an acknowledgement. Choose **Check and retry start** or **Check and retry finish**. Each checks the server before resending an unchanged command. After leaving the form, check **Visits** for unfinished work.
+1. Open **Shops** → **Available Shops**, select the Shop and choose **Start visit**. Enter a note, tap **Open camera** and grant access if prompted. The keyboard closes and the rear camera opens over the form. Try **Close camera** (×) or Android Back. Confirm the note remains and no GPS capture starts.
+2. Reopen the camera, frame the entrance and tap the round **Take photo** button. The popup closes automatically. Stay near the entrance for two high-accuracy GPS fixes. If permissions or capture fail, inspect the reason and choose **Retake evidence** or **Continue for Admin review**. A camera that fails to start within 15 seconds of opening the preview counts as unavailable.
+3. Choose **Check in**. Wait for the server to acknowledge the Visit. Open the same Shop from another Salesman account. Check that the occupied Shop shows the visitor and deadline without exposing their evidence.
+4. Return through **Visits** and choose **Finish without Order**. Check the receipt. For a Visit awaiting review, record a decision as Admin, then open **View visit** in the Salesman inbox. An Admin decision and automatic verification have distinct labels.
+5. On a separate test run, interrupt an acknowledgement. Choose **Check and retry start** or **Check and retry finish**. Each checks the server before resending an unchanged command. After leaving the form, check **Visits** for unfinished work.
 
 Run `npm test -- --runInBand FieldVisits VisitCapture visitPhoto` from `client` for the route, permission and retry tests.
 
